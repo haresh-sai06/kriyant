@@ -1,3 +1,4 @@
+import { AccountMenu } from "./Session";
 import Link from "next/link";
 import { useState } from "react";
 import {
@@ -18,7 +19,7 @@ export const tabs = {
 
 type Command = [string, LucideIcon, string];
 const sections: Record<View, Command[]> = {
-  overview: [["Snapshot", LayoutDashboard, "#snapshot"], ["Trend", ChartSpline, "#trend"], ["Activity", History, "#activity"]],
+  overview: [["Snapshot", LayoutDashboard, "#snapshot"], ["History", ChartSpline, "#trend"], ["Activity", History, "#activity"]],
   agent: [["Instruction", Mic, "#instruction"], ["Agents", Users, "#roles"]],
   machine: [["Signal", Activity, "#signal"], ["Simulator", Settings2, "#simulator"], ["Jobs", ListChecks, "#jobs"]],
   experience: [["Library", BookOpen, "#library"], ["New lesson", NotebookPen, "#lesson"]],
@@ -55,6 +56,7 @@ export function Ribbon({view, status, refresh, exportData}: {
       <span className="plant"><Factory size={15}/> Line B / Machine 12</span>
       <span className="connection"><i/>{status}</span>
       <button onClick={toggleTheme} aria-label="Switch light or dark theme" title="Switch theme"><Sun className="sun"/><Moon className="moon"/></button>
+      <AccountMenu/>
     </div>
     <nav aria-label="Studio tabs">
       {(Object.keys(tabs) as View[]).map(key => {

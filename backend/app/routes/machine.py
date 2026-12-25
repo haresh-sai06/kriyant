@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from app import auth
 from app.database import get_db
 from app.engine import build_simulated_telemetry, record_audit
 from app.models import DurableJob, Machine, MonitoringRule, SensorReading, utcnow
@@ -108,7 +109,7 @@ def simulate_telemetry(
     )
 
 
-@router.post("/api/worker/tick")
+@router.post("/api/worker/tick", dependencies=[Depends(auth.supervisor)])
 def worker_tick(db: Session = Depends(get_db)) -> dict[str, Any]:
     result = process_one_job(db, worker_id="manual-worker-tick")
     if result is None:

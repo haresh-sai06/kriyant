@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.briefing import briefing_chain
+from app import auth
 from app.database import get_db
 from app.dependencies import get_sarvam_client
 from app.engine import record_audit, retrieve_cited_evidence
@@ -17,7 +18,7 @@ router = APIRouter()
 
 @router.post("/api/twins/{machine_id}/process/incidents/{incident_id}/acknowledge")
 def acknowledge_incident(
-    machine_id: str, incident_id: int, req: Acknowledgement, db: Session = Depends(get_db),
+    machine_id: str, incident_id: int, req: Acknowledgement, user=Depends(auth.current_user), db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     incident = db.scalar(select(Incident).where(
         Incident.id == incident_id, Incident.machine_id == machine_id,
@@ -31,7 +32,7 @@ def acknowledge_incident(
         AuditLog.action == "incident_acknowledged",
     ).order_by(AuditLog.id).limit(1))
     if acknowledgement is None:
-        record_audit(db, actor=req.actor, role="technician", action="incident_acknowledged",
+        record_audit(db, actor=user.name, role="technician", action="incident_acknowledged",
                      entity_type="incident", entity_id=str(incident_id), details={"machine_id": machine_id})
         db.commit()
     return {"incident_id": incident_id, "acknowledged": True}
@@ -40,6 +41,7 @@ def acknowledge_incident(
 @router.post("/api/handovers", response_model=HandoverOut)
 def create_shift_handover(
     req: HandoverRequest,
+    user=Depends(auth.current_user),
     db: Session = Depends(get_db),
     sarvam: SarvamClient = Depends(get_sarvam_client),
 ) -> HandoverOut:
@@ -132,7 +134,7 @@ def create_shift_handover(
 
     record_audit(
         db,
-        actor=req.outgoing_owner,
+        actor=user.name,
         role="operator",
         action="shift_handover_created",
         entity_type="shift_handover",
@@ -152,7 +154,7 @@ def create_shift_handover(
 
 @router.post("/api/twins/{machine_id}/process/incidents/{incident_id}/resolve")
 def resolve_incident(
-    machine_id: str, incident_id: int, req: IncidentResolution, db: Session = Depends(get_db),
+    machine_id: str, incident_id: int, req: IncidentResolution, user=Depends(auth.supervisor), db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     if req.role != "supervisor":
         raise HTTPException(status_code=403, detail="A supervisor must close the incident.")
@@ -165,7 +167,7 @@ def resolve_incident(
         incident.status = "resolved"
         for ticket in db.scalars(select(DemoTicket).where(DemoTicket.incident_id == incident.id)):
             ticket.status = "resolved"
-        record_audit(db, actor=req.reviewer, role=req.role, action="incident_resolved",
+        record_audit(db, actor=user.name, role=req.role, action="incident_resolved",
                      entity_type="incident", entity_id=str(incident.id),
                      details={"machine_id": machine_id, "findings": req.findings})
         db.commit()

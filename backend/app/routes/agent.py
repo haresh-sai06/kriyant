@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app import auth
 from app.database import get_db
 from app.engine import build_rule_readback, record_audit, run_replay_suite, validate_rule_draft
 from app.models import Machine, MonitoringRule, utcnow
@@ -66,6 +67,7 @@ def speak_text(
 @router.post("/api/rules/draft", response_model=RuleOut)
 def draft_rule(
     req: DraftRuleRequest,
+    user=Depends(auth.current_user),
     db: Session = Depends(get_db),
     sarvam: SarvamClient = Depends(get_sarvam_client),
 ) -> RuleOut:
@@ -121,8 +123,8 @@ def draft_rule(
         rule_code=rule_code,
         version=next_version,
         machine_id=machine.id,
-        author_name=req.author_name,
-        author_role=req.author_role,
+        author_name=user.name,
+        author_role=user.role,
         language_code=req.language_code,
         raw_transcript=req.raw_transcript.strip(),
         corrected_transcript=effective_transcript,
@@ -143,8 +145,8 @@ def draft_rule(
 
     record_audit(
         db,
-        actor=req.author_name,
-        role=req.author_role,
+        actor=user.name,
+        role=user.role,
         action="rule_drafted",
         entity_type="monitoring_rule",
         entity_id=str(rule.id),
@@ -208,6 +210,7 @@ def replay_rule(
 def approve_or_reject_rule(
     rule_id: int,
     req: ApprovalRequest,
+    user=Depends(auth.supervisor),
     db: Session = Depends(get_db),
 ) -> RuleOut:
     if req.supervisor_role.lower() != "supervisor":
@@ -222,12 +225,12 @@ def approve_or_reject_rule(
 
     if req.decision == "reject":
         rule.status = "rejected"
-        rule.approved_by = req.supervisor_name
+        rule.approved_by = user.name
         rule.approved_at = utcnow()
         record_audit(
             db,
-            actor=req.supervisor_name,
-            role=req.supervisor_role,
+            actor=user.name,
+            role=user.role,
             action="rule_rejected",
             entity_type="monitoring_rule",
             entity_id=str(rule.id),
@@ -264,7 +267,7 @@ def approve_or_reject_rule(
         prev.status = "superseded"
 
     rule.status = "active"
-    rule.approved_by = req.supervisor_name
+    rule.approved_by = user.name
     rule.approved_at = utcnow()
 
     machine = db.get(Machine, rule.machine_id)
@@ -273,8 +276,8 @@ def approve_or_reject_rule(
 
     record_audit(
         db,
-        actor=req.supervisor_name,
-        role=req.supervisor_role,
+        actor=user.name,
+        role=user.role,
         action="rule_approved_and_activated",
         entity_type="monitoring_rule",
         entity_id=str(rule.id),
@@ -288,11 +291,12 @@ def approve_or_reject_rule(
 @router.post("/api/agent/instructions", response_model=RuleOut, status_code=201)
 def program_agent(
     req: DraftRuleRequest,
+    user=Depends(auth.current_user),
     db: Session = Depends(get_db),
     sarvam: SarvamClient = Depends(get_sarvam_client),
 ) -> RuleOut:
     """Persist the instruction, prepare a rule, and test it before human approval."""
-    draft = draft_rule(req, db, sarvam)
+    draft = draft_rule(req, user, db, sarvam)
     if draft.status != "validated":
         return draft
     replay_rule(draft.id, ReplayRequest(), db)

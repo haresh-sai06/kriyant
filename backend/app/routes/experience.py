@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import auth
 from app.database import get_db
 from app.dependencies import get_sarvam_client
 from app.engine import record_audit
@@ -58,7 +59,7 @@ def translate_experience(
 
 
 @router.post("/api/twins/{machine_id}/experience", status_code=201)
-def capture_experience(machine_id: str, req: ExperienceDraft, db: Session = Depends(get_db)) -> dict[str, str]:
+def capture_experience(machine_id: str, req: ExperienceDraft, user=Depends(auth.current_user), db: Session = Depends(get_db)) -> dict[str, str]:
     if db.get(Machine, machine_id) is None:
         raise HTTPException(status_code=404, detail="Machine not found.")
     if not req.consent_granted:
@@ -66,10 +67,10 @@ def capture_experience(machine_id: str, req: ExperienceDraft, db: Session = Depe
     record_id = f"EXP-{uuid4().hex[:12].upper()}"
     db.add(ExperienceRecord(
         id=record_id, machine_id=machine_id, title=req.title, summary=req.summary,
-        author_name=req.author_name, language_code=req.language_code,
+        author_name=user.name, language_code=req.language_code,
         record_type="operator_lesson", consent_granted=True,
     ))
-    record_audit(db, actor=req.author_name, role="operator", action="lesson_captured",
+    record_audit(db, actor=user.name, role=user.role, action="lesson_captured",
                  entity_type="experience_record", entity_id=record_id, details={"machine_id": machine_id})
     db.commit()
     return {"id": record_id, "status": "pending_review"}
@@ -77,7 +78,7 @@ def capture_experience(machine_id: str, req: ExperienceDraft, db: Session = Depe
 
 @router.post("/api/twins/{machine_id}/experience/{record_id}/review")
 def review_experience(
-    machine_id: str, record_id: str, req: ExperienceReview, db: Session = Depends(get_db),
+    machine_id: str, record_id: str, req: ExperienceReview, user=Depends(auth.supervisor), db: Session = Depends(get_db),
 ) -> dict[str, str]:
     if req.role != "supervisor":
         raise HTTPException(status_code=403, detail="A supervisor must review the lesson.")
@@ -85,9 +86,9 @@ def review_experience(
     if record is None or record.machine_id != machine_id or not record.consent_granted or record.record_type == "retired_lesson":
         raise HTTPException(status_code=404, detail="Consented experience record not found.")
     if not record.reviewed_by:
-        record.reviewed_by = req.reviewer
+        record.reviewed_by = user.name
         record.reviewed_at = utcnow()
-        record_audit(db, actor=req.reviewer, role=req.role, action="lesson_reviewed",
+        record_audit(db, actor=user.name, role=req.role, action="lesson_reviewed",
                      entity_type="experience_record", entity_id=record_id, details={"machine_id": machine_id})
         db.commit()
     return {"id": record_id, "status": "reviewed"}
@@ -95,7 +96,7 @@ def review_experience(
 
 @router.post("/api/twins/{machine_id}/experience/{record_id}/retire")
 def retire_experience(
-    machine_id: str, record_id: str, req: ExperienceReview, db: Session = Depends(get_db),
+    machine_id: str, record_id: str, req: ExperienceReview, user=Depends(auth.supervisor), db: Session = Depends(get_db),
 ) -> dict[str, str]:
     if req.role != "supervisor":
         raise HTTPException(status_code=403, detail="A supervisor must retire the lesson.")
@@ -106,7 +107,7 @@ def retire_experience(
         raise HTTPException(status_code=404, detail="Operator lesson not found.")
     if record.record_type != "retired_lesson":
         record.record_type = "retired_lesson"
-        record_audit(db, actor=req.reviewer, role=req.role, action="lesson_retired",
+        record_audit(db, actor=user.name, role=req.role, action="lesson_retired",
                      entity_type="experience_record", entity_id=record_id, details={"machine_id": machine_id})
         db.commit()
     return {"id": record_id, "status": "retired"}

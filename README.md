@@ -8,7 +8,7 @@ Kriyant is a Sarvam Year-End Hackathon demo for multilingual shift handovers. Us
 - **Bulbul** reads the rule and handover aloud.
 - **Sarvam Translate** translates reviewed, consented Experience Twin records.
 
-The demo uses synthetic readings and tickets. Its role selector simulates approval for the demo. Use fictional inputs only.
+The demo uses synthetic readings and tickets. Supervisor approvals require a signed-in supervisor account. Use fictional inputs only.
 
 ## Run locally
 
@@ -16,9 +16,25 @@ Prerequisites are Docker Desktop with Compose, or Python 3.11+, PostgreSQL and N
 
 1. Copy `.env.example` to `.env`. To use the live Sarvam features, set `SARVAM_API_KEY` and `DEMO_MOCK_AI=false` in that local file.
 2. Run `docker compose up --build`.
-3. Open [http://localhost:3000](http://localhost:3000). The API health check is at [http://localhost:8000/api/health](http://localhost:8000/api/health).
+3. Create a supervisor with `docker compose exec api python -m app.provision lead@example.org Lead supervisor`. Enter a password when prompted. Use a different email and the role `operator` for a second account.
+4. Open [http://localhost:3000](http://localhost:3000). The API health check is at [http://localhost:8000/api/health](http://localhost:8000/api/health).
 
-For local development without Docker, create a PostgreSQL database and update `DATABASE_URL`. Install `backend/requirements.txt` in a virtual environment, then run `uvicorn app.main:app --env-file ../.env --port 8000` from `backend`. Set `EMBEDDED_WORKER=true` in `.env` to run the queue consumer alongside FastAPI. From `frontend`, run `npm ci` followed by `npm run dev`.
+### Native development
+
+Create a PostgreSQL database owned by a dedicated application role. In `backend/.env`, set `DATABASE_URL`, `CORS_ORIGINS=http://localhost:3000` and any server-side Sarvam settings. From `backend`, with a Python virtual environment active, run the following commands.
+
+```sh
+python -m pip install -r requirements.txt
+python -m app.provision lead@example.org Lead supervisor
+python -m app.provision operator@example.org Operator operator
+python run_local.py
+```
+
+Provision each account once. The local launcher starts the gateway on port 8000, four services on ports 8011 through 8014 and the queue worker. In a second terminal, run `npm ci` and `npm run dev` from `frontend`. Use localhost consistently for the browser and API.
+
+### Accounts and permissions
+
+The API stores Argon2 password hashes and issues eight-hour sessions in HTTP-only cookies. Open the account menu in the title bar to change a password or sign out. Changing a password revokes the account's other sessions. Operators can draft and replay rules, capture lessons, record acknowledgements and prepare handovers. Supervisors can also approve rules, review or retire lessons, resolve incidents and reset the demo.
 
 Run the backend regression suite with `python -m pytest -q` from `backend`. Run `npm run build` from `frontend` to verify the frontend.
 
@@ -54,6 +70,6 @@ Record or upload a short voice clip, or load the built-in sample transcript. Ver
 
 Deploy the root `render.yaml` as a Render Blueprint. It provisions FastAPI and PostgreSQL. The web service runs the durable queue consumer while the service is awake, so the free demo can resume after an idle cold start. Set `SARVAM_API_KEY` as a Render secret and `CORS_ORIGINS` to the Vercel production origin.
 
-Deploy the `frontend` directory as a Next.js project on Vercel. Set `NEXT_PUBLIC_API_BASE_URL` to the Render service origin. Keep the Sarvam key on Render. The hosted demo uses shared fictional state.
+Deploy the `frontend` directory as a Next.js project on Vercel. Use same-site HTTPS hostnames for the UI and API, or a same-origin reverse proxy for /api. The default vercel.app and onrender.com domains are cross-site and will not share the strict session cookie. Set `NEXT_PUBLIC_API_BASE_URL` to the browser-facing API origin. Provision accounts on the server before sharing access. Keep the Sarvam key on Render. The hosted demo uses shared fictional state.
 
-For separate Render services, create a `kriyant-sarvam` environment group in the same region with `SARVAM_API_KEY` and `DEMO_MOCK_AI=false`, then choose `render.microservices.yaml` as the Blueprint path. This provisions a gateway, four private API services and a worker. The private services and worker require paid compute. Configure the Vercel API URL to use the gateway origin.
+For separate Render services, create a `kriyant-sarvam` environment group in the same region with `SARVAM_API_KEY` and `DEMO_MOCK_AI=false`, then choose `render.microservices.yaml` as the Blueprint path. This provisions a gateway, four private API services and a worker. The private services and worker require paid compute. Set CORS_ORIGINS to the UI origin on the gateway and each private API service.

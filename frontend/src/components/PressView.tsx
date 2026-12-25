@@ -43,7 +43,7 @@ export function Samples({readings,limit}:{readings:SensorReading[];limit:number}
     <div className="inline"><strong>Signal history</strong><span>Threshold {limit} mm/s</span></div>
     <div className="strip">{points.map(r=><button key={r.id} aria-pressed={r===current}
       onClick={()=>select(r.id)} title={r.value+" mm/s · "+new Date(r.recorded_at).toLocaleTimeString()}>
-      <i style={{height:Math.min(100,Math.max(6,r.value/limit*70))+"%",background:r.value>limit?"var(--orange)":"var(--accent)"}}/>
+      <i data-high={r.value>limit ? "" : undefined} style={{height:Math.min(100,Math.max(6,r.value/limit*70))+"%",background:r.value>limit?"var(--orange)":"var(--accent)"}}/>
     </button>)}</div>
     {current ? <output>{new Date(current.recorded_at).toLocaleTimeString()} · {current.value} mm/s</output> : "No samples"}
   </div>;

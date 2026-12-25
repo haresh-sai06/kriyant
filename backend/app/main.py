@@ -4,7 +4,8 @@ from contextlib import asynccontextmanager
 from threading import Event, Lock, Thread
 from time import monotonic
 
-from fastapi import FastAPI, Request
+from app import auth
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -67,5 +68,7 @@ async def limit_live_ai_requests(request: Request, call_next):
             live_ai_requests.append(now)
     return await call_next(request)
 
-for domain in (workspace, agent, machine, experience, process):
-    app.include_router(domain.router)
+app.include_router(auth.router)
+app.include_router(workspace.router)
+for domain in (agent, machine, experience, process):
+    app.include_router(domain.router, dependencies=[Depends(auth.current_user)])

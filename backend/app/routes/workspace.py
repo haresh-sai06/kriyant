@@ -5,6 +5,7 @@ from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app import auth
 from app.database import get_db
 from app.engine import ensure_utc
 from app.models import AuditLog, DemoTicket, DurableJob, ExperienceRecord, Incident, Machine, MonitoringRule, SensorReading, ShiftHandover
@@ -24,6 +25,7 @@ def health(db: Session = Depends(get_db)) -> dict[str, Any]:
     return {
         "status": "ok",
         "database": "connected",
+        "database_engine": db.get_bind().dialect.name,
         "pending_jobs": pending_jobs or 0,
         "sarvam_mode": "live" if cfg.has_live_sarvam_key else "demo_fallback",
         "models": {
@@ -35,7 +37,7 @@ def health(db: Session = Depends(get_db)) -> dict[str, Any]:
     }
 
 
-@router.get("/api/workspace")
+@router.get("/api/workspace", dependencies=[Depends(auth.current_user)])
 def get_workspace(machine_id: str = "M-12", db: Session = Depends(get_db)) -> dict[str, Any]:
     machine = db.get(Machine, machine_id)
     if machine is None:
@@ -190,7 +192,7 @@ def get_workspace(machine_id: str = "M-12", db: Session = Depends(get_db)) -> di
     }
 
 
-@router.post("/api/demo/reset")
+@router.post("/api/demo/reset", dependencies=[Depends(auth.supervisor)])
 def reset_demo(db: Session = Depends(get_db)) -> dict[str, Any]:
     """Reset transactional demo state while keeping seeded Machine 12 and Experience Twin."""
     db.execute(delete(ShiftHandover))

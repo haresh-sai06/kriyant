@@ -3,7 +3,8 @@ from contextlib import asynccontextmanager
 from os import environ
 
 import httpx
-from fastapi import APIRouter, FastAPI, HTTPException, Request, Response
+from app import auth
+from fastapi import Depends, APIRouter, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from app.main import lifespan, limit_live_ai_requests, settings
 from app.routes import agent, experience, machine, process, workspace
@@ -25,7 +26,7 @@ def service_for_path(path: str) -> str | None:
 
 def create_service(domain: str, router: APIRouter) -> FastAPI:
     service = FastAPI(title=f"Kriyant {domain.title()} Service")
-    service.include_router(router)
+    service.include_router(router, dependencies=[Depends(auth.current_user)])
     service.middleware("http")(limit_live_ai_requests)
     return service
 
@@ -44,10 +45,12 @@ async def gateway_lifespan(app: FastAPI):
 
 
 gateway = FastAPI(title="Kriyant API Gateway", lifespan=gateway_lifespan)
+gateway.include_router(auth.router)
 gateway.include_router(workspace.router)
 gateway.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
+    allow_credentials=True,
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type"],
 )
@@ -55,6 +58,7 @@ gateway.add_middleware(
 
 @gateway.api_route("/api/{path:path}", methods=["GET", "POST"], include_in_schema=False)
 async def proxy(path: str, request: Request) -> Response:
+    auth.check_origin(request)
     endpoint = f"/api/{path}"
     domain = service_for_path(endpoint)
     if domain is None:
@@ -68,7 +72,7 @@ async def proxy(path: str, request: Request) -> Response:
         length = request.headers.get("content-length", "")
         if length.isdecimal() and int(length) > 11 * 1024 * 1024:
             raise HTTPException(status_code=413, detail="Request exceeds the demo upload limit.")
-        headers = {key: request.headers[key] for key in ("content-type",) if key in request.headers}
+        headers = {key: request.headers[key] for key in ("content-type", "cookie", "origin") if key in request.headers}
         response = await request.app.state.upstream.request(
             request.method, f"{base_url.rstrip('/')}{endpoint}", params=request.query_params,
             headers=headers, content=await request.body(),

@@ -4,6 +4,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.auth import current_user
+from app.models import Account
 from app.config import Settings
 from app.database import Base, get_db
 from app.main import app, get_sarvam_client
@@ -35,6 +37,7 @@ def client(db_session):
     def override_sarvam():
         return SarvamClient(Settings(demo_mock_ai=True, sarvam_api_key="your_sarvam_api_key_here"))
 
+    app.dependency_overrides[current_user] = lambda: Account(name="Meera", role="supervisor")
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_sarvam_client] = override_sarvam
 
