@@ -12,6 +12,24 @@ def briefing_chain(client: SarvamClient, speak: bool):
 
     def summarize(context: dict) -> dict:
         draft = client.generate_grounded_handover_summary(**context)
+        if context["language_code"] == "ta-IN":
+            text = draft["summary"]
+            tickets = [row["ticket_number"] for row in context["tickets"]]
+            sources = [row["record_id"] for row in context["citations"]]
+            if (sum("அ" <= char <= "௿" for char in text) < 12 or len(text) > 490
+                    or any(code not in text for code in tickets + sources)):
+                details = [f"{context['incoming_owner']}, {context['machine_id']} இயந்திரத்தின் பணி ஒப்படைப்பு."]
+                if context["incidents"]:
+                    details.append(f"தீர்க்கப்படாத நிகழ்வுகள் {len(context['incidents'])}.")
+                    if tickets:
+                        details.append("நிலுவையில் உள்ள பராமரிப்பு சீட்டுகள் " + ", ".join(tickets) + ".")
+                    details.append("ஆய்வின் நிலையைச் சரிபார்க்கவும்.")
+                else:
+                    details.append("நிலுவையில் நிகழ்வுகள் எதுவும் இல்லை.")
+                if sources:
+                    details.append("ஆதாரங்கள் " + " ".join(f"[{key}]" for key in sources) + ".")
+                details.append("கிரியந்த் சான்றுகளை மட்டுமே கண்காணிக்கிறது. இயந்திரத்தை இயக்குவதில்லை.")
+                draft = {"summary": " ".join(details), "provider": "tamil_template", "model": "template"}
         return {**draft, "language_code": context["language_code"]}
 
     def narrate(draft: dict) -> dict:

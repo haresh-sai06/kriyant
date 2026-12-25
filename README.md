@@ -1,5 +1,9 @@
 # Kriyant
 
+[Open Kriyant Studio](https://kriyant-studio.vercel.app/) · [API health](https://kriyant-api.onrender.com/api/health)
+
+Sign in with a provisioned team account. The free backend may need a moment to wake up.
+
 Kriyant is a Sarvam Year-End Hackathon demo for multilingual shift handovers. Use a fictional machine to try a voice instruction, review a proposed monitoring rule, and listen to a handover grounded in the demo records.
 
 - **Saaras** transcribes a microphone clip or upload.
@@ -68,8 +72,8 @@ Record or upload a short voice clip, or load the built-in sample transcript. Ver
 
 ## Hosting
 
-Deploy the root `render.yaml` as a Render Blueprint. It provisions FastAPI and PostgreSQL. The web service runs the durable queue consumer while the service is awake, so the free demo can resume after an idle cold start. Set `SARVAM_API_KEY` as a Render secret and `CORS_ORIGINS` to the Vercel production origin.
+Deploy the root `render.yaml` as a Render Blueprint. It provisions FastAPI and PostgreSQL. The web service runs the durable queue consumer while the service is awake, so the free demo can resume after an idle cold start. Store `SARVAM_API_KEY` and `INITIAL_ACCOUNTS` as Render secrets. The latter is a JSON array of account objects with email, name, role and an Argon2id password_hash. The server imports these only when the accounts table is empty. Set `CORS_ORIGINS` to the Vercel production origin.
 
-Deploy the `frontend` directory as a Next.js project on Vercel. Use same-site HTTPS hostnames for the UI and API, or a same-origin reverse proxy for /api. The default vercel.app and onrender.com domains are cross-site and will not share the strict session cookie. Set `NEXT_PUBLIC_API_BASE_URL` to the browser-facing API origin. Provision accounts on the server before sharing access. Keep the Sarvam key on Render. The hosted demo uses shared fictional state.
+Deploy the `frontend` directory as a Next.js project on Vercel. The repository's Vercel configuration uses relative API paths and proxies `/api/*` to Render so the browser keeps its HTTP-only session on the frontend domain. If you fork this repository, update the rewrite destination and allowed origin to match your own hosts. The hosted prototype uses shared fictional data.
 
 For separate Render services, create a `kriyant-sarvam` environment group in the same region with `SARVAM_API_KEY` and `DEMO_MOCK_AI=false`, then choose `render.microservices.yaml` as the Blueprint path. This provisions a gateway, four private API services and a worker. The private services and worker require paid compute. Set CORS_ORIGINS to the UI origin on the gateway and each private API service.

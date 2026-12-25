@@ -1,5 +1,7 @@
-export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") || "http://localhost:8000";
+const configuredOrigin = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "");
+export const API_BASE_URL = configuredOrigin === "same-origin"
+  ? ""
+  : configuredOrigin || "http://localhost:8000";
 
 export interface ApprovedLimitSpec {
   min: number;
