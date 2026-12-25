@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from app.config import get_settings
 from app.database import SessionLocal, init_db
 from app.dependencies import get_sarvam_client as get_sarvam_client
+from app.provision import bootstrap_accounts
 from app.routes import agent, experience, machine, process, workspace
 from app.seed import seed_demo_data
 from app.worker import run_worker_loop
@@ -21,6 +22,7 @@ async def lifespan(_app: FastAPI):
     init_db()
     with SessionLocal() as db:
         seed_demo_data(db)
+        bootstrap_accounts(db)
     if not get_settings().embedded_worker:
         yield
         return
