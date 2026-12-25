@@ -1,0 +1,18 @@
+ID,Features,Owner role,Day or phase,Dependencies,Title,Acceptance criteria,Test,Priority,Status
+K01,F06 F07,Backend,1,,"Seed site, signals and event feed",Duplicate events leave one sample. A gap marks M12 unknown.,T05,P0,Planned
+K02,F06 F09,Platform,1,K01,Enforce roles and line assignments,A second site cannot read M12. Missing owners route to the supervisor queue.,T09,P0,Planned
+K03,F01 F02,Voice,2,K02,"Capture, edit and read back speech",A corrected duration appears in speech and text. Typing works during an outage.,T01 T10,P0,Planned
+K04,F03 F04,Backend,2,K02,Parse and replay a rule,Missing fields block activation. Fixture replay makes zero ERP writes.,T02 T11,P0,Planned
+K05,F05,Web,2,K04,Review exact version and pause,Reject self-review. Editing a tested version requires a fresh replay.,T03,P0,Planned
+K06,F06 F07,Web,3,K01 K02,Build list and machine detail,"Last update, unit and gap state match the event feed at tablet width.",T05,P0,Planned
+K07,F08,Backend,3,K02,Review and retire expert lessons,A withdrawn lesson disappears from the next evidence search.,T07,P0,Planned
+K08,F09,Backend,3,K02,Resolve shifts and owners,A boundary time belongs to exactly one shift. Missing owners remain visible.,T08,P0,Planned
+K09,F11 F12,Runtime,3,K01 K05,Run durable timed monitoring,Close the UI and run the six-minute trace. Exactly one incident opens.,T04 T05,P0,Planned
+K10,F13,Runtime,4,K07 K08 K09,Collect evidence concurrently,A failed inventory call shows unavailable while repair references remain visible.,T12,P0,Planned
+K11,F14 F16,Backend,4,K09 K10,Reconcile ERP delivery,Drop a reply after commit. Restart and recover the same ticket ID.,T06,P0,Planned
+K12,F17 F18,Web,4,K08 K09,Alert and transfer ownership,Receipt does not close the incident. The incoming shift sees the same open ID.,T08,P0,Planned
+K13,F01 F03 F14,QA,5,K03 K05 K06 K11 K12,Execute release and guardrail suites,Attach trace IDs and expected versus actual results for T01–T12 and all challenges.,T01–T12,P0,Planned
+K14,F21,Runtime,Stretch,K11,Read a sandbox supplier quote,Extract an allowlisted part. A changed page yields unavailable and no purchase.,T13,P1,Planned
+K15,F10 F19,Web,Stretch,K06,Add 3D and performance views,Scene selection opens the same asset as the table. Stock includes a timestamp.,T14,P1,Planned
+K16,F15,Data,Pilot,K13,Evaluate a historical model,Produce a held-out comparison against timed rules including false alarms and lead time.,Pilot,P2,Planned
+K17,F20 F22,Platform,Pilot,K13,Assess real adapters and local execution,"Document site permission, reachable interfaces, loss of connectivity and isolation test results.",Pilot,P2,Planned

@@ -1,0 +1,2016 @@
+openapi: 3.0.3
+info:
+  title: Kriyant proposed demo contract
+  version: 1.0.0
+servers:
+- url: /v1
+paths:
+  /health:
+    get:
+      summary: public • /health
+      x-permission: public
+      parameters: []
+      security: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ready:
+                    type: boolean
+                required:
+                - ready
+                additionalProperties: false
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /voice/transcribe:
+    post:
+      summary: voice • /voice/transcribe
+      x-permission: voice
+      parameters:
+      - name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+        in: header
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                audio:
+                  type: string
+                  format: binary
+                locale:
+                  type: string
+              required:
+              - audio
+              - locale
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  text:
+                    type: string
+                  locale:
+                    type: string
+                required:
+                - text
+                - locale
+                additionalProperties: false
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /voice/speak:
+    post:
+      summary: voice • /voice/speak
+      x-permission: voice
+      parameters:
+      - name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+        in: header
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text:
+                  type: string
+                locale:
+                  type: string
+              required:
+              - text
+              - locale
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  audioBase64:
+                    type: string
+                  mimeType:
+                    type: string
+                required:
+                - audioBase64
+                - mimeType
+                additionalProperties: false
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /interpret:
+    post:
+      summary: draft • /interpret
+      x-permission: draft
+      parameters:
+      - name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+        in: header
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                text:
+                  type: string
+                locale:
+                  type: string
+              required:
+              - text
+              - locale
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  missing:
+                    type: array
+                    items:
+                      type: string
+                  assetId:
+                    type: string
+                  limitId:
+                    type: string
+                  durationSec:
+                    type: integer
+                    minimum: 1
+                  actions:
+                    type: array
+                    minItems: 1
+                    uniqueItems: true
+                    items:
+                      type: string
+                      enum:
+                      - ticket
+                      - history
+                      - alert
+                      - inventory
+                      - lessons
+                required:
+                - missing
+                additionalProperties: false
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /rules:
+    post:
+      summary: draft • /rules
+      x-permission: draft
+      parameters:
+      - name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+        in: header
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                assetId:
+                  type: string
+                limitId:
+                  type: string
+                durationSec:
+                  type: integer
+                  minimum: 1
+                actions:
+                  type: array
+                  minItems: 1
+                  uniqueItems: true
+                  items:
+                    type: string
+                    enum:
+                    - ticket
+                    - history
+                    - alert
+                    - inventory
+                    - lessons
+                queueId:
+                  type: string
+              required:
+              - assetId
+              - limitId
+              - durationSec
+              - actions
+              additionalProperties: false
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  versionId:
+                    type: string
+                  state:
+                    type: string
+                required:
+                - versionId
+                - state
+                additionalProperties: false
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+      description: Resolve omitted queueId from the approved line assignment. Return
+        422 when ambiguous. The review screen must show the destination.
+  /versions/{id}/replay:
+    post:
+      summary: draft • /versions/{id}/replay
+      x-permission: draft
+      parameters:
+      - name: id
+        required: true
+        schema:
+          type: string
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+        in: header
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                fixture:
+                  type: string
+              required:
+              - fixture
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  passed:
+                    type: boolean
+                  externalWrites:
+                    type: number
+                required:
+                - passed
+                - externalWrites
+                additionalProperties: false
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /versions/{id}/review:
+    post:
+      summary: review • /versions/{id}/review
+      x-permission: review
+      parameters:
+      - name: id
+        required: true
+        schema:
+          type: string
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+        in: header
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                decision:
+                  type: string
+                  enum:
+                  - approve
+                  - return
+                reason:
+                  type: string
+              required:
+              - decision
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  state:
+                    type: string
+                required:
+                - state
+                additionalProperties: false
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /versions/{id}/pause:
+    post:
+      summary: pause • /versions/{id}/pause
+      x-permission: pause
+      parameters:
+      - name: id
+        required: true
+        schema:
+          type: string
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+        in: header
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+              required:
+              - reason
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  state:
+                    type: string
+                required:
+                - state
+                additionalProperties: false
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /versions:
+    get:
+      summary: read • /versions
+      x-permission: read
+      parameters:
+      - in: query
+        name: cursor
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        versionId:
+                          type: string
+                        assetId:
+                          type: string
+                        limitId:
+                          type: string
+                        durationSec:
+                          type: integer
+                          minimum: 1
+                        actions:
+                          type: array
+                          minItems: 1
+                          uniqueItems: true
+                          items:
+                            type: string
+                            enum:
+                            - ticket
+                            - history
+                            - alert
+                            - inventory
+                            - lessons
+                        state:
+                          type: string
+                        authorId:
+                          type: string
+                      required:
+                      - versionId
+                      - assetId
+                      - limitId
+                      - durationSec
+                      - actions
+                      - state
+                      - authorId
+                      additionalProperties: false
+                  nextCursor:
+                    type: string
+                    nullable: true
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /assets:
+    get:
+      summary: read • /assets
+      x-permission: read
+      parameters:
+      - in: query
+        name: cursor
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        assetId:
+                          type: string
+                        lineId:
+                          type: string
+                        state:
+                          type: string
+                        lastSeen:
+                          type: string
+                          format: date-time
+                      required:
+                      - assetId
+                      - lineId
+                      - state
+                      additionalProperties: false
+                  nextCursor:
+                    type: string
+                    nullable: true
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /assets/{id}/readings:
+    get:
+      summary: read • /assets/{id}/readings
+      x-permission: read
+      parameters:
+      - name: id
+        required: true
+        schema:
+          type: string
+        in: path
+      - in: query
+        name: cursor
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        metric:
+                          type: string
+                        value:
+                          type: number
+                        unit:
+                          type: string
+                        observedAt:
+                          type: string
+                          format: date-time
+                        quality:
+                          type: string
+                      required:
+                      - metric
+                      - value
+                      - unit
+                      - observedAt
+                      - quality
+                      additionalProperties: false
+                  nextCursor:
+                    type: string
+                    nullable: true
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /samples:
+    post:
+      summary: ingest • /samples
+      x-permission: ingest
+      parameters:
+      - name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+        in: header
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                eventId:
+                  type: string
+                assetId:
+                  type: string
+                signalId:
+                  type: string
+                value:
+                  type: number
+                unit:
+                  type: string
+                observedAt:
+                  type: string
+                  format: date-time
+                quality:
+                  type: string
+                  enum:
+                  - valid
+                  - invalid
+              required:
+              - eventId
+              - assetId
+              - signalId
+              - value
+              - unit
+              - observedAt
+              - quality
+              additionalProperties: false
+      responses:
+        '202':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  eventId:
+                    type: string
+                  state:
+                    type: string
+                required:
+                - eventId
+                - state
+                additionalProperties: false
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /lessons:
+    post:
+      summary: author • /lessons
+      x-permission: author
+      parameters:
+      - name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+        in: header
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                assetId:
+                  type: string
+                consentAt:
+                  type: string
+                  format: date-time
+                body:
+                  type: string
+                repairRefs:
+                  type: array
+                  items:
+                    type: string
+              required:
+              - assetId
+              - consentAt
+              - body
+              - repairRefs
+              additionalProperties: false
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  lessonId:
+                    type: string
+                  state:
+                    type: string
+                required:
+                - lessonId
+                - state
+                additionalProperties: false
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+    get:
+      summary: read • /lessons
+      x-permission: read
+      parameters:
+      - in: query
+        name: cursor
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        lessonId:
+                          type: string
+                        assetId:
+                          type: string
+                        body:
+                          type: string
+                        repairRefs:
+                          type: array
+                          items:
+                            type: string
+                        state:
+                          type: string
+                      required:
+                      - lessonId
+                      - assetId
+                      - body
+                      - repairRefs
+                      - state
+                      additionalProperties: false
+                  nextCursor:
+                    type: string
+                    nullable: true
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /lessons/{id}/decision:
+    post:
+      summary: review • /lessons/{id}/decision
+      x-permission: review
+      parameters:
+      - name: id
+        required: true
+        schema:
+          type: string
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+        in: header
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                decision:
+                  type: string
+                  enum:
+                  - approve
+                  - return
+                  - retire
+                reason:
+                  type: string
+              required:
+              - decision
+              - reason
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  state:
+                    type: string
+                required:
+                - state
+                additionalProperties: false
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /incidents:
+    get:
+      summary: read • /incidents
+      x-permission: read
+      parameters:
+      - in: query
+        name: cursor
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        incidentId:
+                          type: string
+                        assetId:
+                          type: string
+                        ownerId:
+                          type: string
+                        ticketId:
+                          type: string
+                        state:
+                          type: string
+                        openedAt:
+                          type: string
+                          format: date-time
+                      required:
+                      - incidentId
+                      - assetId
+                      - state
+                      - openedAt
+                      additionalProperties: false
+                  nextCursor:
+                    type: string
+                    nullable: true
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /incidents/{id}/ack:
+    post:
+      summary: ack • /incidents/{id}/ack
+      x-permission: ack
+      parameters:
+      - name: id
+        required: true
+        schema:
+          type: string
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+        in: header
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                alertId:
+                  type: string
+              required:
+              - alertId
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ackAt:
+                    type: string
+                    format: date-time
+                required:
+                - ackAt
+                additionalProperties: false
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /incidents/{id}/assign:
+    post:
+      summary: assign • /incidents/{id}/assign
+      x-permission: assign
+      parameters:
+      - name: id
+        required: true
+        schema:
+          type: string
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+        in: header
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ownerId:
+                  type: string
+              required:
+              - ownerId
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  state:
+                    type: string
+                required:
+                - state
+                additionalProperties: false
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /incidents/{id}/close:
+    post:
+      summary: close • /incidents/{id}/close
+      x-permission: close
+      parameters:
+      - name: id
+        required: true
+        schema:
+          type: string
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+        in: header
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                findings:
+                  type: string
+              required:
+              - findings
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  state:
+                    type: string
+                required:
+                - state
+                additionalProperties: false
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /runs/{id}:
+    get:
+      summary: read • /runs/{id}
+      x-permission: read
+      parameters:
+      - name: id
+        required: true
+        schema:
+          type: string
+        in: path
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  runId:
+                    type: string
+                  versionId:
+                    type: string
+                  incidentId:
+                    type: string
+                  state:
+                    type: string
+                  steps:
+                    type: array
+                    items:
+                      type: string
+                  evidenceRefs:
+                    type: array
+                    items:
+                      type: string
+                required:
+                - runId
+                - versionId
+                - incidentId
+                - state
+                - steps
+                - evidenceRefs
+                additionalProperties: false
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /handovers:
+    get:
+      summary: read • /handovers
+      x-permission: read
+      parameters:
+      - in: query
+        name: cursor
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        handoverId:
+                          type: string
+                        shiftEnd:
+                          type: string
+                          format: date-time
+                        incidentIds:
+                          type: array
+                          items:
+                            type: string
+                      required:
+                      - handoverId
+                      - shiftEnd
+                      - incidentIds
+                      additionalProperties: false
+                  nextCursor:
+                    type: string
+                    nullable: true
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /handovers/{id}/accept:
+    post:
+      summary: accept • /handovers/{id}/accept
+      x-permission: accept
+      parameters:
+      - name: id
+        required: true
+        schema:
+          type: string
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+        in: header
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                confirmed:
+                  type: boolean
+              required:
+              - confirmed
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  acceptedAt:
+                    type: string
+                    format: date-time
+                required:
+                - acceptedAt
+                additionalProperties: false
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /quotes:
+    post:
+      summary: quote • /quotes
+      x-permission: quote
+      parameters:
+      - name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+        in: header
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                partId:
+                  type: string
+              required:
+              - partId
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  partId:
+                    type: string
+                  source:
+                    type: string
+                  currency:
+                    type: string
+                  unitPrice:
+                    type: number
+                  capturedAt:
+                    type: string
+                    format: date-time
+                required:
+                - partId
+                - source
+                - currency
+                - unitPrice
+                - capturedAt
+                additionalProperties: false
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+      description: Optional synthetic portal only. Return 503 if the quote cannot
+        be verified.
+  /limits:
+    get:
+      summary: read • /limits
+      x-permission: read
+      parameters:
+      - in: query
+        name: cursor
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        limitId:
+                          type: string
+                        assetId:
+                          type: string
+                        signalId:
+                          type: string
+                        unit:
+                          type: string
+                        value:
+                          type: number
+                        revision:
+                          type: integer
+                          minimum: 1
+                      required:
+                      - limitId
+                      - assetId
+                      - signalId
+                      - unit
+                      - value
+                      - revision
+                      additionalProperties: false
+                  nextCursor:
+                    type: string
+                    nullable: true
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /queues:
+    get:
+      summary: read • /queues
+      x-permission: read
+      parameters:
+      - in: query
+        name: cursor
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        queueId:
+                          type: string
+                        lineId:
+                          type: string
+                        name:
+                          type: string
+                      required:
+                      - queueId
+                      - lineId
+                      - name
+                      additionalProperties: false
+                  nextCursor:
+                    type: string
+                    nullable: true
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /incidents/{id}:
+    get:
+      summary: read • /incidents/{id}
+      x-permission: read
+      parameters:
+      - name: id
+        required: true
+        schema:
+          type: string
+        in: path
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  incidentId:
+                    type: string
+                  assetId:
+                    type: string
+                  runId:
+                    type: string
+                  alertId:
+                    type: string
+                  queueId:
+                    type: string
+                  ownerId:
+                    type: string
+                  ticketId:
+                    type: string
+                  ticketState:
+                    type: string
+                  state:
+                    type: string
+                  openedAt:
+                    type: string
+                    format: date-time
+                  ackAt:
+                    type: string
+                    format: date-time
+                required:
+                - incidentId
+                - assetId
+                - runId
+                - alertId
+                - queueId
+                - ticketState
+                - state
+                - openedAt
+                additionalProperties: false
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /lessons/{id}/withdraw:
+    post:
+      summary: contributor • /lessons/{id}/withdraw
+      x-permission: contributor
+      parameters:
+      - name: id
+        required: true
+        schema:
+          type: string
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+        in: header
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+              required:
+              - reason
+              additionalProperties: false
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  state:
+                    type: string
+                required:
+                - state
+                additionalProperties: false
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+      description: Contributor may withdraw consent for their own lesson only. Retire
+        the lesson immediately.
+  /versions/{id}:
+    get:
+      summary: read • /versions/{id}
+      x-permission: read
+      parameters:
+      - name: id
+        required: true
+        schema:
+          type: string
+        in: path
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  versionId:
+                    type: string
+                  ruleId:
+                    type: string
+                  assetId:
+                    type: string
+                  limitId:
+                    type: string
+                  durationSec:
+                    type: integer
+                    minimum: 1
+                  actions:
+                    type: array
+                    minItems: 1
+                    uniqueItems: true
+                    items:
+                      type: string
+                      enum:
+                      - ticket
+                      - history
+                      - alert
+                      - inventory
+                      - lessons
+                  queueId:
+                    type: string
+                  state:
+                    type: string
+                  authorId:
+                    type: string
+                  replayId:
+                    type: string
+                required:
+                - versionId
+                - ruleId
+                - assetId
+                - limitId
+                - durationSec
+                - actions
+                - queueId
+                - state
+                - authorId
+                additionalProperties: false
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /versions/{id}/revise:
+    post:
+      summary: draft • /versions/{id}/revise
+      x-permission: draft
+      parameters:
+      - name: id
+        required: true
+        schema:
+          type: string
+        in: path
+      - name: Idempotency-Key
+        required: true
+        schema:
+          type: string
+        in: header
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                assetId:
+                  type: string
+                limitId:
+                  type: string
+                durationSec:
+                  type: integer
+                  minimum: 1
+                actions:
+                  type: array
+                  minItems: 1
+                  uniqueItems: true
+                  items:
+                    type: string
+                    enum:
+                    - ticket
+                    - history
+                    - alert
+                    - inventory
+                    - lessons
+                queueId:
+                  type: string
+              required:
+              - assetId
+              - limitId
+              - durationSec
+              - actions
+              additionalProperties: false
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  versionId:
+                    type: string
+                  state:
+                    type: string
+                required:
+                - versionId
+                - state
+                additionalProperties: false
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /assignments:
+    get:
+      summary: read • /assignments
+      x-permission: read
+      parameters:
+      - in: query
+        name: cursor
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        lineId:
+                          type: string
+                        ownerId:
+                          type: string
+                        queueId:
+                          type: string
+                        startsAt:
+                          type: string
+                          format: date-time
+                        endsAt:
+                          type: string
+                          format: date-time
+                      required:
+                      - lineId
+                      - queueId
+                      - startsAt
+                      - endsAt
+                      additionalProperties: false
+                  nextCursor:
+                    type: string
+                    nullable: true
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+  /audit:
+    get:
+      summary: audit • /audit
+      x-permission: audit
+      parameters:
+      - in: query
+        name: cursor
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        actorId:
+                          type: string
+                        action:
+                          type: string
+                        resourceId:
+                          type: string
+                        result:
+                          type: string
+                        traceId:
+                          type: string
+                        at:
+                          type: string
+                          format: date-time
+                      required:
+                      - actorId
+                      - action
+                      - resourceId
+                      - result
+                      - traceId
+                      - at
+                      additionalProperties: false
+                  nextCursor:
+                    type: string
+                    nullable: true
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  traceId:
+                    type: string
+                required:
+                - code
+                - message
+                - traceId
+                additionalProperties: false
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+security:
+- bearer: []
