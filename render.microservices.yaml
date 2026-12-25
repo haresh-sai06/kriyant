@@ -1,0 +1,111 @@
+# Dedicated multi-service deployment. Render bills for private services and workers.
+databases:
+  - name: kriyant-services-db
+    databaseName: kriyant
+    user: kriyant
+    plan: free
+
+services:
+  - type: web
+    name: kriyant-gateway
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.services:gateway --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: kriyant-services-db
+          property: connectionString
+      - key: CORS_ORIGINS
+        sync: false
+      - key: AGENT_SERVICE_URL
+        fromService:
+          type: pserv
+          name: kriyant-agent
+          property: hostport
+      - key: MACHINE_SERVICE_URL
+        fromService:
+          type: pserv
+          name: kriyant-machine
+          property: hostport
+      - key: EXPERIENCE_SERVICE_URL
+        fromService:
+          type: pserv
+          name: kriyant-experience
+          property: hostport
+      - key: PROCESS_SERVICE_URL
+        fromService:
+          type: pserv
+          name: kriyant-process
+          property: hostport
+
+  - type: pserv
+    name: kriyant-agent
+    runtime: python
+    plan: starter
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.services:agent_service --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: kriyant-services-db
+          property: connectionString
+      - fromGroup: kriyant-sarvam
+
+  - type: pserv
+    name: kriyant-machine
+    runtime: python
+    plan: starter
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.services:machine_service --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: kriyant-services-db
+          property: connectionString
+
+  - type: pserv
+    name: kriyant-experience
+    runtime: python
+    plan: starter
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.services:experience_service --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: kriyant-services-db
+          property: connectionString
+      - fromGroup: kriyant-sarvam
+
+  - type: pserv
+    name: kriyant-process
+    runtime: python
+    plan: starter
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.services:process_service --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: kriyant-services-db
+          property: connectionString
+      - fromGroup: kriyant-sarvam
+
+  - type: worker
+    name: kriyant-monitoring
+    runtime: python
+    plan: starter
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m app.worker
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: kriyant-services-db
+          property: connectionString

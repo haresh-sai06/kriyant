@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 
 class TranscribeRequest(BaseModel):
@@ -152,3 +152,36 @@ class SpeakResponse(BaseModel):
     audio_base64: str | None
     provider: str
     model: str
+
+
+class ExperienceDraft(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    title: str = Field(min_length=1, max_length=160)
+    summary: str = Field(min_length=1, max_length=2000)
+    author_name: str = Field(default="Ravi Kumar", min_length=1, max_length=80)
+    language_code: str = Field(default="en-IN", max_length=16)
+    consent_granted: bool
+
+
+class ExperienceReview(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    reviewer: str = Field(min_length=1, max_length=80)
+    role: Literal["operator", "supervisor"]
+
+
+class TelemetryEvent(BaseModel):
+    event_id: str = Field(min_length=1, max_length=80, pattern=r"^[a-zA-Z0-9_-]+$")
+    sensor_id: str = Field(min_length=1, max_length=20, pattern=r"^[a-zA-Z0-9_-]+$")
+    metric: str = Field(max_length=64)
+    unit: str = Field(max_length=16)
+    value: float = Field(ge=0, le=10000, allow_inf_nan=False)
+    recorded_at: AwareDatetime
+
+
+class Acknowledgement(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    actor: str = Field(min_length=1, max_length=80)
+
+
+class IncidentResolution(ExperienceReview):
+    findings: str = Field(min_length=1, max_length=1200)

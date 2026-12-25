@@ -64,6 +64,22 @@ class SarvamClient:
     def __init__(self, settings: Settings | None = None):
         self.settings = settings or get_settings()
 
+    def translate_lesson(self, text: str, source: str, target: str) -> str | None:
+        if not self.settings.has_live_sarvam_key:
+            return None
+        try:
+            response = httpx.post(
+                f"{self.settings.sarvam_base_url.rstrip('/')}/translate",
+                headers={"api-subscription-key": self.settings.sarvam_api_key},
+                json={"input": text, "source_language_code": source, "target_language_code": target,
+                      "model": "sarvam-translate:v1"},
+                timeout=25,
+            )
+            response.raise_for_status()
+            return response.json().get("translated_text") or None
+        except (httpx.HTTPError, ValueError):
+            return None
+
     def transcribe(
         self,
         *,

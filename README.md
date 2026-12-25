@@ -6,6 +6,7 @@ Kriyant is a Sarvam Year-End Hackathon demo for multilingual shift handovers. Us
 - **Sarvam 105B** drafts structured rule fields for review.
 - **Token Factory** runs Gemma 4 for a cited shift summary.
 - **Bulbul** reads the rule and handover aloud.
+- **Sarvam Translate** translates reviewed, consented Experience Twin records.
 
 The demo uses synthetic readings and tickets. Its role selector simulates approval for the demo. Use fictional inputs only.
 
@@ -21,6 +22,16 @@ For local development without Docker, create a PostgreSQL database and update `D
 
 Run the backend regression suite with `python -m pytest -q` from `backend`. Run `npm run build` from `frontend` to verify the frontend.
 
+## Workspace and services
+
+- **Command center** shows machine status, current readings and recent activity.
+- **Machine Twin** owns telemetry ingestion, signal simulation and monitoring jobs.
+- **Experience Twin** manages consented lessons, supervisor review, search and translation. The evidence agent retrieves reviewed records with source IDs.
+- **Process Twin** tracks incidents, demo tickets and ownership. The handover agent uses the current records to generate a cited brief and speak it in the selected language.
+- **Agent Studio** captures speech, drafts an instruction with Sarvam 105B, automatically runs replay and requests supervisor approval. The independently running worker evaluates new readings after approval.
+
+Docker Compose runs the Next.js frontend, FastAPI gateway, four domain API services, and the separate monitoring worker. Services share PostgreSQL in the prototype. The queue persists work across process restarts. Only the gateway and frontend publish ports. The voice, planning and handover agents use Sarvam models. Monitoring and evidence selection use deterministic code so ticket decisions and citations are traceable.
+
 ## Try the demo
 
 Record or upload a short voice clip, or load the built-in sample transcript. Verify the rule fields, run replay, and approve the rule in the supervisor view. Compare a brief spike with a sustained signal, then generate a spoken shift handover. The app displays which features use a live Sarvam provider.
@@ -30,3 +41,5 @@ Record or upload a short voice clip, or load the built-in sample transcript. Ver
 Deploy the root `render.yaml` as a Render Blueprint. It provisions FastAPI and PostgreSQL. The web service runs the durable queue consumer while the service is awake, so the free demo can resume after an idle cold start. Set `SARVAM_API_KEY` as a Render secret and `CORS_ORIGINS` to the Vercel production origin.
 
 Deploy the `frontend` directory as a Next.js project on Vercel. Set `NEXT_PUBLIC_API_BASE_URL` to the Render service origin. Keep the Sarvam key on Render. The hosted demo uses shared fictional state.
+
+For separate Render services, create a `kriyant-sarvam` environment group in the same region with `SARVAM_API_KEY` and `DEMO_MOCK_AI=false`, then choose `render.microservices.yaml` as the Blueprint path. This provisions a gateway, four private API services and a worker. The private services and worker require paid compute. Configure the Vercel API URL to use the gateway origin.

@@ -380,6 +380,7 @@ def retrieve_cited_evidence(
             ExperienceRecord.machine_id == machine_id,
             ExperienceRecord.consent_granted.is_(True),
             ExperienceRecord.reviewed_by.is_not(None),
+            ExperienceRecord.record_type != "retired_lesson",
         )
         .order_by(ExperienceRecord.reviewed_at.desc())
     ).all()
@@ -391,7 +392,8 @@ def retrieve_cited_evidence(
         score = sum(1 for term in terms if term in haystack)
         if metric.lower() in [t.lower() for t in (rec.tags_json or [])]:
             score += 3
-        scored.append((score, rec))
+        if score:
+            scored.append((score, rec))
 
     scored.sort(key=lambda item: item[0], reverse=True)
     return [
@@ -488,9 +490,7 @@ def open_incident_and_ticket_idempotent(
     # Check if demo ERP ticket is in the allowlisted actions
     ticket: DemoTicket | None = None
     ticket_created = False
-    should_open_ticket = "open_demo_erp_ticket" in (rule.actions_json or []) or "notify_maintenance" in (
-        rule.actions_json or []
-    )
+    should_open_ticket = "open_demo_erp_ticket" in (rule.actions_json or [])
     if should_open_ticket:
         ticket_key = incident.incident_key
         existing_ticket = db.scalar(select(DemoTicket).where(DemoTicket.ticket_key == ticket_key))

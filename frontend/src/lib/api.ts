@@ -105,6 +105,7 @@ export interface Incident {
   alert_message: string;
   assigned_shift: string;
   owner_name: string;
+  acknowledged_by: string | null;
   created_at: string;
 }
 

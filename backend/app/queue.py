@@ -1,5 +1,5 @@
 import socket
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.engine import (
     EvaluationSample,
+    ensure_utc,
     evaluate_sustained_signal,
     open_incident_and_ticket_idempotent,
     record_audit,
@@ -119,6 +120,8 @@ def _handle_evaluate_rule(db: Session, payload: dict[str, Any]) -> dict[str, Any
 
     if rule_id is not None:
         rule = db.get(MonitoringRule, int(rule_id))
+    elif payload.get("live_reading"):
+        rule = None
     else:
         rule = db.scalar(
             select(MonitoringRule)
@@ -133,8 +136,19 @@ def _handle_evaluate_rule(db: Session, payload: dict[str, Any]) -> dict[str, Any
             "triggered": False,
         }
 
+    readings_query = select(SensorReading)
+    if payload.get("live_reading"):
+        event_time = datetime.fromisoformat(payload["recorded_at"])
+        if rule.approved_at is None or event_time < ensure_utc(rule.approved_at):
+            return {"evaluated": False, "triggered": False, "reason": "Reading predates approval."}
+        window = timedelta(seconds=rule.duration_seconds + rule.max_gap_seconds)
+        readings_query = readings_query.where(
+            SensorReading.recorded_at >= max(event_time - window, ensure_utc(rule.approved_at)),
+            SensorReading.recorded_at <= event_time,
+            SensorReading.source.like("sensor:%"),
+        )
     readings = db.scalars(
-        select(SensorReading)
+        readings_query
         .where(
             SensorReading.machine_id == machine_id,
             SensorReading.metric == (rule.metric or "vibration_mm_s"),
