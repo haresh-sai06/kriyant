@@ -1,0 +1,44 @@
+databases:
+  - name: kriyant-db
+    databaseName: kriyant
+    user: kriyant
+    plan: free
+
+services:
+  - type: web
+    name: kriyant-api
+    runtime: python
+    rootDir: backend
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: kriyant-db
+          property: connectionString
+      - key: CORS_ORIGINS
+        sync: false
+      - key: DEMO_MOCK_AI
+        value: "false"
+      - key: EMBEDDED_WORKER
+        value: "true"
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: SARVAM_BASE_URL
+        value: https://api.sarvam.ai
+      - key: SARVAM_TOKEN_FACTORY_BASE_URL
+        value: https://api.sarvam.ai/v2
+      - key: SARVAM_SAARAS_MODEL
+        value: saaras:v3
+      - key: SARVAM_105B_MODEL
+        value: sarvam-105b
+      - key: SARVAM_TOKEN_FACTORY_MODEL
+        value: gemma4
+      - key: SARVAM_BULBUL_MODEL
+        value: bulbul:v3
+      - key: SARVAM_BULBUL_SPEAKER
+        value: kavitha

@@ -1,0 +1,70 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: kriyant
+      POSTGRES_PASSWORD: kriyant_dev_password
+      POSTGRES_DB: kriyant
+    ports:
+      - "5432:5432"
+    volumes:
+      - kriyant_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kriyant -d kriyant"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg://kriyant:kriyant_dev_password@postgres:5432/kriyant
+      CORS_ORIGINS: http://localhost:3000
+      DEMO_MOCK_AI: ${DEMO_MOCK_AI:-true}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-your_sarvam_api_key_here}
+      SARVAM_BASE_URL: ${SARVAM_BASE_URL:-https://api.sarvam.ai}
+      SARVAM_TOKEN_FACTORY_BASE_URL: ${SARVAM_TOKEN_FACTORY_BASE_URL:-https://api.sarvam.ai/v2}
+      SARVAM_SAARAS_MODEL: ${SARVAM_SAARAS_MODEL:-saaras:v3}
+      SARVAM_105B_MODEL: ${SARVAM_105B_MODEL:-sarvam-105b}
+      SARVAM_TOKEN_FACTORY_MODEL: ${SARVAM_TOKEN_FACTORY_MODEL:-sarvam-105b-conversations}
+      SARVAM_BULBUL_MODEL: ${SARVAM_BULBUL_MODEL:-bulbul:v3}
+      SARVAM_BULBUL_SPEAKER: ${SARVAM_BULBUL_SPEAKER:-anushka}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: python -m app.worker
+    environment:
+      DATABASE_URL: postgresql+psycopg://kriyant:kriyant_dev_password@postgres:5432/kriyant
+      WORKER_POLL_INTERVAL_SECONDS: "2.0"
+      WORKER_MAX_GAP_SECONDS: "90"
+      DEMO_MOCK_AI: ${DEMO_MOCK_AI:-true}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-your_sarvam_api_key_here}
+      SARVAM_BASE_URL: ${SARVAM_BASE_URL:-https://api.sarvam.ai}
+      SARVAM_TOKEN_FACTORY_BASE_URL: ${SARVAM_TOKEN_FACTORY_BASE_URL:-https://api.sarvam.ai/v2}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
+    depends_on:
+      - api
+
+volumes:
+  kriyant_pgdata:
