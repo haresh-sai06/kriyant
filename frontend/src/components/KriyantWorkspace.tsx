@@ -6,7 +6,8 @@ import { apiRequest, ExperienceRecord, MonitoringRule, SensorReading, WorkspaceP
 
 export type View = "overview" | "machine" | "experience" | "process" | "agent";
 import { Ribbon, tabs } from "./Ribbon";
-import { Activity, BookOpen, ClipboardList, Mic } from "lucide-react";
+import { Press, Samples } from "./PressView";
+import { ArrowUpRight, Mic } from "lucide-react";
 const roles = [
   { name: "Voice agent", detail: "Saaras · instruction capture" },
   { name: "Planning agent", detail: "Sarvam 105B · rule and replay" },
@@ -45,23 +46,6 @@ function LessonTranslation({ record }: { record: ExperienceRecord }) {
       <button className="button" disabled={pending} onClick={() => void translate()}>{pending ? "Translating…" : "Translate lesson"}</button>
     </div>
     {result && <p role="status">{result}</p>}
-  </div>;
-}
-
-function Trend({ readings, limit }: { readings: SensorReading[]; limit: number }) {
-  const values = readings.filter((reading) => reading.metric === "vibration_mm_s").slice(-28);
-  const max = Math.max(12, limit + 1, ...values.map((reading) => reading.value));
-  const x = (index: number) => 42 + index / Math.max(values.length - 1, 1) * 690;
-  const y = (value: number) => 168 - value / max * 140;
-  const line = values.map((reading, index) => `${x(index)},${y(reading.value)}`).join(" ");
-  return <div className="trend">
-    <svg viewBox="0 0 760 202" role="img" aria-label="Simulated vibration over time in millimeters per second">
-      {[0, 1, 2, 3].map((i) => <g key={i}><line x1="42" x2="732" y1={y(max * i / 3)} y2={y(max * i / 3)} className="gridline" /><text x="3" y={y(max * i / 3) + 4}>{(max * i / 3).toFixed(1)}</text></g>)}
-      <line x1="42" x2="732" y1={y(limit)} y2={y(limit)} className="limit" />
-      {values.length > 0 && <><polygon points={`42,168 ${line} ${x(values.length - 1)},168`} className="area" /><polyline points={line} className="trace" />{values.map((point, index) => <circle key={point.id} cx={x(index)} cy={y(point.value)} r="3"><title>{point.value} mm/s at {date(point.recorded_at)}</title></circle>)}</>}
-      {values.length > 0 && <><text x="42" y="194">{date(values[0].recorded_at)}</text><text x="732" textAnchor="end" y="194">{date(values.at(-1)!.recorded_at)}</text></>}
-    </svg>
-    {!values.length && <p className="muted">Run a simulated signal to populate the timeline.</p>}
   </div>;
 }
 
@@ -209,26 +193,38 @@ export default function KriyantWorkspace({ view = "overview" }: { view?: View })
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       } : undefined}/>
     <main className="workspace">
-      <div className="content">
-        <div className="page-title"><div><p className="context">LINE B <span> / </span> M-12</p><h1>{title}</h1></div>{view === "overview" && <Link className="button primary" href="/agent"><Mic size={16}/> Open agent studio</Link>}</div>
+      <div className={view === "overview" ? "home" : "content"}>
+        {view !== "overview" && <div className="page-title"><div><p className="context">LINE B / M-12</p><h1>{title}</h1></div></div>}
         {error && <div className="message error" role="alert">{error}</div>}
         {notice && <div className="message" role="status">{notice}</div>}
         {!data && !error && <p role="status" className="muted">Loading the factory workspace…</p>}
 
         {view === "overview" && <>
-          <div className="metrics" id="snapshot" tabIndex={-1}>
-            <Link href="/machine" className="metric"><span><Activity size={18}/>Vibration</span><div>{metric}</div><small>Machine twin ↗</small></Link>
-            <Link href="/experience" className="metric"><span><BookOpen size={18}/>Reviewed records</span><b className="metric-value">{reviewed}</b><small>Experience twin ↗</small></Link>
-            <Link href="/process" className="metric"><span><ClipboardList size={18}/>Open incidents</span><b className="metric-value">{open.length}</b><small>Process twin ↗</small></Link>
+          <div className="desk">
+            <section className="scene" id="snapshot" tabIndex={-1}>
+              <div className="asset"><p className="context">LINE B &nbsp; / &nbsp; M-12</p><h1>Machine 12</h1>
+                <p>Hydraulic spindle press</p>
+                <Link className="button primary" href="/agent"><Mic size={16}/> Voice rule</Link>
+              </div>
+              <Press high={!!latest && latest.value > limit}/>
+              <Link href="/machine" className="instrument">
+                <span>Vibration <ArrowUpRight size={15}/></span>{metric}
+                <small>Simulated · {latest ? stale ? "Stale" : "Fresh" : "No signal"}</small>
+              </Link>
+            </section>
+            <aside className="inspector">
+              <p className="context">INSPECTOR</p><h2>{status}</h2>
+              <p className="muted">{activeRule ? activeRule.rule_code+" · "+activeRule.duration_seconds+"s" : "No active rule"}</p>
+              <Link href="/process">Open incidents <b>{open.length}</b><ArrowUpRight/></Link>
+              <Link href="/experience">Reviewed records <b>{reviewed}</b><ArrowUpRight/></Link>
+            <section id="activity" tabIndex={-1} className="panel"><div className="panel-head"><div><h2>Agent activity</h2><p>Latest recorded events</p></div></div><div className="activity">{data?.audit_logs.slice(0, 4).map((event) => <div key={event.id}><i /><div><b>{label(event.action)}</b><small>{event.actor} · {date(event.created_at)}</small></div></div>)}{data && !data.audit_logs.length && <p className="muted">No activity recorded yet.</p>}</div></section>
+            </aside>
           </div>
-          <div className="split">
-            <section id="trend" tabIndex={-1} className="panel"><div className="panel-head"><div><h2>Machine 12</h2><p>Vibration timeline · simulated telemetry</p></div><span className="badge">{status}</span></div><Trend readings={data?.readings ?? []} limit={limit} /><div className="legend"><span><i />Reading</span><span><i />Rule threshold</span></div></section>
-            <section id="activity" tabIndex={-1} className="panel"><div className="panel-head"><div><h2>Agent activity</h2><p>Latest recorded events</p></div></div><div className="activity">{data?.audit_logs.slice(0, 6).map((event) => <div key={event.id}><i /><div><b>{label(event.action)}</b><small>{event.actor} · {date(event.created_at)}</small></div></div>)}{data && !data.audit_logs.length && <p className="muted">No activity recorded yet.</p>}</div></section>
-          </div>
+          <Samples readings={data?.readings ?? []} limit={limit}/>
         </>}
 
         {view === "machine" && <div className="split">
-          <section id="signal" tabIndex={-1} className="panel"><div className="panel-head"><div><h2>Machine 12</h2><p>Hydraulic spindle press · telemetry simulator</p></div><span className="badge">{status}</span></div><div className="reading">{metric}<p className="muted">{latest ? `Last signal ${date(latest.recorded_at)} · ${stale ? "Stale" : "Fresh"} · ${latest.source}` : "Signal unavailable"}</p></div><Trend readings={data?.readings ?? []} limit={limit} /><div className="legend"><span><i />Reading</span><span><i />Rule threshold · {limit} mm/s</span></div></section>
+          <section id="signal" tabIndex={-1} className="panel"><div className="panel-head"><div><h2>Machine 12</h2><p>Hydraulic spindle press · telemetry simulator</p></div><span className="badge">{status}</span></div><div className="reading">{metric}<p className="muted">{latest ? `Last signal ${date(latest.recorded_at)} · ${stale ? "Stale" : "Fresh"} · ${latest.source}` : "Signal unavailable"}</p></div><Press high={!!latest && latest.value > limit}/><Samples readings={data?.readings ?? []} limit={limit}/></section>
           <section id="simulator" tabIndex={-1} className="panel"><div className="panel-head"><div><h2>Signal simulator</h2><p>Feed a trace into the monitoring queue.</p></div></div><div className="stack">{[["brief_spike", "Brief spike"], ["data_gap_reset", "Telemetry gap"], ["sustained_breach", "Sustained vibration"], ["recovery_repeat", "Retry last episode"]].map(([id, title]) => <button type="button" className="button" disabled={!!busy} key={id} onClick={() => simulate(id)}>{title}<span>↗</span></button>)}</div><div className="rule-note">{activeRule ? `Active rule ${activeRule.rule_code} · ${activeRule.duration_seconds}s` : "Approve a rule in Agent Studio to evaluate these signals."}</div></section>
           <section id="jobs" tabIndex={-1} className="panel span-all"><div className="panel-head"><div><h2>Monitoring jobs</h2><p>Durable queue · latest evaluations</p></div></div><div className="rows">{data?.jobs.slice(0, 8).map((job) => <div key={job.id}><span>Job #{job.id} · {label(job.job_type)}</span><span className="badge">{job.status}</span></div>)}{data && !data.jobs.length && <p className="muted">No jobs queued yet.</p>}</div></section>
         </div>}

@@ -22,9 +22,23 @@ For local development without Docker, create a PostgreSQL database and update `D
 
 Run the backend regression suite with `python -m pytest -q` from `backend`. Run `npm run build` from `frontend` to verify the frontend.
 
+## Handover and tool access
+
+The Process Twin runs a LangChain Core sequence to select reviewed evidence, request a Token Factory briefing and optionally narrate it through Bulbul. FastAPI checks the incident status, shift and owner again before saving the transfer. A conflict returns HTTP 409 so the operator can refresh and review the current work.
+
+For a local MCP client, use the backend virtual environment's Python executable with arguments `-m app.mcp_server`, working directory `backend`, and a `DATABASE_URL` pointing to the initialized workspace. Use a read-only database account. The server communicates over stdio and needs no Sarvam key.
+
+| MCP tool | Result |
+| --- | --- |
+| `machine_signal` | Last vibration sample, timestamp and machine status |
+| `repair_evidence` | Reviewed lesson IDs, titles and summaries for a query |
+| `open_work` | Up to 20 unresolved incidents and their assigned shifts |
+
+All three tools default to machine `M-12`. The MCP interface cannot approve rules, transfer work or operate equipment.
+
 ## Workspace and services
 
-- **Command center** shows machine status, current readings and recent activity.
+- **Home** opens an interactive Three.js press. Drag or use arrow keys to orbit, inspect vibration samples and follow incidents into the Process Twin. Browsers without WebGL show a static reference render.
 - **Machine Twin** owns telemetry ingestion, signal simulation and monitoring jobs.
 - **Experience Twin** manages consented lessons, supervisor review, search and translation. The evidence agent retrieves reviewed records with source IDs.
 - **Process Twin** tracks incidents, demo tickets and ownership. The handover agent uses the current records to generate a cited brief and speak it in the selected language.

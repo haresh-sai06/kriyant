@@ -307,3 +307,22 @@ def test_unresolved_shift_handover_uses_grounded_summary_and_carries_ownership(c
     incident = db_session.scalar(select(Incident))
     assert incident.assigned_shift == "Shift B"
     assert incident.owner_name == "Karthik Iyer"
+
+def test_handover_rejects_concurrent_transfer(client, db_session, monkeypatch):
+    from app.sarvam_client import SarvamClient
+    from sqlalchemy import update
+
+    _create_approved_active_rule(client)
+    client.post("/api/simulator/telemetry", json={
+        "machine_id": "M-12", "scenario": "sustained_breach", "process_immediately": True,
+    })
+    original = SarvamClient.generate_grounded_handover_summary
+
+    def concurrent_transfer(self, **context):
+        db_session.execute(update(Incident).values(owner_name="New owner")
+                           .execution_options(synchronize_session=False))
+        return original(self, **context)
+
+    monkeypatch.setattr(SarvamClient, "generate_grounded_handover_summary", concurrent_transfer)
+    response = client.post("/api/handovers", json={"speak_aloud": False})
+    assert response.status_code == 409

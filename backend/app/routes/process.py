@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.briefing import briefing_chain
 from app.database import get_db
 from app.dependencies import get_sarvam_client
 from app.engine import record_audit, retrieve_cited_evidence
@@ -85,7 +86,7 @@ def create_shift_handover(
         for t in open_tickets
     ]
 
-    summary_res = sarvam.generate_grounded_handover_summary(
+    summary_res = briefing_chain(sarvam, req.speak_aloud).invoke(dict(
         machine_name=machine.name,
         machine_id=machine.id,
         from_shift=req.from_shift,
@@ -96,15 +97,14 @@ def create_shift_handover(
         incidents=incident_dicts,
         tickets=ticket_dicts,
         citations=citations,
-    )
+    ))
 
-    spoken_text = summary_res["summary"]
-    audio_base64: str | None = None
-    audio_provider = "disabled"
-    if req.speak_aloud:
-        tts_res = sarvam.synthesize_speech_bulbul(text=spoken_text, language_code=req.language_code)
-        audio_base64 = tts_res["audio_base64"]
-        audio_provider = tts_res["provider"]
+    # Reject a stale transfer if another operator changed work during generation.
+    for inc in open_incidents:
+        previous = (inc.status, inc.owner_name, inc.assigned_shift)
+        db.refresh(inc, with_for_update=True)
+        if previous != (inc.status, inc.owner_name, inc.assigned_shift):
+            raise HTTPException(status_code=409, detail="Work changed. Refresh before transferring.")
 
     handover = ShiftHandover(
         machine_id=machine.id,
@@ -117,9 +117,9 @@ def create_shift_handover(
         grounded_summary=summary_res["summary"],
         summary_provider=summary_res["provider"],
         summary_model=summary_res["model"],
-        spoken_text=spoken_text,
-        audio_base64=audio_base64,
-        audio_provider=audio_provider,
+        spoken_text=summary_res["summary"],
+        audio_base64=summary_res["audio_base64"],
+        audio_provider=summary_res["audio_provider"],
         citations_json=citations,
     )
     db.add(handover)
