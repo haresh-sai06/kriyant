@@ -1,11 +1,17 @@
 from datetime import datetime
+from os import environ
+
+LOCAL_OPEN = environ.get("KRIYANT_LOCAL_OPEN") == "1"
 from typing import Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 
+LanguageCode = Literal["ta-IN", "hi-IN", "kn-IN", "te-IN", "ml-IN", "mr-IN", "bn-IN", "gu-IN", "pa-IN", "od-IN", "en-IN"]
+
+
 class TranscribeRequest(BaseModel):
-    language_code: str = Field(default="hi-IN", description="BCP-47 Indian language code (e.g. hi-IN, ta-IN, kn-IN, en-IN)")
+    language_code: LanguageCode = "hi-IN"
     sample_scenario: Literal["ravi_missing_limit", "ravi_complete_rule", "corrected_speech"] = "ravi_complete_rule"
     override_transcript: str | None = None
 
@@ -19,10 +25,10 @@ class TranscribeResponse(BaseModel):
 
 
 class DraftRuleRequest(BaseModel):
-    machine_id: str = "M-12"
-    author_name: str = "Ravi Kumar"
+    machine_id: str = Field(default=... if LOCAL_OPEN else "M-12")
+    author_name: str = "Unassigned"
     author_role: str = "operator"
-    language_code: str = "hi-IN"
+    language_code: LanguageCode = "hi-IN"
     raw_transcript: str = Field(min_length=1, max_length=2000)
     corrected_transcript: str | None = Field(default=None, max_length=2000)
     explicit_threshold: float | None = None
@@ -89,14 +95,14 @@ class ReplayResponse(BaseModel):
 
 
 class ApprovalRequest(BaseModel):
-    supervisor_name: str = "Meera Nair"
+    supervisor_name: str = "Reviewer"
     supervisor_role: str = "supervisor"
     decision: Literal["approve", "reject"] = "approve"
     notes: str | None = None
 
 
 class SimulateTelemetryRequest(BaseModel):
-    machine_id: str = "M-12"
+    machine_id: str = Field(default=... if LOCAL_OPEN else "M-12")
     scenario: Literal["brief_spike", "data_gap_reset", "sustained_breach", "recovery_repeat"] = "sustained_breach"
     clear_previous_readings: bool = True
     process_immediately: bool = False
@@ -111,12 +117,12 @@ class SimulateTelemetryResponse(BaseModel):
 
 
 class HandoverRequest(BaseModel):
-    machine_id: str = "M-12"
-    from_shift: str = Field(default="Shift A", max_length=40)
-    to_shift: str = Field(default="Shift B", max_length=40)
-    outgoing_owner: str = Field(default="Ravi Kumar", max_length=80)
-    incoming_owner: str = Field(default="Karthik Iyer", max_length=80)
-    language_code: str = "hi-IN"
+    machine_id: str = Field(default=... if LOCAL_OPEN else "M-12")
+    from_shift: str = Field(default="Current shift", max_length=40)
+    to_shift: str = Field(default="Next shift", max_length=40)
+    outgoing_owner: str = Field(default="Unassigned", max_length=80)
+    incoming_owner: str = Field(default="Unassigned", max_length=80)
+    language_code: LanguageCode = "hi-IN"
     speak_aloud: bool = True
 
 
@@ -142,8 +148,9 @@ class HandoverOut(BaseModel):
 
 
 class SpeakRequest(BaseModel):
+    translate_from_english: bool = False
     text: str = Field(min_length=1, max_length=2000)
-    language_code: str = "hi-IN"
+    language_code: LanguageCode = "hi-IN"
 
 
 class SpeakResponse(BaseModel):
@@ -155,18 +162,19 @@ class SpeakResponse(BaseModel):
 
 
 class ExperienceDraft(BaseModel):
+    reference: str | None = Field(default=None, max_length=120)
     model_config = ConfigDict(str_strip_whitespace=True)
     title: str = Field(min_length=1, max_length=160)
     summary: str = Field(min_length=1, max_length=2000)
-    author_name: str = Field(default="Ravi Kumar", min_length=1, max_length=80)
-    language_code: str = Field(default="en-IN", max_length=16)
+    author_name: str = Field(default="Unassigned", min_length=1, max_length=80)
+    language_code: LanguageCode = "en-IN"
     consent_granted: bool
 
 
 class ExperienceReview(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
-    reviewer: str = Field(min_length=1, max_length=80)
-    role: Literal["operator", "supervisor"]
+    reviewer: str = Field(default="Local workspace", min_length=1, max_length=80)
+    role: Literal["operator", "supervisor"] = "operator"
 
 
 class TelemetryEvent(BaseModel):

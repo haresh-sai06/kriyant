@@ -43,6 +43,10 @@ def client(db_session):
 
     try:
         # This fixture owns its database. Deployment startup is exercised separately.
-        yield TestClient(app)
+        test_client = TestClient(app)
+        def sign_in(name, role, email=None):
+            app.dependency_overrides[current_user] = lambda: Account(name=name, role=role, email=email)
+        test_client.sign_in = sign_in
+        yield test_client
     finally:
         app.dependency_overrides.clear()

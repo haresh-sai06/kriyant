@@ -4,7 +4,8 @@ import { createContext, FormEvent, ReactNode, useContext, useEffect, useRef, use
 import { AudioLines, ArrowRight, CircleUserRound, LogOut, X } from "lucide-react";
 import { apiRequest } from "@/lib/api";
 
-type User = { email:string; name:string; role:"operator" | "supervisor" };
+export const localOpen = process.env.NEXT_PUBLIC_LOCAL_OPEN === "1";
+type User = { email:string; name:string; role:"operator" | "supervisor" | "local" };
 const Session = createContext<User | null>(null);
 export function useAccount() {
   const user = useContext(Session);
@@ -19,6 +20,11 @@ function submit<T>(action:string, fields:FormData) {
 }
 
 export function SessionGate({children}:{children:ReactNode}) {
+  if(localOpen) return <Session.Provider value={{email:"",name:"Local workspace",role:"local"}}>{children}</Session.Provider>;
+  return <AuthenticatedSession>{children}</AuthenticatedSession>;
+}
+
+function AuthenticatedSession({children}:{children:ReactNode}) {
   const [user,setUser]=useState<User|null>(null);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
@@ -61,6 +67,9 @@ export function SessionGate({children}:{children:ReactNode}) {
 }
 
 export function AccountMenu(){
+  return localOpen ? null : <SignedInMenu/>;
+}
+function SignedInMenu(){
   const user=useAccount();
   const modal=useRef<HTMLDialogElement>(null);
   const [message,setMessage]=useState("");

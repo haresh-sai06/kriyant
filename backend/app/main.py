@@ -28,9 +28,10 @@ from app.worker import run_worker_loop
 async def lifespan(_app: FastAPI):
     init_db()
     init_v1()
-    with SessionLocal() as db:
-        seed_demo_data(db)
-        bootstrap_accounts(db)
+    if not auth.LOCAL_OPEN:
+        with SessionLocal() as db:
+            seed_demo_data(db)
+            bootstrap_accounts(db)
     if not get_settings().embedded_worker:
         yield
         return
@@ -78,22 +79,27 @@ async def limit_live_ai_requests(request: Request, call_next):
             live_ai_requests.append(now)
     return await call_next(request)
 
-@app.exception_handler(V1Error)
 async def handle_v1_error(request: Request, exc: V1Error):
     return v1_error_response(request, exc)
 
 
-@app.exception_handler(RequestValidationError)
 async def handle_validation_error(request: Request, exc: RequestValidationError):
     if request.url.path.startswith("/v1"):
         return v1_error_response(request, V1Error(422, "invalid", "Invalid fields."))
     return await request_validation_exception_handler(request, exc)
 
 
-app.include_router(auth.router)
+def register_v1(target: FastAPI):
+    target.add_exception_handler(V1Error, handle_v1_error)
+    target.add_exception_handler(RequestValidationError, handle_validation_error)
+    target.include_router(v1_access_shifts_router)
+    target.include_router(v1_incidents_router)
+    target.include_router(v1_handovers_router)
+
+
+register_v1(app)
+if not auth.LOCAL_OPEN:
+    app.include_router(auth.router)
 app.include_router(workspace.router)
-app.include_router(v1_access_shifts_router)
-app.include_router(v1_incidents_router)
-app.include_router(v1_handovers_router)
 for domain in (agent, machine, experience, process):
     app.include_router(domain.router, dependencies=[Depends(auth.current_user)])

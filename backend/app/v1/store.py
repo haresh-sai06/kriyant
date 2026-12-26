@@ -1166,9 +1166,16 @@ def normalize_url(url: str) -> str:
 
 def resolve_database_url() -> str:
     override = os.environ.get("V1_DATABASE_URL", "").strip()
-    if override:
+    primary = get_settings().normalized_database_url
+    if override and normalize_url(override) != primary:
         return normalize_url(override)
-    return get_settings().normalized_database_url
+    # SQLite lacks PostgreSQL schemas. Keep the two incidents tables separate.
+    if primary.startswith("sqlite"):
+        from sqlalchemy.engine import make_url
+        url = make_url(primary)
+        if url.database and url.database != ":memory:":
+            return str(url.set(database=url.database + ".v1.db"))
+    return primary
 
 
 def create_v1_engine(url: str):

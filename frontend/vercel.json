@@ -10,6 +10,10 @@
   },
   "rewrites": [
     {
+      "source": "/v1/:path*",
+      "destination": "https://kriyant-api.onrender.com/v1/:path*"
+    },
+    {
       "source": "/api/:path*",
       "destination": "https://kriyant-api.onrender.com/api/:path*"
     }
