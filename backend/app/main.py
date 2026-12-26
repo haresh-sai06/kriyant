@@ -6,6 +6,8 @@ from time import monotonic
 
 from app import auth
 from fastapi import Depends, FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -15,11 +17,15 @@ from app.dependencies import get_sarvam_client as get_sarvam_client
 from app.provision import bootstrap_accounts
 from app.routes import agent, experience, machine, process, workspace
 from app.seed import seed_demo_data
+from app.v1.errors import V1Error, v1_error_response
+from app.v1.routes_access_shifts import router as v1_access_shifts_router
+from app.v1.store import init_v1
 from app.worker import run_worker_loop
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
+    init_v1()
     with SessionLocal() as db:
         seed_demo_data(db)
         bootstrap_accounts(db)
@@ -70,7 +76,20 @@ async def limit_live_ai_requests(request: Request, call_next):
             live_ai_requests.append(now)
     return await call_next(request)
 
+@app.exception_handler(V1Error)
+async def handle_v1_error(request: Request, exc: V1Error):
+    return v1_error_response(request, exc)
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_validation_error(request: Request, exc: RequestValidationError):
+    if request.url.path.startswith("/v1"):
+        return v1_error_response(request, V1Error(422, "invalid", "Invalid fields."))
+    return await request_validation_exception_handler(request, exc)
+
+
 app.include_router(auth.router)
 app.include_router(workspace.router)
+app.include_router(v1_access_shifts_router)
 for domain in (agent, machine, experience, process):
     app.include_router(domain.router, dependencies=[Depends(auth.current_user)])
