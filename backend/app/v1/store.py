@@ -38,7 +38,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker, synonym
 from sqlalchemy.pool import StaticPool
 
 from app.config import get_settings
@@ -624,6 +624,8 @@ class Incident(Base):
     state: Mapped[str] = mapped_column(String(32), nullable=False)
     opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     findings: Mapped[str | None] = mapped_column(Text)
+    # pending while ERP retries; delivered once the external id is stored.
+    ticket_status: Mapped[str | None] = mapped_column(String(32))
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = created_col()
 
@@ -775,6 +777,9 @@ class Outbox(Base):
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Alias used by the worker lease API. Same column as lease_until.
+    lease_expires_at = synonym("lease_until")
+    leased_by: Mapped[str | None] = mapped_column(String(80))
     state: Mapped[str] = mapped_column(String(32), nullable=False)
     created_at: Mapped[datetime] = created_col()
 

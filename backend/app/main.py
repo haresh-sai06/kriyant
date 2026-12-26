@@ -19,6 +19,8 @@ from app.routes import agent, experience, machine, process, workspace
 from app.seed import seed_demo_data
 from app.v1.errors import V1Error, v1_error_response
 from app.v1.routes_access_shifts import router as v1_access_shifts_router
+from app.v1.routes_handovers import router as v1_handovers_router
+from app.v1.routes_incidents import router as v1_incidents_router
 from app.v1.store import init_v1
 from app.worker import run_worker_loop
 
@@ -91,5 +93,7 @@ async def handle_validation_error(request: Request, exc: RequestValidationError)
 app.include_router(auth.router)
 app.include_router(workspace.router)
 app.include_router(v1_access_shifts_router)
+app.include_router(v1_incidents_router)
+app.include_router(v1_handovers_router)
 for domain in (agent, machine, experience, process):
     app.include_router(domain.router, dependencies=[Depends(auth.current_user)])
