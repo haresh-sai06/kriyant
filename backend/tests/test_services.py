@@ -27,8 +27,10 @@ def test_experience_review_and_search(client):
     endpoint = "/api/twins/M-12/experience"
     lesson = {"title": "Spindle observation", "summary": "Inspect the spindle after startup."}
     assert client.post(endpoint, json={**lesson, "consent_granted": False}).status_code == 422
+    client.sign_in("Ravi", "technician")
     draft = client.post(endpoint, json={**lesson, "consent_granted": True})
     assert draft.status_code == 201
+    client.sign_in("Meera", "supervisor")
     record_id = draft.json()["id"]
     assert client.post(f"{endpoint}/{record_id}/translate?language=ta-IN").status_code == 404
     review = f"{endpoint}/{record_id}/review"

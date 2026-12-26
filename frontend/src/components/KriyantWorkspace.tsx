@@ -7,6 +7,7 @@ import { apiRequest, ExperienceRecord, MonitoringRule, SensorReading, WorkspaceP
 
 export type View = "overview" | "machine" | "experience" | "process" | "agent";
 import { Ribbon, tabs } from "./Ribbon";
+import { Factory, History, RulePlan } from "./StudioViews";
 import { Press, Samples } from "./PressView";
 import { ArrowUpRight, Mic } from "lucide-react";
 const roles = [
@@ -50,7 +51,7 @@ function LessonTranslation({ record }: { record: ExperienceRecord }) {
   </div>;
 }
 
-export default function KriyantWorkspace({ view = "overview" }: { view?: View }) {
+export default function KriyantWorkspace({ view = "overview", factory=false }: { factory?:boolean; view?: View }) {
   const [data, setData] = useState<WorkspacePayload | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -63,6 +64,9 @@ export default function KriyantWorkspace({ view = "overview" }: { view?: View })
   const [audio, setAudio] = useState("");
   const [query, setQuery] = useState("");
   const [records, setRecords] = useState<ExperienceRecord[] | null>(null);
+  const [reference,setReference]=useState("");
+  const [selected,setSelected]=useState<number>();
+  const [spoken,setSpoken]=useState("");
   const [lessonTitle, setLessonTitle] = useState("");
   const [lesson, setLesson] = useState("");
   const [consent, setConsent] = useState(false);
@@ -102,14 +106,15 @@ export default function KriyantWorkspace({ view = "overview" }: { view?: View })
   }
 
   const open = data?.incidents.filter((item) => item.status === "open") ?? [];
-  const currentRule = data?.rules[0];
+  const currentRule = selected ? data?.rules.find(r=>r.id===selected) : data?.rules[0];
+  useEffect(()=>{setAudio("");setSpoken("")},[currentRule?.id,language,transcript]);
   const activeRule = data?.rules.find((item) => item.status === "active");
   const latest = data?.readings.filter((item) => item.metric === "vibration_mm_s").at(-1);
   const handover = data?.handovers[0];
   const experience = records ?? data?.experience_records.filter((item) => item.consent_granted) ?? [];
   const reviewed = data?.experience_records.filter((item) => item.consent_granted && item.reviewed_by).length ?? 0;
   const limit = (activeRule?.metric === "vibration_mm_s" ? activeRule.threshold : null) ?? data?.machine.approved_limits.vibration_mm_s?.default_approved ?? 7.5;
-  const title = view === "overview" ? "Command center" : tabs[view][0];
+  const title = factory ? "Factory overview" : view === "overview" ? "Command center" : tabs[view][0];
   const user = useAccount();
   const canReview = user.role === "supervisor";
   const supervisor = { reviewer: user.name, role: user.role };
@@ -166,6 +171,7 @@ export default function KriyantWorkspace({ view = "overview" }: { view?: View })
       const result = await post<MonitoringRule>("/api/agent/instructions", {
         raw_transcript: original || transcript, corrected_transcript: transcript, language_code: language,
       });
+      setSelected(result.id);
       setAudio("");
       if (result.validation_errors_json.length) return "The agent needs clarification before the rule can run.";
       return result.replay_passed ? "Replay passed. The rule is waiting for supervisor approval." : "Replay failed. Review the proposed rule.";
@@ -180,8 +186,8 @@ export default function KriyantWorkspace({ view = "overview" }: { view?: View })
   }
 
   const metric = <><span className="metric-value">{latest?.value.toFixed(1) ?? "—"}</span><span className="metric-unit">mm/s</span></>;
-  const stale = !latest || Date.now() - new Date(latest.recorded_at).getTime() > 90_000;
-  const status = (data?.machine.status === "alerting" && open.length) ? "Attention needed" : activeRule ? "Monitoring" : data ? "Standby" : "Connecting";
+  const stale = !latest || Date.now() - new Date(latest.recorded_at).getTime() > 15_000;
+  const status = data && stale ? "Unknown" : (data?.machine.status === "alerting" && open.length) ? "Attention needed" : activeRule ? "Monitoring" : data ? "Standby" : "Connecting";
 
   return <div className="shell">
     <Ribbon view={view} status={data?.sarvam_mode === "live" ? "Sarvam connected" : data ? "Demo mode" : "Connecting"}
@@ -226,8 +232,9 @@ export default function KriyantWorkspace({ view = "overview" }: { view?: View })
           <Samples readings={data?.readings ?? []} limit={limit}/>
         </>}
 
-        {view === "machine" && <div className="split">
-          <section id="signal" tabIndex={-1} className="panel"><div className="panel-head"><div><h2>Machine 12</h2><p>Hydraulic spindle press · telemetry simulator</p></div><span className="badge">{status}</span></div><div className="reading">{metric}<p className="muted">{latest ? `Last signal ${date(latest.recorded_at)} · ${stale ? "Stale" : "Fresh"} · ${latest.source}` : "Signal unavailable"}</p></div><Press high={!!latest && latest.value > limit}/><Samples readings={data?.readings ?? []} limit={limit}/></section>
+        {factory && data && <Factory data={data}/>}
+        {view === "machine" && !factory && <div className="split">
+          <section id="signal" tabIndex={-1} className="panel"><div className="panel-head"><div><h2>Machine 12</h2><p>Hydraulic spindle press · telemetry simulator</p></div><span className="badge">{status}</span></div><div className="reading">{metric}<p className="muted">{latest ? `Last signal ${date(latest.recorded_at)} · ${stale ? "Stale" : "Fresh"} · ${latest.source}` : "Signal unavailable"}</p></div><Press high={!stale && !!latest && latest.value > limit}/>{data && <History data={data}/>}</section>
           <section id="simulator" tabIndex={-1} className="panel"><div className="panel-head"><div><h2>Signal simulator</h2><p>Feed a trace into the monitoring queue.</p></div></div><div className="stack">{[["brief_spike", "Brief spike"], ["data_gap_reset", "Telemetry gap"], ["sustained_breach", "Sustained vibration"], ["recovery_repeat", "Retry last episode"]].map(([id, title]) => <button type="button" className="button" disabled={!!busy} key={id} onClick={() => simulate(id)}>{title}<span>↗</span></button>)}</div><div className="rule-note">{activeRule ? `Active rule ${activeRule.rule_code} · ${activeRule.duration_seconds}s` : "Approve a rule in Agent Studio to evaluate these signals."}</div></section>
           <section id="jobs" tabIndex={-1} className="panel span-all"><div className="panel-head"><div><h2>Monitoring jobs</h2><p>Durable queue · latest evaluations</p></div></div><div className="rows">{data?.jobs.slice(0, 8).map((job) => <div key={job.id}><span>Job #{job.id} · {label(job.job_type)}</span><span className="badge">{job.status}</span></div>)}{data && !data.jobs.length && <p className="muted">No jobs queued yet.</p>}</div></section>
         </div>}
@@ -237,11 +244,12 @@ export default function KriyantWorkspace({ view = "overview" }: { view?: View })
             <form className="inline search" onSubmit={(e) => { e.preventDefault(); void run("search", async () => { setRecords(await apiRequest<ExperienceRecord[]>(`${twinPath}/experience?q=${encodeURIComponent(query)}`)); return ""; }); }}>
               <input aria-label="Search repair memory" placeholder="Search by keyword or record ID" value={query} onChange={(e) => { setQuery(e.target.value); setRecords(null); }} /><button className="button" disabled={!!busy}>Search</button>
             </form>
-            <div className="stack">{experience.map((item) => <article className="record" key={item.id}><div className="inline record-head"><small>{item.id}</small><span className="badge">{item.reviewed_by ? "Reviewed" : "Pending review"}</span></div><h3>{item.title}</h3><p>{item.summary}</p><small>{item.reviewed_by ? `Reviewed by ${item.reviewed_by}` : item.author_name}</small>{canReview && !item.reviewed_by && <button className="button compact" disabled={!!busy} onClick={() => void run("review", async () => { await post(`${twinPath}/experience/${item.id}/review`, supervisor); setRecords(null); return "Lesson reviewed. It can now be cited as evidence."; })}>Review as supervisor</button>}{item.reviewed_by && <LessonTranslation record={item} />}
+            <div className="stack">{experience.map((item) => <article className="record" key={item.id}><div className="inline record-head"><small>{item.id}</small><span className="badge">{item.reviewed_by ? "Reviewed" : "Pending review"}</span></div><h3>{item.title}</h3><p>{item.summary}</p>{item.tags?.filter(t=>t.startsWith("Reference:")).map(t=><p key={t}>{t}</p>)}<small>{item.reviewed_by ? `Reviewed by ${item.reviewed_by}` : item.author_name}</small>{canReview && item.author_name!==user.name && !item.reviewed_by && <button className="button compact" disabled={!!busy} onClick={() => void run("review", async () => { await post(`${twinPath}/experience/${item.id}/review`, supervisor); setRecords(null); return "Lesson reviewed. It can now be cited as evidence."; })}>Review as supervisor</button>}{item.reviewed_by && <LessonTranslation record={item} />}
                 {canReview && item.record_type === "operator_lesson" && <button className="button compact" disabled={!!busy} onClick={() => void run("retire", async () => { await post(`${twinPath}/experience/${item.id}/retire`, supervisor); setRecords(null); return "Lesson retired from new searches and citations."; })}>Retire lesson</button>}</article>)}{data && !experience.length && <p className="muted">No matching records.</p>}</div>
           </section>
-          <section id="lesson" tabIndex={-1} className="panel"><div className="panel-head"><div><h2>Capture a lesson</h2><p>Add a fictional observation to the review queue.</p></div></div><form className="stack" onSubmit={(e) => { e.preventDefault(); void run("save", async () => { await post(`${twinPath}/experience`, { title: lessonTitle, summary: lesson, consent_granted: consent }); setLessonTitle(""); setLesson(""); setConsent(false); setRecords(null); return "Lesson saved for supervisor review."; }); }}>
+          <section id="lesson" tabIndex={-1} className="panel"><div className="panel-head"><div><h2>Capture a lesson</h2><p>Add a fictional observation to the review queue.</p></div></div><form className="stack" onSubmit={(e) => { e.preventDefault(); void run("save", async () => { await post(`${twinPath}/experience`, { title: lessonTitle, summary: lesson, reference, consent_granted: consent }); setReference(""); setLessonTitle(""); setLesson(""); setConsent(false); setRecords(null); return "Lesson saved for supervisor review."; }); }}>
             <label>Title<input required maxLength={160} value={lessonTitle} onChange={(e) => setLessonTitle(e.target.value)} /></label>
+            <label>Repair reference<input value={reference} maxLength={120} placeholder="Work order or manual section" onChange={e=>setReference(e.target.value)} /></label>
             <label>Observation<textarea required maxLength={2000} value={lesson} onChange={(e) => setLesson(e.target.value)} /></label>
             <label className="check"><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> Consent to retain this lesson</label>
             <button className="button primary" disabled={!consent || !!busy}>Save lesson</button>
@@ -268,16 +276,39 @@ export default function KriyantWorkspace({ view = "overview" }: { view?: View })
               <form className="stack" onSubmit={program}><label>Instruction language<select value={language} onChange={(e) => setLanguage(e.target.value)}>{Object.entries(languages).map(([id, name]) => <option value={id} key={id}>{name}</option>)}</select></label>
                 <div className="inline wrap"><button type="button" className={`button ${recording ? "recording" : ""}`} disabled={!!busy} aria-pressed={recording} onClick={() => void record()}>{recording ? "■ Stop and transcribe" : "● Record instruction"}</button><label className="button upload">Upload audio<input type="file" accept="audio/*" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void transcribe(file); }} /></label><button type="button" className="plain" disabled={!!busy || recording} onClick={() => void run("example", async () => { const result = await post<{ transcript: string }>("/api/voice/transcribe", { language_code: language }); loadTranscript(result.transcript, "sample transcript"); return ""; })}>Use example</button></div>
                 <label>Instruction<textarea required maxLength={2000} value={transcript} placeholder="Watch Machine 12 vibration above 7.5 mm/s for five minutes and tell maintenance…" onChange={(e) => setTranscript(e.target.value)} /></label>
+                <button type="button" className="button" disabled={!transcript.trim() || !!busy || recording} onClick={()=>void run("listen",async()=>{
+                  setAudio("");setSpoken("");
+                  const response=await post<{audio_base64:string|null}>("/api/voice/speak",{text:transcript,language_code:language});
+                  setAudio(response.audio_base64??"");
+                  return response.audio_base64?"Play the edited transcript below.":"Audio unavailable. Check the transcript and continue by typing.";
+                })}>Listen to edited transcript</button>
+                {audio && !spoken && <audio controls src={"data:audio/wav;base64,"+audio}/>}
                 {voiceSource && <small className="muted">Source · {label(voiceSource)}</small>}
                 <button className="button primary" disabled={!!busy || recording || !transcript.trim()}>{busy === "program" ? "Planning and running replay…" : "Draft and test rule"} <span>→</span></button>
               </form>
             </section>
+            {!!data?.rules.length && <label>Review version<select value={currentRule?.id??""} onChange={e=>setSelected(Number(e.target.value))}>
+              {data.rules.map(r=><option key={r.id} value={r.id}>{r.rule_code} · {r.status} · {r.author_name}</option>)}
+            </select></label>}
             {currentRule && <section className="panel"><div className="panel-head"><div><h2>{currentRule.rule_code}</h2><p>{label(currentRule.draft_provider)}</p></div><span className="badge">{label(currentRule.status)}</span></div>
               <p className="copy">{currentRule.readback_text}</p>
+              <RulePlan rule={currentRule}/>
+              <div className="inline wrap">
+                <button className="button" disabled={!!busy} onClick={()=>{
+                  setLanguage(currentRule.language_code);
+                  loadTranscript(currentRule.corrected_transcript,"new draft");
+                  document.querySelector<HTMLTextAreaElement>("#instruction textarea")?.focus()
+                }}>Create new draft</button>
+                {canReview && currentRule.status==="active" && <button className="button" disabled={!!busy} onClick={()=>void run("pause",async()=>{
+                  await post("/api/rules/"+currentRule.id+"/pause",{});
+                  return "Monitoring paused. Create and test a new version to resume.";
+                })}>Pause monitoring</button>}
+                {currentRule.status==="replayed" && currentRule.author_name===user.name && <small>Awaiting a different supervisor.</small>}
+              </div>
               {currentRule.validation_errors_json.length > 0 && <div className="message error"><strong>Clarification needed</strong><ul>{currentRule.validation_errors_json.map((item) => <li key={item}>{item}</li>)}</ul></div>}
               {currentRule.replay_summary_json && <div className="rows">{currentRule.replay_summary_json.results.map((result) => <div key={result.name}><span>{label(result.name)}</span><span className="badge">{result.passed ? "Passed" : "Failed"}</span></div>)}</div>}
-              <div className="inline wrap result"><button className="button" disabled={!!busy} onClick={() => void run("readback", async () => { const result = await post<{ audio_base64: string | null }>("/api/voice/speak", { text: currentRule.readback_text, language_code: language }); setAudio(result.audio_base64 ?? ""); return result.audio_base64 ? "Readback ready." : "Spoken readback is unavailable."; })}>Listen to rule</button>{canReview && currentRule.status === "replayed" && <button className="button primary" disabled={!!busy} onClick={() => void run("approve", async () => { await post(`/api/rules/${currentRule.id}/approval`, { supervisor_name: supervisor.reviewer, supervisor_role: supervisor.role }); return "Rule active. The monitoring worker will evaluate incoming readings."; })}>Approve as supervisor</button>}{currentRule.status === "active" && <Link className="button" href="/machine">Open machine twin ↗</Link>}</div>
-              {audio && <audio controls src={`data:audio/wav;base64,${audio}`} />}
+              <div className="inline wrap result"><button className="button" disabled={!!busy} onClick={() => void run("readback", async () => { const result = await post<{ text:string; audio_base64: string | null }>("/api/voice/speak", { translate_from_english:true, text: currentRule.readback_text, language_code: language }); setSpoken(result.text); setAudio(result.audio_base64 ?? ""); return result.audio_base64 ? "Readback ready." : "Spoken readback is unavailable."; })}>Listen to rule</button>{canReview && currentRule.author_name!==user.name && (!transcript || transcript.trim()===currentRule.corrected_transcript) && currentRule.status === "replayed" && <button className="button primary" disabled={!!busy} onClick={() => void run("approve", async () => { await post(`/api/rules/${currentRule.id}/approval`, { supervisor_name: supervisor.reviewer, supervisor_role: supervisor.role }); return "Rule active. The monitoring worker will evaluate incoming readings."; })}>Approve as supervisor</button>}{currentRule.status === "active" && <Link className="button" href="/machine">Open machine twin ↗</Link>}</div>
+              {spoken && <p>{spoken}</p>}{spoken && audio && <audio controls src={`data:audio/wav;base64,${audio}`} />}
             </section>}
           </div>
           <section id="roles" tabIndex={-1} className="panel"><div className="panel-head"><div><h2>Agent roles</h2><p>From instruction to shift handover.</p></div></div><div className="activity">{roles.map((role) => <div key={role.name}><i /><div><b>{role.name}</b><small>{role.detail}</small></div></div>)}</div></section>

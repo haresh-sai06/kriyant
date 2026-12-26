@@ -408,11 +408,15 @@ def _to_int_or_none(val: Any) -> int | None:
 def _deterministic_rule_parse(transcript: str) -> dict[str, Any]:
     lower = transcript.lower()
 
+    numbers = {"five":5, "ten":10, "fifteen":15, "ஐந்து":5, "பதினைந்து":15, "पाँच":5}
+    for word, value in numbers.items():
+        lower = re.sub(r"(?<!\w)" + word + r"(?!\w)", str(value), lower)
+
     # Metric detection
     metric: str | None = None
-    if any(k in lower for k in ("vibration", "vibrate", "compana", "kampan")):
+    if any(k in lower for k in ("vibration", "vibrate", "compana", "kampan", "அதிர்வு", "कंपन")):
         metric = "vibration_mm_s"
-    elif any(k in lower for k in ("temp", "temperature", "heat", "garam")):
+    elif any(k in lower for k in ("temp", "temperature", "heat", "garam", "வெப்பநிலை")):
         metric = "temperature_c"
 
     # Threshold detection (must be explicitly present; never invent one!)
@@ -430,8 +434,8 @@ def _deterministic_rule_parse(transcript: str) -> dict[str, Any]:
 
     # Duration detection
     duration_seconds: int | None = None
-    min_match = re.search(r"(\d+)\s*(?:min|mins|minute|minutes|nimidam|nimisha|मिनट)", lower)
-    sec_match = re.search(r"(\d+)\s*(?:sec|secs|second|seconds)", lower)
+    min_match = re.search(r"(\d+)\s*(?:min|mins|minute|minutes|nimidam|nimisha|நிமிட|मिनट)", lower)
+    sec_match = re.search(r"(\d+)\s*(?:sec|secs|second|seconds|விநாடி|வினாடி)", lower)
     if min_match:
         duration_seconds = int(min_match.group(1)) * 60
     elif sec_match:
@@ -439,9 +443,9 @@ def _deterministic_rule_parse(transcript: str) -> dict[str, Any]:
 
     # Action detection
     actions: list[str] = []
-    if any(k in lower for k in ("maintenance", "inform", "notify", "tell", "alert", "sollunga", "heli")):
+    if any(k in lower for k in ("maintenance", "inform", "notify", "tell", "alert", "sollunga", "heli", "பராமரிப்பு", "தெரிவி")):
         actions.append("notify_maintenance")
-    if any(k in lower for k in ("ticket", "erp", "work order")):
+    if any(k in lower for k in ("ticket", "erp", "work order", "டிக்கெட்")):
         actions.append("open_demo_erp_ticket")
     if any(k in lower for k in ("handover", "next shift", "escalate")):
         actions.append("escalate_shift_handover")

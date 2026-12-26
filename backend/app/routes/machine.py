@@ -15,6 +15,7 @@ from app.schemas import SimulateTelemetryRequest, SimulateTelemetryResponse, Tel
 router = APIRouter()
 
 
+@router.post("/api/twins/{machine_id}/machine/samples", status_code=202)
 @router.post("/api/twins/{machine_id}/machine/readings", status_code=202)
 def ingest_reading(machine_id: str, event: TelemetryEvent, db: Session = Depends(get_db)) -> dict[str, Any]:
     machine = db.scalar(select(Machine).where(Machine.id == machine_id).with_for_update())
@@ -65,6 +66,7 @@ def simulate_telemetry(
             delete(SensorReading).where(
                 SensorReading.machine_id == req.machine_id,
                 SensorReading.metric == metric,
+                SensorReading.source == "simulator",
             )
         )
 

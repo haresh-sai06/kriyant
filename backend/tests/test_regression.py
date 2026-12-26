@@ -11,6 +11,7 @@ from app.models import DemoTicket, Incident, MonitoringRule
 
 
 def _create_approved_active_rule(client) -> int:
+    client.sign_in("Ravi", "operator")
     draft_resp = client.post(
         "/api/rules/draft",
         json={
@@ -23,6 +24,7 @@ def _create_approved_active_rule(client) -> int:
             ),
         },
     )
+    client.sign_in("Meera", "supervisor")
     assert draft_resp.status_code == 200
     rule = draft_resp.json()
     assert rule["status"] == "validated"
@@ -96,6 +98,7 @@ def test_disallowed_machine_control_action_and_out_of_range_limit_rejected(clien
 
 
 def test_supervisor_role_and_replay_gate_enforced(client):
+    client.sign_in("Ravi", "operator")
     draft_resp = client.post(
         "/api/rules/draft",
         json={
@@ -105,6 +108,7 @@ def test_supervisor_role_and_replay_gate_enforced(client):
             "raw_transcript": "Watch Machine 12 vibration above 7.5 mm/s for 5 minutes and notify maintenance.",
         },
     )
+    client.sign_in("Meera", "supervisor")
     rule_id = draft_resp.json()["id"]
 
     # Approval before replay must fail

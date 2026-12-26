@@ -88,7 +88,7 @@ class MonitoringRule(Base):
     threshold: Mapped[float | None] = mapped_column(Float, nullable=True)
     unit: Mapped[str | None] = mapped_column(String(32), nullable=True)
     duration_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    max_gap_seconds: Mapped[int] = mapped_column(Integer, default=90, nullable=False)
+    max_gap_seconds: Mapped[int] = mapped_column(Integer, default=15, nullable=False)
     actions_json: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
 
     status: Mapped[str] = mapped_column(String(32), default="draft", index=True, nullable=False)

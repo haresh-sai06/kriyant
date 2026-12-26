@@ -142,6 +142,7 @@ class HandoverOut(BaseModel):
 
 
 class SpeakRequest(BaseModel):
+    translate_from_english: bool = False
     text: str = Field(min_length=1, max_length=2000)
     language_code: str = "hi-IN"
 
@@ -155,6 +156,7 @@ class SpeakResponse(BaseModel):
 
 
 class ExperienceDraft(BaseModel):
+    reference: str | None = Field(default=None, max_length=120)
     model_config = ConfigDict(str_strip_whitespace=True)
     title: str = Field(min_length=1, max_length=160)
     summary: str = Field(min_length=1, max_length=2000)

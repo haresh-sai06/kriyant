@@ -77,7 +77,10 @@ def validate_rule_draft(
         return False, errors, None
 
     approved_limits = machine.approved_limits_json or {}
-    if not metric or metric not in approved_limits:
+    if not isinstance(metric, str) or not all(
+        approved_limits.get(metric, {}).get(key) is not None
+        for key in ("min", "max", "unit", "default_approved")
+    ):
         supported = ", ".join(sorted(approved_limits.keys()))
         errors.append(f"Metric '{metric}' is missing or unsupported for {machine.id}. Supported: {supported}.")
     else:
@@ -171,7 +174,7 @@ def evaluate_sustained_signal(
     threshold: float,
     operator: str,
     duration_seconds: int,
-    max_gap_seconds: int = 90,
+    max_gap_seconds: int = 15,
 ) -> EvaluationResult:
     """Evaluate a time-ordered series for a continuous fresh threshold breach.
 
@@ -270,7 +273,7 @@ def build_replay_traces(threshold: float, duration_seconds: int, max_gap_seconds
     """Build deterministic acceptance replay scenarios relative to the rule's threshold and duration."""
     above = round(threshold + 1.1, 2)
     normal = round(max(1.2, threshold - 3.8), 2)
-    step = min(60, max(15, max_gap_seconds // 2))
+    step = min(10, max_gap_seconds)
 
     # 1. Brief spike: rises above threshold briefly then recovers before duration_seconds
     brief_points = [
@@ -560,40 +563,14 @@ def build_simulated_telemetry(
     above = round(threshold + 1.0, 2)
     normal = round(max(1.5, threshold - 4.0), 2)
 
-    if scenario == "brief_spike":
-        points = [
-            (-300, normal),
-            (-240, round(above + 0.4, 2)),
-            (-180, round(above + 0.7, 2)),
-            (-120, normal),
-            (-60, normal),
-            (0, normal),
-        ]
-    elif scenario == "data_gap_reset":
-        # Breaches for 3 minutes, then a 4-minute telemetry gap (>90s), then 3 more minutes
-        points = [
-            (-600, above),
-            (-540, round(above + 0.2, 2)),
-            (-480, round(above + 0.3, 2)),
-            (-420, round(above + 0.2, 2)),
-            # 240s gap here resets the sustained timer!
-            (-180, round(above + 0.4, 2)),
-            (-120, round(above + 0.5, 2)),
-            (-60, round(above + 0.4, 2)),
-            (0, round(above + 0.3, 2)),
-        ]
-    elif scenario in ("sustained_breach", "recovery_repeat"):
-        points = [
-            (-360, normal),
-            (-300, round(above + 0.1, 2)),
-            (-240, round(above + 0.3, 2)),
-            (-180, round(above + 0.6, 2)),
-            (-120, round(above + 0.8, 2)),
-            (-60, round(above + 0.9, 2)),
-            (0, round(above + 1.1, 2)),
-        ]
-    else:
-        points = [(-60, normal), (0, normal)]
+    points = []
+    for offset in range(-600 if scenario == "data_gap_reset" else -360, 1, 10):
+        if scenario == "data_gap_reset" and -420 < offset < -180:
+            continue
+        high = (scenario == "data_gap_reset"
+                or (scenario == "brief_spike" and -240 <= offset <= -180)
+                or (scenario in ("sustained_breach", "recovery_repeat") and offset >= -300))
+        points.append((offset, round(above + (offset % 70) / 100, 2) if high else normal))
 
     return [
         SensorReading(

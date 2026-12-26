@@ -53,7 +53,7 @@ def get_workspace(machine_id: str = "M-12", db: Session = Depends(get_db)) -> di
         select(SensorReading)
         .where(SensorReading.machine_id == machine_id)
         .order_by(SensorReading.recorded_at.desc(), SensorReading.id.desc())
-        .limit(50)
+        .limit(150)
     ).all()
     experience = db.scalars(
         select(ExperienceRecord)
@@ -184,7 +184,7 @@ def get_workspace(machine_id: str = "M-12", db: Session = Depends(get_db)) -> di
                 "action": a.action,
                 "entity_type": a.entity_type,
                 "entity_id": a.entity_id,
-                "details": a.details_json,
+                "details": {k: v for k, v in a.details_json.items() if k not in {"author_key", "version_digest"}},
                 "created_at": a.created_at.isoformat(),
             }
             for a in audit_logs

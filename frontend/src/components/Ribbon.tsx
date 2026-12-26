@@ -21,7 +21,7 @@ type Command = [string, LucideIcon, string];
 const sections: Record<View, Command[]> = {
   overview: [["Snapshot", LayoutDashboard, "#snapshot"], ["History", ChartSpline, "#trend"], ["Activity", History, "#activity"]],
   agent: [["Instruction", Mic, "#instruction"], ["Agents", Users, "#roles"]],
-  machine: [["Signal", Activity, "#signal"], ["Simulator", Settings2, "#simulator"], ["Jobs", ListChecks, "#jobs"]],
+  machine: [["Factory", Factory, "/factory"], ["Signal", Activity, "#signal"], ["Simulator", Settings2, "#simulator"], ["Jobs", ListChecks, "#jobs"]],
   experience: [["Library", BookOpen, "#library"], ["New lesson", NotebookPen, "#lesson"]],
   process: [["Incidents", ClipboardList, "#incidents"], ["Handover", Users, "#handover"]],
 };
