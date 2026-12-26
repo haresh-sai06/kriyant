@@ -338,3 +338,11 @@ dialog p { margin:8px 0; }
 .ops[data-ops-persona] :is(.ops-pill,.ops-meta,.ops-table small) { font-size:13px; }
 .ops[data-ops-persona] :is(.ops-group,.ops-stack,.ops-form,.ops-section,select) { min-width:0; max-width:100%; }
 .ops[data-ops-persona] .ops-pill.warn { border:1px dashed var(--muted); }
+
+.signin form { padding-block:28px; }
+.demo-access { display:grid; gap:12px; padding-top:18px; border-top:1px solid var(--border); font-size:14px; }
+.demo-access div { display:flex; align-items:center; justify-content:space-between; }
+.demo-access span,.demo-access dt { color:var(--muted); font-size:13px; }
+.demo-access dl { display:grid; grid-template-columns:auto 1fr; gap:7px 18px; margin:0; }
+.demo-access dd { margin:0; font:14px/1.4 Consolas,monospace; user-select:all; overflow-wrap:anywhere; }
+.demo-access .button { width:100%; }

@@ -1441,6 +1441,9 @@ def session_factory(engine) -> sessionmaker[Session]:
 
 def init_v1() -> sessionmaker[Session]:
     global _Session
+    from app import public_demo
+    if public_demo.active.get():
+        return public_demo.stores()[1]
     with _lock:
         if _Session is None:
             engine = bootstrap(create_v1_engine(resolve_database_url()))

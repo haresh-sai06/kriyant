@@ -18,6 +18,7 @@ from app.database import get_db
 from app.models import Account, LoginSession
 
 import json
+from app import public_demo
 
 SUBJECTS = json.loads(environ.get("KRIYANT_SUBJECTS", "{}"))
 HOSTED = environ.get("RENDER") == "true"
@@ -34,10 +35,14 @@ if HOSTED and not SUBJECTS:
     if not SUBJECTS:
         raise RuntimeError("Hosted operations require an explicit subject map or initial accounts.")
 LOCAL_OPEN = not INTEGRATED and environ.get("KRIYANT_LOCAL_OPEN") == "1"
+PUBLIC_DEMO = INTEGRATED and (HOSTED or environ.get("PUBLIC_DEMO") == "1")
+DEMO_TOKEN = "preview-" + token_urlsafe(32)
 COOKIE_PATH = "/" if INTEGRATED else "/api"
 
 
 def subject(user):
+    if public_demo.active.get():
+        return "meena"
     return SUBJECTS.get((user.email or "").strip().lower(), "")
 router = APIRouter(prefix="/api/auth")
 hasher = PasswordHasher()
@@ -69,6 +74,8 @@ def digest(token: str) -> str:
 
 def current_user(request: Request, db: Session = Depends(get_db)) -> Account:
     check_origin(request)
+    if public_demo.active.get():
+        return Account(email=public_demo.EMAIL, role="operator", name="Demo visitor")
     if LOCAL_OPEN:
         if not request.client or request.client.host not in {"127.0.0.1", "::1"} or request.url.hostname not in {"localhost","127.0.0.1","::1"}:
             raise HTTPException(403, "Local workspace only.")
@@ -92,7 +99,9 @@ def supervisor(user: Account = Depends(current_user)) -> Account:
 
 def identity(user: Account) -> dict[str, str]:
     extra = {}
-    if INTEGRATED:
+    if public_demo.active.get():
+        extra = {"subject": "meena", "site": "site-1", "line": "L1", "preview": True}
+    elif INTEGRATED:
         from app.database import SessionLocal
         from app.scope import bind_scope
         with SessionLocal() as db:
@@ -135,6 +144,14 @@ def start_session(user: Account, request: Request, response: Response, db: Sessi
 
 @router.post("/login", dependencies=[Depends(check_origin)])
 def login(body: Login, request: Request, response: Response, db: Session = Depends(get_db)):
+    if PUBLIC_DEMO and body.email.strip().lower() == public_demo.EMAIL:
+        if body.password.get_secret_value() != public_demo.PASSWORD:
+            raise HTTPException(401, "Email or password is incorrect.")
+        response.set_cookie(COOKIE, DEMO_TOKEN, max_age=LIFETIME, httponly=True,
+                            secure=HOSTED or request.url.scheme == "https", samesite="strict", path="/")
+        response.headers["Cache-Control"] = "no-store"
+        return {"name": "Demo visitor", "email": public_demo.EMAIL, "role": "operator",
+                "subject": "meena", "site": "site-1", "line": "L1", "preview": True}
     user = db.get(Account, body.email.strip().lower())
     verify(user, body.password.get_secret_value())
     return start_session(user, request, response, db)
