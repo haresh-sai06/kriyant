@@ -29,6 +29,7 @@ def health(db: Session = Depends(get_db)) -> dict[str, Any]:
         "status": "ok",
         "database": "connected",
         "integrated": auth.INTEGRATED,
+        "public_demo": auth.PUBLIC_DEMO,
         "database_engine": db.get_bind().dialect.name,
         "pending_jobs": pending_jobs or 0,
         "sarvam_mode": "live" if cfg.has_live_sarvam_key else "demo_fallback",

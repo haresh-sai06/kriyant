@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from threading import Event, Lock, Thread
 from time import monotonic
 
-from app import auth
+from app import auth, public_demo
 from fastapi import Depends, FastAPI, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
@@ -90,6 +90,19 @@ live_ai_lock = Lock()
 
 @app.middleware("http")
 async def limit_live_ai_requests(request: Request, call_next):
+    if auth.PUBLIC_DEMO and request.cookies.get(auth.COOKIE) == auth.DEMO_TOKEN:
+        if request.method not in {"GET", "HEAD", "OPTIONS"} and request.url.path not in {
+            "/api/auth/login", "/api/auth/logout"
+        }:
+            return JSONResponse({"detail": "The public demo is read-only."}, status_code=403)
+        if request.method in {"GET", "HEAD"}:
+            token = public_demo.active.set(True)
+            try:
+                response = await call_next(request)
+                response.headers["Cache-Control"] = "private, no-store"
+                return response
+            finally:
+                public_demo.active.reset(token)
     path = request.url.path.rstrip("/")
     live_request = path in live_ai_paths or (path.startswith("/api/twins/") and path.endswith("/translate"))
     if settings.has_live_sarvam_key and request.method == "POST" and live_request:

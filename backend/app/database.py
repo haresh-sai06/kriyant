@@ -29,7 +29,8 @@ def init_db(target_engine=None) -> None:
 
 
 def get_db() -> Generator[Session, None, None]:
-    db = SessionLocal()
+    from app import public_demo
+    db = public_demo.stores()[0]() if public_demo.active.get() else SessionLocal()
     try:
         yield db
     finally:
