@@ -1,5 +1,52 @@
 # Operations status
 
+## Phase 15 — Studio integration contract
+
+Status: **fixture import verified** on isolated SQLite. **Live Studio bridge connected: no.** This checkout has no Studio export producer. The operations demo still loads `/v1/ops/context` with `OPS_STUDIO_BRIDGE` unset. Postgres was **not** applied. No browser pass. Playwright was not run. No protected Studio file was edited.
+
+### What shipped
+
+- `docs/ops/STUDIO-BRIDGE.md` maps Studio rule, machine, consent, and review fields onto `/v1` without treating a display name as authorization. Studio cookie sessions and `/v1` demo memberships stay separate.
+- `OPS_STUDIO_BRIDGE` defaults to off. `fixture` accepts `kriyant.studio.export` version `0` only. `live` is refused. There is no network client.
+- A reviewed mapping is required. Unknown signals, wrong units, missing consent, duplicate revisions, and conflicting identities are returned on `issues`. Private lesson, audio, and contact fields are dropped. A Studio `approved` field does not activate a pipeline.
+- The import writes an inactive proposal and a `needs_clarification` pipeline revision. `activated_revision` stays unset. Replay and local review remain required. A repeated Studio incident key does not insert a second incident or a lesson.
+- `GET /v1/ops/incidents/{id}/summary` returns observed facts, source ids, timestamps, and ownership. Findings and lesson text are omitted. `published` is false.
+- `docs/ops/SHYAM-HANDOFF.md` lists future integration points, the optional `/ops` link Studio would add, event ownership, the flag, revocation, and rollback. No patch was applied to Studio files.
+- `db/migrations/014_ops_studio.sql` and rollback. `ensure_ops_storage` records version `014`.
+
+### Commands and results
+
+| Command | Result |
+| --- | --- |
+| `cd /tmp/kriyant/backend && /tmp/kriyant-venv/bin/pytest -q` | **87 passed** in 10.51s (83 previous + 4 in `test_ops_studio.py`). SQLAlchemy warned that Python 3.12+ deprecates the default SQLite datetime adapter (716 warnings). |
+| `cd /tmp/kriyant/frontend && node --test src/lib/ops/*.test.ts` | **34 passed**. Node warned that `package.json` has no `"type": "module"`. Manifest was not edited. |
+| `npx tsc --noEmit` && `npm run build` | exit 0. Next.js 15.5.31. No new page route. Studio routes stay at 128 B. |
+| `sha256sum -c docs/ops/baseline-protected-sha256.txt` | all listed protected files **OK** |
+| Postgres `014_ops_studio.sql` | **not run**. |
+| Browser, Playwright, live Studio | **not run**. Fixture import is not a live bridge. |
+
+### Files in this phase
+
+New: `backend/app/v1/ops/studio.py`, `backend/tests/test_ops_studio.py`, `backend/tests/fixtures/studio/*.json`, `db/migrations/014_ops_studio.sql`, `db/migrations/014_ops_studio_rollback.sql`, `docs/ops/STUDIO-BRIDGE.md`, `docs/ops/SHYAM-HANDOFF.md`, `frontend/src/lib/ops/studioBridge.ts`, `frontend/src/lib/ops/studioBridge.test.ts`.
+
+Edited: `backend/app/v1/ops/{models,migrate,router}.py`, `backend/tests/test_ops_foundations.py`, this file.
+
+### Routes
+
+`GET /v1/ops/studio`. `POST /v1/ops/studio/imports`. `GET /v1/ops/incidents/{incident_id}/summary`.
+
+### Pending gates
+
+- Apply `002` through `014` on Postgres.
+- Live uvicorn and a browser session.
+- An authenticated service identity does not exist, so no live inter-service call is possible.
+- Compose `api` still does not serve `/v1`.
+- Studio has not emitted `kriyant.studio.export`.
+
+### Next phase
+
+Phase 16 per the member brief. Keep the Studio bridge off unless a fixture test sets it. Do not describe the fixture as a connected Studio.
+
 ## Phase 14 — Read-only gateway adapters and offline recovery
 
 Status: **fixture-tested** for the isolated `edge/ops` package, gateway identity, mapping import, and recovery counts on SQLite. **Not hardware-validated.** MQTT, OPC UA, and Modbus TCP were exercised only against loopback fixture servers in this repository. `paho-mqtt`, `asyncua`, and `pymodbus` are not installed. RS-485 is disabled. The simulator still runs without the edge package. Postgres was **not** applied. No browser pass. Playwright was not run.

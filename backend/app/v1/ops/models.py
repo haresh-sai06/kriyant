@@ -61,6 +61,9 @@ OPS_TABLE_NAMES = frozenset(
         "ops_advisory_feedback",
         "ops_gateway_identities",
         "ops_gateway_reports",
+        "ops_studio_imports",
+        "ops_studio_proposals",
+        "ops_studio_incident_refs",
     }
 )
 FOUNDATIONS_VERSION = "002"
@@ -75,6 +78,7 @@ LOOP_VERSION = "010"
 ADVISORY_VERSION = "011"
 FEEDBACK_VERSION = "012"
 GATEWAY_VERSION = "013"
+BRIDGE_VERSION = "014"
 
 
 class SchemaMigration(Base):
@@ -1229,3 +1233,77 @@ class IngestCursor(Base):
     last_observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     last_sample_id: Mapped[str] = uuid_nn()
     updated_at: Mapped[datetime] = created_col()
+
+
+class StudioImport(Base):
+    """One accepted fictional Studio export revision. Live traffic is not stored here."""
+
+    __tablename__ = "ops_studio_imports"
+    __table_args__ = (
+        CheckConstraint("fixture = 1", name="ck_ops_studio_imports_fixture"),
+        CheckConstraint("live_connected = 0", name="ck_ops_studio_imports_live"),
+        UniqueConstraint("site_id", "id", name="uq_ops_studio_imports_site_id"),
+        UniqueConstraint("site_id", "external_revision", name="uq_ops_studio_imports_revision"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_ops_studio_imports_site"),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    line_id: Mapped[str] = uuid_nn()
+    external_revision: Mapped[str] = mapped_column(String(80), nullable=False)
+    contract_version: Mapped[str] = mapped_column(String(16), nullable=False)
+    importer_id: Mapped[str] = uuid_nn()
+    issues_json: Mapped[str] = mapped_column(Text, nullable=False)
+    payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    fixture: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    live_connected: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = created_col()
+
+
+class StudioProposal(Base):
+    """Inactive proposal produced from a fixture. It is not a deployment."""
+
+    __tablename__ = "ops_studio_proposals"
+    __table_args__ = (
+        CheckConstraint("status = 'inactive'", name="ck_ops_studio_proposals_status"),
+        CheckConstraint("runtime_authorized = 0", name="ck_ops_studio_proposals_runtime"),
+        CheckConstraint("replay_passed = 0", name="ck_ops_studio_proposals_replay"),
+        CheckConstraint("local_review = 'pending'", name="ck_ops_studio_proposals_review"),
+        UniqueConstraint("site_id", "id", name="uq_ops_studio_proposals_site_id"),
+        UniqueConstraint("site_id", "import_id", name="uq_ops_studio_proposals_import"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_ops_studio_proposals_site"),
+        ForeignKeyConstraint(
+            ["site_id", "import_id"],
+            ["ops_studio_imports.site_id", "ops_studio_imports.id"],
+            name="fk_ops_studio_proposals_import",
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    import_id: Mapped[str] = uuid_nn()
+    pipeline_id: Mapped[str | None] = uuid_ok()
+    pipeline_revision: Mapped[int | None] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="inactive")
+    runtime_authorized: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    replay_passed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    local_review: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    created_at: Mapped[datetime] = created_col()
+
+
+class StudioIncidentRef(Base):
+    """Read-only link from a fictional Studio incident key to an existing v1 incident."""
+
+    __tablename__ = "ops_studio_incident_refs"
+    __table_args__ = (
+        UniqueConstraint("site_id", "id", name="uq_ops_studio_incident_refs_site_id"),
+        UniqueConstraint("site_id", "studio_incident_key", name="uq_ops_studio_incident_refs_key"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_ops_studio_incident_refs_site"),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    studio_incident_key: Mapped[str] = mapped_column(String(80), nullable=False)
+    incident_id: Mapped[str | None] = uuid_ok()
+    import_id: Mapped[str] = uuid_nn()
+    created_at: Mapped[datetime] = created_col()

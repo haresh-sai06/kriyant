@@ -177,6 +177,47 @@ async def post_connection(
     return _finish(request, _commit(db, principal, slot, 201, payload))
 
 
+@router.get("/studio")
+def get_studio_bridge(request: Request, principal: Principal = Depends(require_roles(*READ_ROLES))):
+    del principal
+    from app.v1.ops.studio import bridge_status
+
+    return _with_request(request, bridge_status())
+
+
+@router.post("/studio/imports")
+async def post_studio_import(
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    try:
+        data = await request.json()
+    except Exception as exc:
+        raise V1Error(422, "validation", "Invalid fields.") from exc
+    if not isinstance(data, dict):
+        raise V1Error(422, "validation", "Invalid fields.")
+    from app.v1.ops.studio import import_fixture
+
+    payload = import_fixture(db, principal, actor_for(principal, request), data)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.get("/incidents/{incident_id}/summary")
+def get_incident_summary(
+    incident_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    from app.v1.ops.studio import incident_summary
+
+    return _with_request(request, incident_summary(db, actor_for(principal, request), incident_id))
+
+
 @router.get("/adapters")
 def get_adapters(request: Request, principal: Principal = Depends(require_roles(*READ_ROLES))):
     from app.v1.ops.gateway import public_catalog
