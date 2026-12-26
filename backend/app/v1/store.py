@@ -336,6 +336,7 @@ class Sample(Base):
     __tablename__ = "samples"
     __table_args__ = (
         CheckConstraint("quality IN ('good', 'bad', 'uncertain')", name="ck_samples_quality"),
+        UniqueConstraint("site_id", "id", name="uq_samples_site_id"),
         UniqueConstraint("site_id", "event_id", name="uq_samples_site_event"),
         ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_samples_site"),
         ForeignKeyConstraint(
@@ -1166,9 +1167,16 @@ def normalize_url(url: str) -> str:
 
 def resolve_database_url() -> str:
     override = os.environ.get("V1_DATABASE_URL", "").strip()
-    if override:
+    primary = get_settings().normalized_database_url
+    if override and normalize_url(override) != primary:
         return normalize_url(override)
-    return get_settings().normalized_database_url
+    # SQLite lacks PostgreSQL schemas. Keep the two incidents tables separate.
+    if primary.startswith("sqlite"):
+        from sqlalchemy.engine import make_url
+        url = make_url(primary)
+        if url.database and url.database != ":memory:":
+            return str(url.set(database=url.database + ".v1.db"))
+    return primary
 
 
 def create_v1_engine(url: str):
@@ -1276,8 +1284,15 @@ def install_overlap_guard(engine) -> None:
 
 
 def init_schema(engine) -> None:
+    # Register extension models before create_all. Imported here so store can
+    # finish loading before ops models import this module.
+    import app.v1.ops.models  # noqa: F401
+
     Base.metadata.create_all(bind=engine)
     install_overlap_guard(engine)
+    from app.v1.ops.migrate import ensure_ops_storage
+
+    ensure_ops_storage(engine)
 
 
 def seed_demo(db: Session) -> None:

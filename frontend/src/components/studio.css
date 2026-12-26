@@ -1,0 +1,11 @@
+
+.plan,.ledger { margin-block: 16px; min-width:0; }
+.plan .react-flow__node-default { color:inherit; background:Canvas; color:CanvasText; border:1px solid currentColor; border-radius:6px; font-size:14px; }
+.plan strong {display:block;letter-spacing:.04em}
+.ledger summary,.plan summary { cursor:pointer; padding-block:10px; font-weight:600 }
+.scrollGrid { overflow:auto; max-height:330px }
+.scrollGrid table { border-collapse:collapse;width:100%;font-size:13px;text-align:left }
+.scrollGrid :is(th,td) { padding:12px 10px;border-bottom:1px solid color-mix(in srgb,currentColor 16%,transparent);white-space:nowrap }
+.scrollGrid a {text-decoration:underline}
+.ledger svg {width:100%;display:block}
+.ledger .inline > * {width:auto;max-width:100%}

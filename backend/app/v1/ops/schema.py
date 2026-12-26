@@ -1,0 +1,183 @@
+"""Request models for /v1/ops. Responses are plain dicts documented in CONTRACTS.md."""
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class MachineClientIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    clientKey: str = Field(min_length=1, max_length=160)
+    secret: str = Field(min_length=8, max_length=200)
+
+
+class ConnectionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=160)
+    kind: str
+    lineId: str | None = None
+    siteId: str | None = None
+    transportState: str = "unknown"
+    industryHint: str | None = None
+    machineClient: MachineClientIn | None = None
+
+
+class ScenarioIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    scenario: str = Field(min_length=1, max_length=32)
+
+
+class ReplayIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    steps: int = Field(ge=1, le=12)
+
+
+class CandidateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    externalDeviceKey: str = Field(min_length=1, max_length=160)
+    tagKey: str = Field(min_length=1, max_length=160)
+    confidence: float | None = None
+
+
+class DiscoveryIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    scanKey: str = Field(min_length=1, max_length=160)
+    siteId: str | None = None
+    candidates: list[CandidateIn] = Field(default_factory=list, max_length=100)
+
+
+class BindingIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    connectionId: str
+    assetId: str
+    signalId: str
+    externalDeviceKey: str = Field(min_length=1, max_length=160)
+    tagKey: str = Field(min_length=1, max_length=160)
+    unit: str = Field(min_length=1, max_length=32)
+    candidateId: str | None = None
+    operatorConfirmed: bool = False
+    siteId: str | None = None
+
+
+class TopologyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    fromAssetId: str
+    toAssetId: str
+    relation: str
+    expectedRevision: int = Field(ge=0)
+    siteId: str | None = None
+    lineId: str | None = None
+
+
+class PlacementIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    assetId: str = Field(min_length=1, max_length=80)
+    x: float
+    y: float
+
+
+class TopologyPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    lineId: str | None = None
+    expectedRevision: int = Field(ge=0)
+    placements: list[PlacementIn] = Field(min_length=1, max_length=400)
+    siteId: str | None = None
+
+
+class TelemetryEventIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    eventId: str = Field(min_length=1, max_length=160)
+    deviceKey: str = Field(min_length=1, max_length=160)
+    tag: str = Field(min_length=1, max_length=160)
+    value: str | int | float
+    unit: str = Field(min_length=1, max_length=32)
+    quality: str
+    observedAt: str
+    mode: str
+
+
+class TelemetryBatchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    connectionId: str | None = None
+    events: list[TelemetryEventIn] = Field(min_length=1, max_length=50)
+
+
+class CandidatePatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expectedRevision: int = Field(ge=1)
+    declaredUnit: str | None = Field(default=None, max_length=32)
+    include: bool | None = None
+    ignoreReason: str | None = Field(default=None, max_length=240)
+    displayLabel: str | None = Field(default=None, max_length=160)
+
+
+class ManualTagIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tagKey: str = Field(min_length=1, max_length=160)
+    unit: str = Field(min_length=1, max_length=32)
+    canonical: str = Field(min_length=1, max_length=64)
+
+
+class ManualDeviceIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    deviceKey: str = Field(min_length=1, max_length=160)
+    label: str = Field(min_length=1, max_length=160)
+    machineClass: str = Field(min_length=1, max_length=64)
+    tags: list[ManualTagIn] = Field(min_length=1, max_length=20)
+
+
+class ConfirmIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirmExact: bool = False
+    candidateIds: list[str] = Field(default_factory=list, max_length=100)
+    expectedRevisions: dict[str, int] = Field(default_factory=dict)
+    productionConnectionConfirmed: bool = False
+    acknowledgeRemap: bool = False
+    manualDevices: list[ManualDeviceIn] = Field(default_factory=list, max_length=20)
+
+
+class ExcerptIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1, max_length=160)
+    page: str = Field(min_length=1, max_length=32)
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class ProfilePatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expectedRevision: int = Field(ge=1)
+    purpose: str | None = Field(default=None, max_length=400)
+    technicianNotes: str | None = Field(default=None, max_length=2000)
+    excerpt: ExcerptIn | None = None
+
+
+class AnalyzeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    lineId: str | None = None
+
+
+class JobIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str = Field(min_length=1, max_length=64)
+    dedupKey: str = Field(min_length=1, max_length=200)
+    payload: dict = Field(default_factory=dict)
+    siteId: str | None = None
+    lineId: str | None = None

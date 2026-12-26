@@ -1,0 +1,675 @@
+"""Extension tables for operations. Legacy v1 rows stay in their own tables.
+
+Normalized readings remain ``samples``. These tables reference assets and
+signals by internal id and do not copy sample values.
+"""
+
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
+
+from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import Uuid
+
+from app.v1.store import Base, created_col, json_type, uuid_nn, uuid_ok, uuid_pk
+
+OPS_TABLE_NAMES = frozenset(
+    {
+        "schema_migrations",
+        "connections",
+        "machine_clients",
+        "discovery_runs",
+        "candidates",
+        "asset_profiles",
+        "signal_bindings",
+        "topology_edges",
+        "ops_jobs",
+        "sample_extensions",
+        "telemetry_quarantine",
+        "ingest_cursors",
+        "sim_emitters",
+        "sim_preview_points",
+        "ops_approvals",
+        "topology_heads",
+        "topology_placements",
+    }
+)
+FOUNDATIONS_VERSION = "002"
+INGEST_VERSION = "003"
+SIMULATOR_VERSION = "004"
+DISCOVERY_VERSION = "005"
+TOPOLOGY_VERSION = "006"
+
+
+class SchemaMigration(Base):
+    __tablename__ = "schema_migrations"
+
+    version: Mapped[str] = mapped_column(String(32), primary_key=True)
+    applied_at: Mapped[datetime] = created_col()
+
+
+class Connection(Base):
+    __tablename__ = "connections"
+    __table_args__ = (
+        CheckConstraint("kind IN ('simulator', 'external_gateway')", name="ck_connections_kind"),
+        CheckConstraint("status IN ('draft', 'active', 'disabled')", name="ck_connections_status"),
+        CheckConstraint(
+            "transport_state IN ('unknown', 'reachable', 'offline')",
+            name="ck_connections_transport",
+        ),
+        UniqueConstraint("site_id", "id", name="uq_connections_site_id"),
+        UniqueConstraint("site_id", "line_id", "name", name="uq_connections_line_name"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_connections_site"),
+        ForeignKeyConstraint(
+            ["site_id", "line_id"],
+            ["lines.site_id", "lines.id"],
+            name="fk_connections_line",
+        ),
+        ForeignKeyConstraint(
+            ["site_id", "created_by"],
+            ["memberships.site_id", "memberships.user_id"],
+            name="fk_connections_author",
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    line_id: Mapped[str] = uuid_nn()
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
+    transport_state: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
+    last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    industry_hint: Mapped[str | None] = mapped_column(String(32))
+    code_prefix: Mapped[str | None] = mapped_column(String(40))
+    last_contact_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_sample_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    manifest_version: Mapped[str | None] = mapped_column(String(40))
+    manifest_json: Mapped[dict | None] = mapped_column(json_type())
+    lifecycle: Mapped[str | None] = mapped_column(String(32))
+    production_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    setup_json: Mapped[dict | None] = mapped_column(json_type())
+    created_by: Mapped[str] = uuid_nn()
+    created_at: Mapped[datetime] = created_col()
+    updated_at: Mapped[datetime] = created_col()
+
+
+class SimEmitter(Base):
+    """One synthetic emitter per connection. Preview only. Not a plant writer."""
+
+    __tablename__ = "sim_emitters"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('idle', 'preview', 'paused', 'preview_complete')",
+            name="ck_sim_emitters_status",
+        ),
+        CheckConstraint(
+            "clock_mode IN ('live', 'virtual')",
+            name="ck_sim_emitters_clock",
+        ),
+        CheckConstraint("cadence_s = 5", name="ck_sim_emitters_cadence"),
+        CheckConstraint("seq >= 0", name="ck_sim_emitters_seq"),
+        UniqueConstraint("site_id", "id", name="uq_sim_emitters_site_id"),
+        UniqueConstraint("connection_id", name="uq_sim_emitters_connection"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_sim_emitters_site"),
+        ForeignKeyConstraint(
+            ["site_id", "connection_id"],
+            ["connections.site_id", "connections.id"],
+            name="fk_sim_emitters_connection",
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    connection_id: Mapped[str] = uuid_nn()
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="idle")
+    seed: Mapped[str] = mapped_column(String(64), nullable=False)
+    scenario: Mapped[str] = mapped_column(String(32), nullable=False, default="normal")
+    scenario_run_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    scenario_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    seq: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    next_observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    clock_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="live")
+    virtual_now: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cadence_s: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
+    created_at: Mapped[datetime] = created_col()
+
+
+class SimPreviewPoint(Base):
+    """Bounded demo preview. These rows are not samples and cannot open incidents."""
+
+    __tablename__ = "sim_preview_points"
+    __table_args__ = (
+        CheckConstraint("demo = 1", name="ck_sim_preview_demo"),
+        UniqueConstraint(
+            "connection_id",
+            "device_key",
+            "tag_key",
+            "seq",
+            name="uq_sim_preview_seq",
+        ),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_sim_preview_site"),
+        ForeignKeyConstraint(
+            ["site_id", "connection_id"],
+            ["connections.site_id", "connections.id"],
+            name="fk_sim_preview_connection",
+        ),
+        ForeignKeyConstraint(["emitter_id"], ["sim_emitters.id"], name="fk_sim_preview_emitter"),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    connection_id: Mapped[str] = uuid_nn()
+    emitter_id: Mapped[str] = uuid_nn()
+    device_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    tag_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    value_text: Mapped[str] = mapped_column(String(40), nullable=False)
+    unit: Mapped[str | None] = mapped_column(String(32))
+    quality: Mapped[str] = mapped_column(String(16), nullable=False)
+    mode: Mapped[str] = mapped_column(String(32), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    scenario: Mapped[str] = mapped_column(String(32), nullable=False)
+    run_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    demo: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = created_col()
+
+
+class MachineClient(Base):
+    """Machine credential. Not a human membership and not a demo persona."""
+
+    __tablename__ = "machine_clients"
+    __table_args__ = (
+        UniqueConstraint("site_id", "id", name="uq_machine_clients_site_id"),
+        UniqueConstraint("site_id", "client_key", name="uq_machine_clients_key"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_machine_clients_site"),
+        ForeignKeyConstraint(
+            ["site_id", "connection_id"],
+            ["connections.site_id", "connections.id"],
+            name="fk_machine_clients_connection",
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    connection_id: Mapped[str] = uuid_nn()
+    client_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    secret_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = created_col()
+
+
+class DiscoveryRun(Base):
+    __tablename__ = "discovery_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'completed', 'failed')",
+            name="ck_discovery_runs_status",
+        ),
+        UniqueConstraint("site_id", "id", name="uq_discovery_runs_site_id"),
+        UniqueConstraint("site_id", "connection_id", "scan_key", name="uq_discovery_scan"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_discovery_runs_site"),
+        ForeignKeyConstraint(
+            ["site_id", "connection_id"],
+            ["connections.site_id", "connections.id"],
+            name="fk_discovery_runs_connection",
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    connection_id: Mapped[str] = uuid_nn()
+    scan_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="completed")
+    created_at: Mapped[datetime] = created_col()
+
+
+class Candidate(Base):
+    __tablename__ = "candidates"
+    __table_args__ = (
+        CheckConstraint(
+            "mapping_state IN ('unmatched', 'proposed', 'confirmed', 'rejected')",
+            name="ck_candidates_state",
+        ),
+        CheckConstraint(
+            "confidence IS NULL OR (confidence >= 0 AND confidence <= 1)",
+            name="ck_candidates_confidence",
+        ),
+        UniqueConstraint("site_id", "id", name="uq_candidates_site_id"),
+        UniqueConstraint(
+            "discovery_run_id",
+            "external_device_key",
+            "tag_key",
+            name="uq_candidates_scan_identity",
+        ),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_candidates_site"),
+        ForeignKeyConstraint(
+            ["site_id", "discovery_run_id"],
+            ["discovery_runs.site_id", "discovery_runs.id"],
+            name="fk_candidates_run",
+        ),
+        ForeignKeyConstraint(
+            ["site_id", "connection_id"],
+            ["connections.site_id", "connections.id"],
+            name="fk_candidates_connection",
+        ),
+        ForeignKeyConstraint(
+            ["site_id", "proposed_asset_id"],
+            ["assets.site_id", "assets.id"],
+            name="fk_candidates_asset",
+        ),
+        ForeignKeyConstraint(
+            ["site_id", "proposed_signal_id"],
+            ["signals.site_id", "signals.id"],
+            name="fk_candidates_signal",
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    discovery_run_id: Mapped[str] = uuid_nn()
+    connection_id: Mapped[str] = uuid_nn()
+    external_device_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    tag_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    proposed_asset_id: Mapped[str | None] = uuid_ok()
+    proposed_signal_id: Mapped[str | None] = uuid_ok()
+    confidence: Mapped[Decimal | None] = mapped_column(Numeric(5, 4))
+    mapping_state: Mapped[str] = mapped_column(String(32), nullable=False, default="unmatched")
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    detail_json: Mapped[dict | None] = mapped_column(json_type())
+    created_at: Mapped[datetime] = created_col()
+
+
+class AssetProfile(Base):
+    __tablename__ = "asset_profiles"
+    __table_args__ = (
+        UniqueConstraint("site_id", "id", name="uq_asset_profiles_site_id"),
+        UniqueConstraint("site_id", "asset_id", name="uq_asset_profiles_asset"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_asset_profiles_site"),
+        ForeignKeyConstraint(
+            ["site_id", "line_id"],
+            ["lines.site_id", "lines.id"],
+            name="fk_asset_profiles_line",
+        ),
+        ForeignKeyConstraint(
+            ["site_id", "asset_id"],
+            ["assets.site_id", "assets.id"],
+            name="fk_asset_profiles_asset",
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    line_id: Mapped[str] = uuid_nn()
+    asset_id: Mapped[str] = uuid_nn()
+    label: Mapped[str] = mapped_column(String(160), nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    body_json: Mapped[dict | None] = mapped_column(json_type())
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = created_col()
+
+
+class SignalBinding(Base):
+    __tablename__ = "signal_bindings"
+    __table_args__ = (
+        CheckConstraint("status IN ('draft', 'active', 'retired')", name="ck_signal_bindings_status"),
+        UniqueConstraint("site_id", "id", name="uq_signal_bindings_site_id"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_signal_bindings_site"),
+        ForeignKeyConstraint(
+            ["site_id", "connection_id"],
+            ["connections.site_id", "connections.id"],
+            name="fk_signal_bindings_connection",
+        ),
+        ForeignKeyConstraint(
+            ["site_id", "asset_id"],
+            ["assets.site_id", "assets.id"],
+            name="fk_signal_bindings_asset",
+        ),
+        ForeignKeyConstraint(
+            ["site_id", "signal_id"],
+            ["signals.site_id", "signals.id"],
+            name="fk_signal_bindings_signal",
+        ),
+        ForeignKeyConstraint(
+            ["site_id", "candidate_id"],
+            ["candidates.site_id", "candidates.id"],
+            name="fk_signal_bindings_candidate",
+        ),
+        Index(
+            "uq_signal_bindings_active_identity",
+            "site_id",
+            "connection_id",
+            "external_device_key",
+            "tag_key",
+            unique=True,
+            sqlite_where=text("status = 'active'"),
+            postgresql_where=text("status = 'active'"),
+        ),
+        Index(
+            "uq_signal_bindings_active_signal",
+            "site_id",
+            "signal_id",
+            unique=True,
+            sqlite_where=text("status = 'active'"),
+            postgresql_where=text("status = 'active'"),
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    connection_id: Mapped[str] = uuid_nn()
+    asset_id: Mapped[str] = uuid_nn()
+    signal_id: Mapped[str] = uuid_nn()
+    candidate_id: Mapped[str | None] = uuid_ok()
+    external_device_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    tag_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    unit: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="active")
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = created_col()
+
+
+class OpsApproval(Base):
+    """Pending approval tied to a binding revision. A remap invalidates it."""
+
+    __tablename__ = "ops_approvals"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'invalidated')",
+            name="ck_ops_approvals_status",
+        ),
+        UniqueConstraint("site_id", "id", name="uq_ops_approvals_site_id"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_ops_approvals_site"),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    asset_id: Mapped[str] = uuid_nn()
+    binding_id: Mapped[str | None] = uuid_ok()
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
+    reason: Mapped[str | None] = mapped_column(Text)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = created_col()
+
+
+class TopologyEdge(Base):
+    __tablename__ = "topology_edges"
+    __table_args__ = (
+        CheckConstraint(
+            "relation IN ('feeds', 'drives', 'contains', 'monitors')",
+            name="ck_topology_edges_relation",
+        ),
+        CheckConstraint("revision >= 1", name="ck_topology_edges_revision"),
+        CheckConstraint("from_asset_id <> to_asset_id", name="ck_topology_edges_loop"),
+        UniqueConstraint("site_id", "id", name="uq_topology_edges_site_id"),
+        UniqueConstraint(
+            "site_id",
+            "from_asset_id",
+            "to_asset_id",
+            "relation",
+            "revision",
+            name="uq_topology_edges_revision",
+        ),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_topology_edges_site"),
+        ForeignKeyConstraint(
+            ["site_id", "line_id"],
+            ["lines.site_id", "lines.id"],
+            name="fk_topology_edges_line",
+        ),
+        ForeignKeyConstraint(
+            ["site_id", "from_asset_id"],
+            ["assets.site_id", "assets.id"],
+            name="fk_topology_edges_from",
+        ),
+        ForeignKeyConstraint(
+            ["site_id", "to_asset_id"],
+            ["assets.site_id", "assets.id"],
+            name="fk_topology_edges_to",
+        ),
+        Index("topology_edges_line_idx", "site_id", "line_id", "relation"),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    line_id: Mapped[str] = uuid_nn()
+    from_asset_id: Mapped[str] = uuid_nn()
+    to_asset_id: Mapped[str] = uuid_nn()
+    relation: Mapped[str] = mapped_column(String(32), nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = created_col()
+
+
+class TopologyHead(Base):
+    """Line structural revision. Telemetry samples are not stored here."""
+
+    __tablename__ = "topology_heads"
+    __table_args__ = (
+        CheckConstraint("revision >= 0", name="ck_topology_heads_revision"),
+        UniqueConstraint("site_id", "line_id", name="uq_topology_heads_line"),
+        ForeignKeyConstraint(
+            ["site_id", "line_id"],
+            ["lines.site_id", "lines.id"],
+            name="fk_topology_heads_line",
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    line_id: Mapped[str] = uuid_nn()
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class TopologyPlacement(Base):
+    """Manual node positions for one structural revision."""
+
+    __tablename__ = "topology_placements"
+    __table_args__ = (
+        CheckConstraint("revision >= 1", name="ck_topology_placements_revision"),
+        UniqueConstraint(
+            "site_id",
+            "line_id",
+            "revision",
+            "asset_id",
+            name="uq_topology_placements_node",
+        ),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_topology_placements_site"),
+        ForeignKeyConstraint(
+            ["site_id", "line_id"],
+            ["lines.site_id", "lines.id"],
+            name="fk_topology_placements_line",
+        ),
+        ForeignKeyConstraint(
+            ["site_id", "asset_id"],
+            ["assets.site_id", "assets.id"],
+            name="fk_topology_placements_asset",
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    line_id: Mapped[str] = uuid_nn()
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_id: Mapped[str] = uuid_nn()
+    x: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    y: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    created_at: Mapped[datetime] = created_col()
+
+
+class OpsJob(Base):
+    __tablename__ = "ops_jobs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'leased', 'succeeded', 'failed', 'cancelled')",
+            name="ck_ops_jobs_status",
+        ),
+        CheckConstraint("attempts >= 0", name="ck_ops_jobs_attempts"),
+        UniqueConstraint("site_id", "id", name="uq_ops_jobs_site_id"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_ops_jobs_site"),
+        ForeignKeyConstraint(
+            ["site_id", "line_id"],
+            ["lines.site_id", "lines.id"],
+            name="fk_ops_jobs_line",
+        ),
+        Index(
+            "uq_ops_jobs_active_dedup",
+            "site_id",
+            "dedup_key",
+            unique=True,
+            sqlite_where=text("status IN ('queued', 'leased')"),
+            postgresql_where=text("status IN ('queued', 'leased')"),
+        ),
+        Index("ops_jobs_status_idx", "site_id", "status", "not_before"),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    line_id: Mapped[str | None] = uuid_ok()
+    kind: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued")
+    dedup_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    payload: Mapped[dict] = mapped_column(json_type(), nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    not_before: Mapped[datetime] = created_col()
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    leased_by: Mapped[str | None] = mapped_column(String(160))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = created_col()
+
+
+class SampleExtension(Base):
+    """Source identity and fields that ``samples`` does not store.
+
+    ``samples`` keeps the normalized value, unit of the signal, quality and
+    observation time. This row keeps the producer event id, receipt time,
+    original unit and operating mode.
+    """
+
+    __tablename__ = "sample_extensions"
+    __table_args__ = (
+        CheckConstraint(
+            "quality IN ('good', 'bad', 'uncertain')",
+            name="ck_sample_extensions_quality",
+        ),
+        CheckConstraint(
+            "mode IN ('production', 'idle', 'maintenance', 'unknown')",
+            name="ck_sample_extensions_mode",
+        ),
+        UniqueConstraint("site_id", "id", name="uq_sample_extensions_site_id"),
+        UniqueConstraint("site_id", "sample_id", name="uq_sample_extensions_sample"),
+        UniqueConstraint("site_id", "namespaced_event_id", name="uq_sample_extensions_event"),
+        UniqueConstraint(
+            "site_id",
+            "signal_id",
+            "observed_at",
+            name="uq_sample_extensions_instant",
+        ),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_sample_extensions_site"),
+        ForeignKeyConstraint(
+            ["site_id", "sample_id"],
+            ["samples.site_id", "samples.id"],
+            name="fk_sample_extensions_sample",
+        ),
+        ForeignKeyConstraint(
+            ["site_id", "connection_id"],
+            ["connections.site_id", "connections.id"],
+            name="fk_sample_extensions_connection",
+        ),
+        ForeignKeyConstraint(
+            ["site_id", "signal_id"],
+            ["signals.site_id", "signals.id"],
+            name="fk_sample_extensions_signal",
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    sample_id: Mapped[str] = uuid_nn()
+    connection_id: Mapped[str] = uuid_nn()
+    signal_id: Mapped[str] = uuid_nn()
+    source_event_id: Mapped[str] = mapped_column(String(160), nullable=False)
+    namespaced_event_id: Mapped[str] = mapped_column(String(220), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    original_unit: Mapped[str] = mapped_column(String(32), nullable=False)
+    original_value: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False)
+    mode: Mapped[str] = mapped_column(String(32), nullable=False)
+    quality: Mapped[str] = mapped_column(String(16), nullable=False)
+    payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = created_col()
+
+
+class TelemetryQuarantine(Base):
+    """Late or equal-time events that must not move the sample cursor."""
+
+    __tablename__ = "telemetry_quarantine"
+    __table_args__ = (
+        CheckConstraint(
+            "reason IN ('late', 'equal_time')",
+            name="ck_telemetry_quarantine_reason",
+        ),
+        UniqueConstraint("site_id", "id", name="uq_telemetry_quarantine_site_id"),
+        UniqueConstraint("site_id", "namespaced_event_id", name="uq_telemetry_quarantine_event"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_telemetry_quarantine_site"),
+        ForeignKeyConstraint(
+            ["site_id", "connection_id"],
+            ["connections.site_id", "connections.id"],
+            name="fk_telemetry_quarantine_connection",
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    connection_id: Mapped[str] = uuid_nn()
+    signal_id: Mapped[str | None] = uuid_ok()
+    source_event_id: Mapped[str] = mapped_column(String(160), nullable=False)
+    namespaced_event_id: Mapped[str] = mapped_column(String(220), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    reason: Mapped[str] = mapped_column(String(32), nullable=False)
+    payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    detail: Mapped[dict] = mapped_column(json_type(), nullable=False)
+    created_at: Mapped[datetime] = created_col()
+
+
+class IngestCursor(Base):
+    """Newest accepted observation time for one signal.
+
+    Acceptance of a new feed is serialized on this row. The excursion worker
+    still uses ``rule_state.last_event_at``. Late events stay in quarantine
+    so that cursor cannot skip them by comparing timestamps alone.
+    """
+
+    __tablename__ = "ingest_cursors"
+    __table_args__ = (
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_ingest_cursors_site"),
+        ForeignKeyConstraint(
+            ["site_id", "signal_id"],
+            ["signals.site_id", "signals.id"],
+            name="fk_ingest_cursors_signal",
+        ),
+        ForeignKeyConstraint(
+            ["site_id", "connection_id"],
+            ["connections.site_id", "connections.id"],
+            name="fk_ingest_cursors_connection",
+        ),
+    )
+
+    site_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    signal_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    connection_id: Mapped[str] = uuid_nn()
+    last_observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_sample_id: Mapped[str] = uuid_nn()
+    updated_at: Mapped[datetime] = created_col()

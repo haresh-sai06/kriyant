@@ -27,8 +27,10 @@ def test_experience_review_and_search(client):
     endpoint = "/api/twins/M-12/experience"
     lesson = {"title": "Spindle observation", "summary": "Inspect the spindle after startup."}
     assert client.post(endpoint, json={**lesson, "consent_granted": False}).status_code == 422
+    client.sign_in("Ravi", "technician")
     draft = client.post(endpoint, json={**lesson, "consent_granted": True})
     assert draft.status_code == 201
+    client.sign_in("Meera", "supervisor")
     record_id = draft.json()["id"]
     assert client.post(f"{endpoint}/{record_id}/translate?language=ta-IN").status_code == 404
     review = f"{endpoint}/{record_id}/review"
@@ -54,3 +56,17 @@ def test_machine_ingestion_rejects_wrong_units_and_deduplicates(client):
     assert repeat.json() == {"job_id": first.json()["job_id"], "duplicate": True}
     workspace = client.get("/api/workspace").json()
     assert sum(reading["source"] == "sensor:vibration1" for reading in workspace["readings"]) == 1
+
+
+def test_gateway_includes_runtime_routes():
+    from app.services import gateway
+    from fastapi.testclient import TestClient
+
+    paths = gateway.openapi()["paths"]
+    assert {"/v1/incidents", "/v1/handovers", "/v1/queues", "/api/workspace/fleet"} <= paths.keys()
+    response = TestClient(gateway).options("/v1/incidents", headers={
+        "Origin": "http://localhost:3000",
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "Authorization,X-Demo-User,Idempotency-Key,Content-Type",
+    })
+    assert response.status_code == 200

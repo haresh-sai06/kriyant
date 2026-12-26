@@ -1,4 +1,7 @@
-from typing import Any
+from typing import Any, Literal
+from sqlalchemy.exc import IntegrityError
+from app.models import AssetProfile, MachineScope
+from pydantic import BaseModel, Field, ConfigDict
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, func, select, text
@@ -25,6 +28,7 @@ def health(db: Session = Depends(get_db)) -> dict[str, Any]:
     return {
         "status": "ok",
         "database": "connected",
+        "integrated": auth.INTEGRATED,
         "database_engine": db.get_bind().dialect.name,
         "pending_jobs": pending_jobs or 0,
         "sarvam_mode": "live" if cfg.has_live_sarvam_key else "demo_fallback",
@@ -38,8 +42,14 @@ def health(db: Session = Depends(get_db)) -> dict[str, Any]:
 
 
 @router.get("/api/workspace", dependencies=[Depends(auth.current_user)])
-def get_workspace(machine_id: str = "M-12", db: Session = Depends(get_db)) -> dict[str, Any]:
-    machine = db.get(Machine, machine_id)
+def get_workspace(machine_id: str | None = None, db: Session = Depends(get_db)) -> dict[str, Any]:
+    machine = (db.get(Machine, machine_id) if machine_id is not None else
+               db.scalar(select(Machine).order_by(Machine.created_at, Machine.id)))
+    if machine is None and machine_id is None:
+        return {"machine": None, "readings": [], "rules": [], "experience_records": [],
+                "jobs": [], "tickets": [], "incidents": [], "handovers": [], "audit_logs": []}
+    if machine:
+        machine_id = machine.id
     if machine is None:
         raise HTTPException(status_code=404, detail="Machine not found.")
 
@@ -53,7 +63,7 @@ def get_workspace(machine_id: str = "M-12", db: Session = Depends(get_db)) -> di
         select(SensorReading)
         .where(SensorReading.machine_id == machine_id)
         .order_by(SensorReading.recorded_at.desc(), SensorReading.id.desc())
-        .limit(50)
+        .limit(150)
     ).all()
     experience = db.scalars(
         select(ExperienceRecord)
@@ -79,7 +89,7 @@ def get_workspace(machine_id: str = "M-12", db: Session = Depends(get_db)) -> di
         .limit(5)
     ).all()
     jobs = db.scalars(
-        select(DurableJob).order_by(DurableJob.id.desc()).limit(12)
+        select(DurableJob).where(DurableJob.payload_json["machine_id"].as_string() == machine_id).order_by(DurableJob.id.desc()).limit(12)
     ).all()
     audit_logs = db.scalars(
         select(AuditLog).order_by(AuditLog.id.desc()).limit(20)
@@ -91,7 +101,7 @@ def get_workspace(machine_id: str = "M-12", db: Session = Depends(get_db)) -> di
     acknowledged_by = {item.entity_id: item.actor for item in acknowledgements}
 
     cfg = get_settings()
-    return {
+    result = {
         "sarvam_mode": "live" if cfg.has_live_sarvam_key else "demo_fallback",
         "machine": {
             "id": machine.id,
@@ -184,17 +194,26 @@ def get_workspace(machine_id: str = "M-12", db: Session = Depends(get_db)) -> di
                 "action": a.action,
                 "entity_type": a.entity_type,
                 "entity_id": a.entity_id,
-                "details": a.details_json,
+                "details": {k: v for k, v in a.details_json.items() if k not in {"author_key", "version_digest"}},
                 "created_at": a.created_at.isoformat(),
             }
-            for a in audit_logs
+            for a in audit_logs if not auth.INTEGRATED or a.details_json.get("machine_id") == machine_id
         ],
     }
+    if auth.INTEGRATED:
+        from app.integration import workspace_incidents
+        result["incidents"] = workspace_incidents(machine_id)
+        result["integrated"] = True
+        result["machine"]["status"] = "alerting" if any(
+            item["status"] == "open" for item in result["incidents"]) else "watching"
+    return result
 
 
 @router.post("/api/demo/reset", dependencies=[Depends(auth.supervisor)])
 def reset_demo(db: Session = Depends(get_db)) -> dict[str, Any]:
     """Reset transactional demo state while keeping seeded Machine 12 and Experience Twin."""
+    if auth.LOCAL_OPEN or auth.INTEGRATED:
+        raise HTTPException(404, "Demo reset is disabled in the local workspace.")
     db.execute(delete(ShiftHandover))
     db.execute(delete(DemoTicket))
     db.execute(delete(Incident))
@@ -208,3 +227,72 @@ def reset_demo(db: Session = Depends(get_db)) -> dict[str, Any]:
     db.commit()
     seed_demo_data(db)
     return {"reset": True, "machine_id": "M-12"}
+
+
+SIGNALS = {
+    "vibration_mm_s": ("Vibration", "mm/s"),
+    "temperature_c": ("Temperature", "C"),
+    "pressure_bar": ("Pressure", "bar"),
+    "speed_rpm": ("Speed", "rpm"),
+    "current_a": ("Current", "A"),
+    "flow_l_min": ("Flow", "L/min"),
+}
+
+
+class Registration(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, allow_inf_nan=False, extra="forbid")
+    id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,23}$")
+    name: str = Field(min_length=1, max_length=160)
+    line: str = Field(min_length=1, max_length=120)
+    site: str = Field(default="Local", min_length=1, max_length=100)
+    industry: str = Field(default="General", min_length=1, max_length=80)
+    equipment_ref: str | None = Field(default=None, max_length=80)
+    source: Literal["simulation", "gateway"] = "simulation"
+    metric: str = "vibration_mm_s"
+    limit: float = Field(gt=0, le=10000)
+
+
+@router.post("/api/workspace/machine", status_code=201, dependencies=[Depends(auth.supervisor)])
+def register_machine(body: Registration, db: Session = Depends(get_db)):
+    if body.metric not in SIGNALS:
+        raise HTTPException(422, "Unsupported signal.")
+    if db.get(Machine, body.id):
+        raise HTTPException(409, "Machine ID already registered.")
+    label, unit = SIGNALS[body.metric]
+    db.add(Machine(id=body.id, name=body.name, line=body.line,
+        approved_limits_json={body.metric: {"label": label, "unit": unit,
+            "min": body.limit, "max": body.limit, "default_approved": body.limit}},
+        allowed_actions_json=["notify_maintenance", "open_demo_erp_ticket", "escalate_shift_handover"]))
+    try:
+        db.flush()
+        if auth.INTEGRATED:
+            site, line, site_code, line_code = db.info["scope"]
+            if body.site != site_code or body.line != line_code:
+                raise HTTPException(403, "Register equipment within your assigned site and line.")
+            db.add(MachineScope(machine_id=body.id, site_id=site, line_id=line))
+        db.add(AssetProfile(machine_id=body.id, site=body.site, industry=body.industry,
+                            equipment_ref=body.equipment_ref or None, source=body.source))
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Registration conflicts with an existing asset.")
+    return {"id": body.id}
+
+
+@router.get("/api/workspace/fleet", dependencies=[Depends(auth.current_user)])
+def fleet(db: Session = Depends(get_db)):
+    latest = (select(SensorReading.id).where(SensorReading.machine_id == Machine.id)
+              .order_by(SensorReading.recorded_at.desc(), SensorReading.id.desc())
+              .limit(1).correlate(Machine).scalar_subquery())
+    rows = db.execute(select(Machine, AssetProfile, SensorReading)
+                      .outerjoin(AssetProfile, AssetProfile.machine_id == Machine.id)
+                      .outerjoin(SensorReading, SensorReading.id == latest)
+                      .order_by(AssetProfile.site, Machine.line, Machine.id))
+    return [{"id": m.id, "name": m.name, "line": m.line,
+             "site": profile.site if profile else "site-1",
+             "industry": profile.industry if profile else "General",
+             "equipment_ref": profile.equipment_ref if profile else None,
+             "source": profile.source if profile else "legacy",
+             "signals": m.approved_limits_json,
+             "latest": {"metric": r.metric, "value": r.value, "at": ensure_utc(r.recorded_at)}
+                       if r else None} for m, profile, r in rows]

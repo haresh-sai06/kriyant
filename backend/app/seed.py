@@ -52,7 +52,7 @@ def seed_demo_data(db: Session) -> Machine:
                 "re-torqued + re-greased the assembly before shaft scoring occurred."
             ),
             author_name="Suresh Babu (Senior Technician)",
-            language_code="ta-IN",
+            language_code="en-IN",
             record_type="repair_history",
             consent_granted=True,
             reviewed_by="Meera Nair",
@@ -69,7 +69,7 @@ def seed_demo_data(db: Session) -> Machine:
                 "before opening a maintenance ticket."
             ),
             author_name="Ravi Kumar (Line B Operator)",
-            language_code="hi-IN",
+            language_code="en-IN",
             record_type="reviewed_lesson",
             consent_granted=True,
             reviewed_by="Meera Nair",
@@ -119,14 +119,14 @@ def seed_demo_data(db: Session) -> Machine:
     )
     if existing_readings is None:
         baseline = [3.1, 3.3, 3.2, 3.5, 3.4, 3.2]
-        start = now - timedelta(minutes=len(baseline))
+        start = now - timedelta(seconds=10*(len(baseline)-1))
         for idx, val in enumerate(baseline):
             db.add(
                 SensorReading(
                     machine_id="M-12",
                     metric="vibration_mm_s",
                     value=val,
-                    recorded_at=start + timedelta(minutes=idx),
+                    recorded_at=start + timedelta(seconds=idx*10),
                     source="simulator",
                 )
             )

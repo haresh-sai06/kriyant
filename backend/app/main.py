@@ -1,3 +1,4 @@
+import logging
 from asyncio import to_thread
 from collections import deque
 from contextlib import asynccontextmanager
@@ -24,24 +25,47 @@ from app.v1.routes_incidents import router as v1_incidents_router
 from app.v1.store import init_v1
 from app.worker import run_worker_loop
 
+def run_operations(stop: Event):
+    from worker.outbox import process_available
+    from worker.ops_jobs import run_once as process_ingestion
+    factory = init_v1()
+    while not stop.is_set():
+        try:
+            with factory() as ledger:
+                process_available(ledger)
+            with factory() as ledger:
+                process_ingestion(ledger)
+        except Exception:
+            logging.exception("Operations outbox poll failed")
+        stop.wait(2)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
     init_v1()
-    with SessionLocal() as db:
-        seed_demo_data(db)
-        bootstrap_accounts(db)
+    if not auth.LOCAL_OPEN:
+        with SessionLocal() as db:
+            seed_demo_data(db)
+            bootstrap_accounts(db)
     if not get_settings().embedded_worker:
         yield
         return
     stop = Event()
-    worker = Thread(target=run_worker_loop, args=(stop,), daemon=True)
-    worker.start()
+    loops = [run_worker_loop]
+    if auth.INTEGRATED:
+        from worker.excursion import _apply_sample
+        from worker.outbox import process_available
+        loops.append(run_operations)
+    workers = [Thread(target=loop, args=(stop,), daemon=True) for loop in loops]
+    for worker in workers:
+        worker.start()
     try:
         yield
     finally:
         stop.set()
-        await to_thread(worker.join, 5)
+        for worker in workers:
+            await to_thread(worker.join, 5)
 
 
 settings = get_settings()
@@ -78,22 +102,27 @@ async def limit_live_ai_requests(request: Request, call_next):
             live_ai_requests.append(now)
     return await call_next(request)
 
-@app.exception_handler(V1Error)
 async def handle_v1_error(request: Request, exc: V1Error):
     return v1_error_response(request, exc)
 
 
-@app.exception_handler(RequestValidationError)
 async def handle_validation_error(request: Request, exc: RequestValidationError):
     if request.url.path.startswith("/v1"):
         return v1_error_response(request, V1Error(422, "invalid", "Invalid fields."))
     return await request_validation_exception_handler(request, exc)
 
 
-app.include_router(auth.router)
+def register_v1(target: FastAPI):
+    target.add_exception_handler(V1Error, handle_v1_error)
+    target.add_exception_handler(RequestValidationError, handle_validation_error)
+    target.include_router(v1_access_shifts_router)
+    target.include_router(v1_incidents_router)
+    target.include_router(v1_handovers_router)
+
+
+register_v1(app)
+if not auth.LOCAL_OPEN:
+    app.include_router(auth.router)
 app.include_router(workspace.router)
-app.include_router(v1_access_shifts_router)
-app.include_router(v1_incidents_router)
-app.include_router(v1_handovers_router)
-for domain in (agent, machine, experience, process):
+for domain in (agent, machine, experience, *(() if auth.INTEGRATED else (process,))):
     app.include_router(domain.router, dependencies=[Depends(auth.current_user)])

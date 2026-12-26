@@ -15,7 +15,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.v1.store import Asset, Lesson
+from app.v1.store import Asset, Lesson, Signal
 
 DEFAULT_TIMEOUT_S = 5.0
 
@@ -101,7 +101,10 @@ async def default_inventory_fetcher(site_id: str, asset_id: str, signal_id: str)
     }
 
 
-def summaries_for(asset_code: str, inventory_status: str) -> dict[str, str]:
+def summaries_for(asset_code: str, inventory_status: str, metric: str = "vibration") -> dict[str, str]:
+    tamil_metric = {"vibration": "அதிர்வு", "vibration_mm_s": "அதிர்வு", "temperature_c": "வெப்பநிலை",
+                    "pressure_bar": "அழுத்தம்", "current_a": "மின்னோட்டம்", "flow_l_min": "ஓட்டம்",
+                    "speed_rpm": "வேகம்"}.get(metric, metric)
     if inventory_status == "ok":
         inventory_en = "Spare-part inventory was checked."
         inventory_ta = "உதிரி பாக இருப்பு சரிபார்க்கப்பட்டது."
@@ -110,11 +113,11 @@ def summaries_for(asset_code: str, inventory_status: str) -> dict[str, str]:
         inventory_ta = "உதிரி பாக இருப்பு கிடைக்கவில்லை."
     return {
         "en": (
-            f"Asset {asset_code} stayed above its approved vibration limit. "
+            f"Asset {asset_code} stayed above its approved {metric} limit. "
             f"{inventory_en} Approved lessons and repair references are attached."
         ),
         "ta": (
-            f"சொத்து {asset_code} அங்கீகரிக்கப்பட்ட அதிர்வு வரம்பைத் தொடர்ந்து மீறியது. "
+            f"சொத்து {asset_code} அங்கீகரிக்கப்பட்ட {tamil_metric} வரம்பைத் தொடர்ந்து மீறியது. "
             f"{inventory_ta} அங்கீகரிக்கப்பட்ட பாடங்களும் பழுதுபார்ப்பு குறிப்புகளும் இணைக்கப்பட்டுள்ளன."
         ),
     }
@@ -137,13 +140,14 @@ async def collect_evidence(
         _bounded("inventory", fetcher(site_id, asset_id, signal_id), timeout_s),
     )
     asset = db.get(Asset, asset_id)
+    signal = db.get(Signal, signal_id)
     asset_code = asset.code if asset is not None else asset_id
     return {
         "siteId": site_id,
         "assetId": asset_id,
         "signalId": signal_id,
         "sources": {"lessons": lessons, "repairs": repairs, "inventory": inventory},
-        "summaries": summaries_for(asset_code, inventory.get("status", "unavailable")),
+        "summaries": summaries_for(asset_code, inventory.get("status", "unavailable"), signal.metric if signal else "signal"),
     }
 
 

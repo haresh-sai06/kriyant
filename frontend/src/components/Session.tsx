@@ -2,9 +2,11 @@
 
 import { createContext, FormEvent, ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { AudioLines, ArrowRight, CircleUserRound, LogOut, X } from "lucide-react";
+import { bindAccountSubject } from "@/lib/v1Api";
 import { apiRequest } from "@/lib/api";
 
-type User = { email:string; name:string; role:"operator" | "supervisor" };
+export const localOpen = process.env.NEXT_PUBLIC_LOCAL_OPEN === "1";
+type User = { subject?:string; site?:string; line?:string; email:string; name:string; role:"operator" | "supervisor" | "technician" | "local" };
 const Session = createContext<User | null>(null);
 export function useAccount() {
   const user = useContext(Session);
@@ -19,6 +21,11 @@ function submit<T>(action:string, fields:FormData) {
 }
 
 export function SessionGate({children}:{children:ReactNode}) {
+  if(localOpen) return <Session.Provider value={{email:"",name:"Local workspace",role:"local"}}>{children}</Session.Provider>;
+  return <AuthenticatedSession>{children}</AuthenticatedSession>;
+}
+
+function AuthenticatedSession({children}:{children:ReactNode}) {
   const [user,setUser]=useState<User|null>(null);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
@@ -27,7 +34,7 @@ export function SessionGate({children}:{children:ReactNode}) {
     let mounted=true;
     const expire=()=>{setUser(null);setError("Session ended. Sign in again.")};
     window.addEventListener("session-ended",expire);
-    apiRequest<User>("/api/auth/me").then(u=>{if(mounted)setUser(u)})
+    apiRequest<User>("/api/auth/me").then(u=>{if(mounted){bindAccountSubject(u.subject);setUser(u)}})
       .catch(e=>{if(mounted && e.message!=="Sign in to continue.")setError("Unable to connect to the local API.")})
       .finally(()=>{if(mounted)setLoading(false)});
     return ()=>{mounted=false; window.removeEventListener("session-ended",expire)};
@@ -37,7 +44,7 @@ export function SessionGate({children}:{children:ReactNode}) {
     event.preventDefault();
     setPending(true);
     setError("");
-    try {setUser(await submit<User>("login",new FormData(event.currentTarget)))}
+    try {const signed=await submit<User>("login",new FormData(event.currentTarget));bindAccountSubject(signed.subject);setUser(signed)}
     catch(e){setError(e instanceof Error ? e.message : "Sign-in failed.")}
     finally {setPending(false)}
   }
@@ -61,6 +68,9 @@ export function SessionGate({children}:{children:ReactNode}) {
 }
 
 export function AccountMenu(){
+  return localOpen ? null : <SignedInMenu/>;
+}
+function SignedInMenu(){
   const user=useAccount();
   const modal=useRef<HTMLDialogElement>(null);
   const [message,setMessage]=useState("");

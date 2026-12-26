@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     demo_mock_ai: bool = True
     embedded_worker: bool = False
     worker_poll_interval_seconds: float = 2.0
-    worker_max_gap_seconds: int = 90
+    worker_max_gap_seconds: int = 15
 
     sarvam_api_key: str = "your_sarvam_api_key_here"
     sarvam_base_url: str = "https://api.sarvam.ai"

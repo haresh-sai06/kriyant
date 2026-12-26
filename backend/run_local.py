@@ -6,7 +6,7 @@ import time
 import urllib.request
 
 domains = {"agent": 8011, "machine": 8012, "experience": 8013, "process": 8014}
-environment = {**os.environ, "EMBEDDED_WORKER": "false"}
+environment = {**os.environ, "EMBEDDED_WORKER": "false", "KRIYANT_LOCAL_OPEN": "1"}
 for domain, port in domains.items():
     environment[domain.upper() + "_SERVICE_URL"] = f"http://127.0.0.1:{port}"
 

@@ -1,0 +1,323 @@
+/**
+ * Network client for /v1/ops.
+ * A failed request throws. This module does not read or write mock incidents.
+ */
+
+import type { DiscoveryReport, ReviewDevice } from "./discovery";
+import type { OpsConnection, OpsContext, OpsErrorBody, OpsPage } from "./types";
+
+export interface OpsMonitor {
+  primary: "incident" | "observing" | "unknown" | "warning" | "normal";
+  label: string;
+  stale: boolean;
+  transportDown: boolean;
+  advisory: boolean;
+  pendingExcursion: boolean;
+}
+
+export interface OpsSnapshot {
+  serverTime: string;
+  assets: {
+    assetId: string;
+    code: string;
+    lineId: string;
+    state: string;
+    monitor?: OpsMonitor;
+    signals: {
+      signalId: string;
+      code: string;
+      unit: string;
+      quality: string | null;
+      status: string;
+      value: string | null;
+      observedAt: string | null;
+      ageSeconds: number | null;
+      mode: string | null;
+      source: {
+        connectionId?: string;
+        kind?: string;
+        name?: string;
+        transport?: string;
+        simulator?: boolean;
+      } | null;
+    }[];
+  }[];
+  incidents: {
+    incidentId: string;
+    assetId: string | null;
+    signalId: string | null;
+    state: string;
+    openedAt: string | null;
+  }[];
+}
+
+export interface OpsTopology {
+  lineId: string | null;
+  lineCode?: string;
+  needsLine: boolean;
+  lines: { lineId: string; code: string; name: string }[];
+  structuralRevision: number | null;
+  reviewed: boolean;
+  suggested: boolean;
+  nodes: {
+    assetId: string;
+    code: string;
+    lineId: string;
+    machineClass: string | null;
+    profileRevision: number | null;
+    activeBindings: number;
+    linked: boolean;
+  }[];
+  edges: { edgeId: string; fromAssetId: string; toAssetId: string; relation: string; revision: number }[];
+  placements: { assetId: string; x: number; y: number }[];
+  unlinkedAssetIds: string[];
+  timeAboveLimit: null;
+  forecastReady: false;
+}
+
+export interface OpsDiscovery {
+  discoveryRunId: string;
+  connectionId: string;
+  identity: string;
+  demo: boolean;
+  dictionaryVersion: string;
+  devices: ReviewDevice[];
+  bands: { exact: number; suggested: number; unresolved: number };
+  report: DiscoveryReport;
+  suggestedTopology: { reviewed: boolean; source?: string; edges?: unknown[] } | null;
+  productionConnectionConfirmed: boolean;
+}
+
+export interface OpsResult<T> {
+  data: T;
+  requestId: string | null;
+  provenance: string | null;
+  provenanceMissing: boolean;
+}
+
+export class OpsClientError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly traceId: string | null;
+  readonly requestId: string | null;
+
+  constructor(status: number, code: string, message: string, traceId: string | null, requestId: string | null) {
+    super(message);
+    this.name = "OpsClientError";
+    this.status = status;
+    this.code = code;
+    this.traceId = traceId;
+    this.requestId = requestId;
+  }
+}
+
+export interface OpsRequest {
+  path: string;
+  method?: string;
+  subject: string;
+  body?: unknown;
+  signal?: AbortSignal;
+  requestId?: string;
+}
+
+type FetchFn = typeof fetch;
+
+function baseUrl(): string {
+  const raw = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
+  return raw === "same-origin" ? "" : raw.replace(/\/$/, "");
+}
+
+export function opsErrorFromResponse(status: number, payload: unknown, requestId: string | null): OpsClientError {
+  const body = payload && typeof payload === "object" ? (payload as OpsErrorBody) : undefined;
+  const code = body?.code || (status === 0 ? "network" : "invalid");
+  const message = body?.message || "Operations request failed.";
+  return new OpsClientError(status, code, message, body?.traceId ?? null, requestId);
+}
+
+export async function opsRequest<T>(
+  input: OpsRequest,
+  fetcher: FetchFn = globalThis.fetch,
+): Promise<OpsResult<T>> {
+  const requestId = input.requestId ?? crypto.randomUUID();
+  let response: Response;
+  try {
+    response = await fetcher(`${baseUrl()}${input.path}`, {
+      method: input.method ?? "GET",
+      signal: input.signal,
+      credentials: "include",
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${input.subject}`,
+        "X-Demo-User": input.subject,
+        "X-Request-Id": requestId,
+        ...((input.method ?? "GET") === "GET"
+          ? {}
+          : { "Idempotency-Key": input.requestId ?? requestId }),
+        ...(input.body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      body: input.body === undefined ? undefined : JSON.stringify(input.body),
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new OpsClientError(0, "aborted", "The operations request was aborted.", null, requestId);
+    }
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new OpsClientError(0, "aborted", "The operations request was aborted.", null, requestId);
+    }
+    throw new OpsClientError(0, "network", "Operations request failed.", null, requestId);
+  }
+  const echoed = response.headers.get("x-request-id") ?? requestId;
+  const provenance = response.headers.get("x-data-provenance");
+  let payload: unknown = null;
+  const text = await response.text();
+  if (text) {
+    try {
+      payload = JSON.parse(text) as unknown;
+    } catch {
+      payload = null;
+    }
+  }
+  if (!response.ok) {
+    throw opsErrorFromResponse(response.status, payload, echoed);
+  }
+  const data = payload as T;
+  const embedded =
+    data && typeof data === "object" && "provenance" in data
+      ? (data as { provenance?: { source?: string } }).provenance?.source
+      : undefined;
+  return {
+    data,
+    requestId: echoed,
+    provenance: provenance ?? embedded ?? null,
+    provenanceMissing: !provenance && !embedded,
+  };
+}
+
+export function getOpsContext(subject: string, signal?: AbortSignal): Promise<OpsResult<OpsContext>> {
+  return opsRequest<OpsContext>({ path: "/v1/ops/context", subject, signal });
+}
+
+export function listOpsConnections(
+  subject: string,
+  signal?: AbortSignal,
+): Promise<OpsResult<OpsPage<OpsConnection>>> {
+  return opsRequest<OpsPage<OpsConnection>>({ path: "/v1/ops/connections", subject, signal });
+}
+
+export function getOpsConnection(subject: string, connectionId: string, signal?: AbortSignal) {
+  return opsRequest<OpsConnection>({ path: `/v1/ops/connections/${connectionId}`, subject, signal });
+}
+
+export function createOpsConnection(
+  subject: string,
+  body: { name: string; kind: "simulator"; lineId: string; industryHint: string; transportState: "unknown" },
+  signal?: AbortSignal,
+) {
+  return opsRequest<OpsConnection>({ path: "/v1/ops/connections", method: "POST", subject, body, signal });
+}
+
+export function mutateOpsConnection(
+  subject: string,
+  connectionId: string,
+  action: "test" | "discover" | "pause" | "resume",
+  signal?: AbortSignal,
+) {
+  return opsRequest<Record<string, unknown>>({
+    path: `/v1/ops/connections/${connectionId}/${action}`,
+    method: "POST",
+    subject,
+    body: {},
+    signal,
+  });
+}
+
+export function getOpsDiscovery(subject: string, discoveryId: string, signal?: AbortSignal) {
+  return opsRequest<OpsDiscovery>({ path: `/v1/ops/discoveries/${discoveryId}`, subject, signal });
+}
+
+export function patchOpsCandidate(
+  subject: string,
+  candidateId: string,
+  body: { expectedRevision: number; declaredUnit?: string; include?: boolean; ignoreReason?: string },
+  signal?: AbortSignal,
+) {
+  return opsRequest<OpsDiscovery["devices"][number]["candidates"][number]>({
+    path: `/v1/ops/candidates/${candidateId}`,
+    method: "PATCH",
+    subject,
+    body,
+    signal,
+  });
+}
+
+export function confirmOpsDiscovery(
+  subject: string,
+  discoveryId: string,
+  body: {
+    confirmExact?: boolean;
+    candidateIds?: string[];
+    expectedRevisions?: Record<string, number>;
+    productionConnectionConfirmed?: boolean;
+    acknowledgeRemap?: boolean;
+    manualDevices?: { deviceKey: string; label: string; machineClass: string; tags: { tagKey: string; unit: string; canonical: string }[] }[];
+  },
+  signal?: AbortSignal,
+) {
+  return opsRequest<{
+    partial: boolean;
+    profiles: string[];
+    report: DiscoveryReport;
+    productionConnectionConfirmed: boolean;
+    suggestedTopologyReviewed: boolean;
+    unresolvedDevices: string[];
+  }>({
+    path: `/v1/ops/discoveries/${discoveryId}/confirm`,
+    method: "POST",
+    subject,
+    body,
+    signal,
+  });
+}
+
+export function analyzeOpsFleet(subject: string, signal?: AbortSignal) {
+  return opsRequest<{ queued: number; externalModel: boolean }>({
+    path: "/v1/ops/assets/analyze",
+    method: "POST",
+    subject,
+    body: {},
+    signal,
+  });
+}
+
+export function getOpsSnapshot(subject: string, signal?: AbortSignal) {
+  return opsRequest<OpsSnapshot>({ path: "/v1/ops/snapshot", subject, signal });
+}
+
+export function getOpsTopology(subject: string, lineId: string | null, signal?: AbortSignal) {
+  const query = lineId ? `?lineId=${encodeURIComponent(lineId)}` : "";
+  return opsRequest<OpsTopology>({ path: `/v1/ops/topology${query}`, subject, signal });
+}
+
+export function placeOpsTopology(
+  subject: string,
+  body: { lineId: string; expectedRevision: number; placements: { assetId: string; x: number; y: number }[] },
+  signal?: AbortSignal,
+) {
+  return opsRequest<{ structuralRevision: number; placements: { assetId: string; x: number; y: number }[] }>({
+    path: "/v1/ops/topology",
+    method: "PATCH",
+    subject,
+    body,
+    signal,
+  });
+}
+
+export function setOpsScenario(subject: string, connectionId: string, scenario: string, signal?: AbortSignal) {
+  return opsRequest<Record<string, unknown>>({
+    path: `/v1/ops/connections/${connectionId}/scenario`,
+    method: "POST",
+    subject,
+    body: { scenario },
+    signal,
+  });
+}

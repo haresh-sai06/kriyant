@@ -1,4 +1,5 @@
 "use client";
+import { AlertPlayback } from "@/components/AlertPlayback";
 
 import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
@@ -13,9 +14,10 @@ import {
   getIncident,
   getRun,
   ownerLabel,
-  speakAlert,
+  readStoredPersona,
   stopSpeech,
 } from "@/lib/v1Api";
+import { opsGeneration } from "@/lib/ops/scope";
 
 const ASSIGNEES = [
   { subject: "ravi", label: "Ravi (technician)" },
@@ -28,8 +30,7 @@ export default function IncidentDetailPage() {
   const params = useParams<{ id: string }>();
   const id = params.id;
   const { persona } = usePersona();
-  const [incident, setIncident] = useState<IncidentDetail | null>(null);
-  const [run, setRun] = useState<RunTrace | null>(null);
+  const [bundle, setBundle] = useState<{ subject: string; incident: IncidentDetail; run: RunTrace | null } | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
@@ -40,24 +41,31 @@ export default function IncidentDetailPage() {
 
   useEffect(() => {
     let stop = false;
+    const subject = persona.subject;
+    const generation = opsGeneration();
+    function current() {
+      return !stop && subject === readStoredPersona().subject && generation === opsGeneration();
+    }
     async function load() {
       try {
         const detail = await getIncident(id, persona);
-        if (stop) return;
-        setIncident(detail);
-        setError("");
+        if (!current()) return;
+        let trace: RunTrace | null = null;
         if (detail.runId) {
           try {
-            const trace = await getRun(detail.runId, persona);
-            if (!stop) setRun(trace);
+            trace = await getRun(detail.runId, persona);
           } catch {
-            if (!stop) setRun(null);
+            trace = null;
           }
-        } else if (!stop) {
-          setRun(null);
         }
+        if (!current()) return;
+        setBundle({ subject, incident: detail, run: trace });
+        setError("");
       } catch (err) {
-        if (!stop) setError(err instanceof Error ? err.message : "Could not load this incident.");
+        if (current()) {
+          setBundle(null);
+          setError(err instanceof Error ? err.message : "Could not load this incident.");
+        }
       }
     }
     void load();
@@ -68,6 +76,13 @@ export default function IncidentDetailPage() {
     };
   }, [id, persona]);
 
+  useEffect(() => {
+    setError("");
+    setNotice("");
+  }, [persona.subject]);
+
+  const incident = bundle?.subject === persona.subject ? bundle.incident : null;
+  const run = bundle?.subject === persona.subject ? bundle.run : null;
   const canAssign = persona.role === "supervisor";
   const canClose = persona.role === "technician" || persona.role === "supervisor";
   const facts = incident?.sections.observedFacts ?? incident?.observedFacts ?? [];
@@ -84,7 +99,9 @@ export default function IncidentDetailPage() {
     try {
       const result = await acknowledgeIncident(incident.incidentId, primary.alertId, persona);
       setNotice(`Receipt recorded by ${result.ackBy}. Incident state is ${result.state}. This did not close the incident.`);
-      setIncident(await getIncident(incident.incidentId, persona));
+      const subject = persona.subject;
+      const next = await getIncident(incident.incidentId, persona);
+      if (subject === readStoredPersona().subject) setBundle((prev) => prev && prev.subject === subject ? { ...prev, incident: next } : { subject, incident: next, run: null });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Acknowledge failed.");
     } finally {
@@ -100,7 +117,9 @@ export default function IncidentDetailPage() {
     try {
       await assignIncident(incident.incidentId, ownerId, persona);
       setNotice("Owner updated. The incident stays open until a technician records findings.");
-      setIncident(await getIncident(incident.incidentId, persona));
+      const subject = persona.subject;
+      const next = await getIncident(incident.incidentId, persona);
+      if (subject === readStoredPersona().subject) setBundle((prev) => prev && prev.subject === subject ? { ...prev, incident: next } : { subject, incident: next, run: null });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Assign failed.");
     } finally {
@@ -116,20 +135,14 @@ export default function IncidentDetailPage() {
     try {
       await closeIncident(incident.incidentId, { findings, rootCause: rootCause || undefined }, persona);
       setNotice("Incident closed with technician findings.");
-      setIncident(await getIncident(incident.incidentId, persona));
+      const subject = persona.subject;
+      const next = await getIncident(incident.incidentId, persona);
+      if (subject === readStoredPersona().subject) setBundle((prev) => prev && prev.subject === subject ? { ...prev, incident: next } : { subject, incident: next, run: null });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Close failed.");
     } finally {
       setBusy("");
     }
-  }
-
-  async function play(language: "ta" | "en") {
-    const text = language === "ta" ? primary?.summary.ta : primary?.summary.en;
-    if (!text) return;
-    setVoiceNote("Playing alert.");
-    const mode = await speakAlert(text, language === "ta" ? "ta-IN" : "en-IN");
-    setVoiceNote(mode === "unavailable" ? "Voice playback is unavailable. The written alert remains on screen." : `Playing ${language === "ta" ? "Tamil" : "English"} (${mode}).`);
   }
 
   const firstAt = facts[0]?.observedAt;
@@ -208,8 +221,7 @@ export default function IncidentDetailPage() {
             <p className="ops-lang" lang="ta">{primary?.summary.ta || "தமிழ் எச்சரிக்கை இன்னும் இல்லை."}</p>
             <p className="ops-lang" lang="en">{primary?.summary.en || "English summary is not available yet."}</p>
             <div className="ops-actions">
-              <button type="button" className="ops-button" onClick={() => void play("ta")}>Play Tamil audio</button>
-              <button type="button" className="ops-button" onClick={() => void play("en")}>Play English audio</button>
+              {primary?.summary.en && <AlertPlayback message={primary.summary.en}/>}
               <button type="button" className="ops-button" onClick={stopSpeech}>Pause speech</button>
             </div>
             {voiceNote && <p className="ops-meta">{voiceNote}</p>}

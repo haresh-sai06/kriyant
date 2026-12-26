@@ -9,7 +9,7 @@ COPY worker/requirements.txt /tmp/worker-requirements.txt
 RUN pip install --no-cache-dir -r /tmp/backend-requirements.txt -r /tmp/worker-requirements.txt
 
 COPY backend/app ./backend/app
-COPY worker ./worker
+COPY backend/worker ./backend/worker
 
 ENV PYTHONPATH=/opt/kriyant/backend:/opt/kriyant
 ENV PYTHONUNBUFFERED=1
