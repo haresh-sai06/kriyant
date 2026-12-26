@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.v1.auth import Principal
 from app.v1.errors import V1Error
+from app.v1.ops.health import monitor_for
 from app.v1.ops.models import Connection, SampleExtension
 from app.v1.store import Asset, Incident, Sample, Signal, as_utc, iso_z, utcnow
 
@@ -377,6 +378,7 @@ def snapshot(db: Session, principal: Principal) -> dict:
         else:
             incident_stmt = incident_stmt.where(Incident.asset_id.is_(None))
     incident_stmt = incident_stmt.order_by(Incident.opened_at.desc()).limit(SNAPSHOT_INCIDENT_CAP)
+    incident_rows = list(db.scalars(incident_stmt))
     incidents = [
         {
             "incidentId": row.id,
@@ -385,8 +387,17 @@ def snapshot(db: Session, principal: Principal) -> dict:
             "state": row.state,
             "openedAt": _iso(row.opened_at),
         }
-        for row in db.scalars(incident_stmt)
+        for row in incident_rows
     ]
+    open_assets = {row.asset_id for row in incident_rows if row.asset_id}
+    # Pending excursions stay on the pure monitor function. Joining rule_state
+    # here would add a ninth snapshot read past the fixed query budget.
+    for item in items:
+        item["monitor"] = monitor_for(
+            item["signals"],
+            incident_open=item["assetId"] in open_assets,
+            pending_excursion=False,
+        )
     return {
         "serverTime": _iso(server_time),
         "assets": items,

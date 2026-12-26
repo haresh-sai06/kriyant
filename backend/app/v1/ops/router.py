@@ -31,8 +31,10 @@ from app.v1.ops.schema import (
     ScenarioIn,
     TelemetryBatchIn,
     TopologyIn,
+    TopologyPatch,
 )
 from app.v1.ops import telemetry
+from app.v1.ops import topology as topology_api
 from app.v1.store import Actor, IdempotencyKey, User, as_utc, get_v1_db, utcnow
 from sqlalchemy import select
 from hmac import compare_digest
@@ -284,6 +286,34 @@ async def post_binding(
     body = await _model(request, BindingIn)
     payload = service.create_binding(db, principal, actor_for(principal, request), body)
     return _finish(request, _commit(db, principal, slot, 201, payload))
+
+
+@router.get("/topology")
+def get_topology(
+    request: Request,
+    lineId: str | None = None,
+    siteId: str | None = None,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    actor = actor_for(principal, request)
+    service.reject_foreign_site(db, actor, siteId)
+    payload = topology_api.get_topology(db, principal, actor, lineId)
+    return _with_request(request, payload)
+
+
+@router.patch("/topology")
+async def patch_topology(
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, TopologyPatch)
+    payload = topology_api.patch_topology(db, principal, actor_for(principal, request), body)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
 
 
 @router.post("/topology-edges")

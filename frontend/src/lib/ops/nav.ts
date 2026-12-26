@@ -19,7 +19,7 @@ export const OPS_NAV: OpsNavGroup[] = [
     items: [
       { href: "/ops", label: "Overview", ready: true },
       { href: "/ops/plant", label: "Plant", ready: true },
-      { href: "/ops/machines", label: "Machines", ready: false },
+      { href: "/ops/machines", label: "Machines", ready: true },
       { href: "/ops/predictions", label: "Predictions", ready: false },
     ],
   },
@@ -71,6 +71,10 @@ export function crumbFor(pathname: string): { href: string; label: string }[] {
   }
   if (pathname === "/ops/plant" || pathname.startsWith("/ops/plant/")) {
     crumbs.push({ href: "/ops/plant", label: "Plant" });
+    return crumbs;
+  }
+  if (pathname === "/ops/machines" || pathname.startsWith("/ops/machines/")) {
+    crumbs.push({ href: "/ops/machines", label: "Machines" });
     return crumbs;
   }
   if (pathname === "/ops/onboard" || pathname.startsWith("/ops/onboard/")) {

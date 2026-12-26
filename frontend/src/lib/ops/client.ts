@@ -6,6 +6,75 @@
 import type { DiscoveryReport, ReviewDevice } from "./discovery";
 import type { OpsConnection, OpsContext, OpsErrorBody, OpsPage } from "./types";
 
+export interface OpsMonitor {
+  primary: "incident" | "observing" | "unknown" | "warning" | "normal";
+  label: string;
+  stale: boolean;
+  transportDown: boolean;
+  advisory: boolean;
+  pendingExcursion: boolean;
+}
+
+export interface OpsSnapshot {
+  serverTime: string;
+  assets: {
+    assetId: string;
+    code: string;
+    lineId: string;
+    state: string;
+    monitor?: OpsMonitor;
+    signals: {
+      signalId: string;
+      code: string;
+      unit: string;
+      quality: string | null;
+      status: string;
+      value: string | null;
+      observedAt: string | null;
+      ageSeconds: number | null;
+      mode: string | null;
+      source: {
+        connectionId?: string;
+        kind?: string;
+        name?: string;
+        transport?: string;
+        simulator?: boolean;
+      } | null;
+    }[];
+  }[];
+  incidents: {
+    incidentId: string;
+    assetId: string | null;
+    signalId: string | null;
+    state: string;
+    openedAt: string | null;
+  }[];
+}
+
+export interface OpsTopology {
+  lineId: string | null;
+  lineCode?: string;
+  needsLine: boolean;
+  lines: { lineId: string; code: string; name: string }[];
+  structuralRevision: number | null;
+  reviewed: boolean;
+  suggested: boolean;
+  nodes: {
+    assetId: string;
+    code: string;
+    lineId: string;
+    machineClass: string | null;
+    profileRevision: number | null;
+    activeBindings: number;
+    linked: boolean;
+  }[];
+  edges: { edgeId: string; fromAssetId: string; toAssetId: string; relation: string; revision: number }[];
+  placements: { assetId: string; x: number; y: number }[];
+  unlinkedAssetIds: string[];
+  timeAboveLimit: null;
+  forecastReady: false;
+}
+
 export interface OpsDiscovery {
   discoveryRunId: string;
   connectionId: string;
@@ -215,6 +284,29 @@ export function analyzeOpsFleet(subject: string, signal?: AbortSignal) {
     method: "POST",
     subject,
     body: {},
+    signal,
+  });
+}
+
+export function getOpsSnapshot(subject: string, signal?: AbortSignal) {
+  return opsRequest<OpsSnapshot>({ path: "/v1/ops/snapshot", subject, signal });
+}
+
+export function getOpsTopology(subject: string, lineId: string | null, signal?: AbortSignal) {
+  const query = lineId ? `?lineId=${encodeURIComponent(lineId)}` : "";
+  return opsRequest<OpsTopology>({ path: `/v1/ops/topology${query}`, subject, signal });
+}
+
+export function placeOpsTopology(
+  subject: string,
+  body: { lineId: string; expectedRevision: number; placements: { assetId: string; x: number; y: number }[] },
+  signal?: AbortSignal,
+) {
+  return opsRequest<{ structuralRevision: number; placements: { assetId: string; x: number; y: number }[] }>({
+    path: "/v1/ops/topology",
+    method: "PATCH",
+    subject,
+    body,
     signal,
   });
 }

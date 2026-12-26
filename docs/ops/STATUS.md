@@ -1,5 +1,51 @@
 # Operations status
 
+## Phase 06 — Live plant graph, fleet and overview
+
+Status: **complete** for topology reads, version-checked placement, the plant graph, the machine list, and the overview on isolated SQLite. Postgres was **not** applied. No browser pass and no screenshots. Playwright was not run. `monitor` on the snapshot is derived from readings and open incidents. It does not join `rule_state`.
+
+### What shipped
+
+- `GET /v1/ops/topology` returns the caller’s line, the latest edge revision for each pair, unlinked asset ids, profile class and revision, and placements for the current structural revision. `suggested` is false. Discovery manifest edges are not copied in.
+- `PATCH /v1/ops/topology` is curator-only. `expectedRevision` must match `topology_heads`. A mismatch is `409 stale_revision`. Positions are stored on `topology_placements` for the new revision. Samples are not written. `POST /v1/ops/topology-edges` still checks the per-edge revision and now also bumps the line structural revision.
+- `db/migrations/006_ops_topology.sql` and rollback. `ensure_ops_storage` records version `006`.
+- Snapshot assets gain `monitor` (`primary`, `label`, `stale`, `transportDown`, `advisory`, `pendingExcursion`). Precedence is in `docs/ops/HEALTH.md` and is tested for all 64 input combinations in Python and in `plant.test.ts`. Normal is not inferred from an empty incident list. The snapshot query count stays within 8 selects. Pending excursions are accepted by the pure function and are not loaded by an extra snapshot query.
+- `/ops/plant` is the equipment graph: HTML nodes, SVG orthogonal arrows, line and health filters, search, zoom, fit, reset, list toggle, and `?line=&asset=&status=&view=`. Curators can place a node. `/ops/machines` is the same filter and selection as a list. `/ops` lists assets that are not Normal, compact line counts, and open incidents. The empty state links to onboarding. One poll per mounted board, 2 seconds, backoff to 30 seconds, hidden tabs pause, persona or line changes drop the previous payload. Below 768 px the graph is replaced by the list.
+
+### Commands and results
+
+| Command | Result |
+| --- | --- |
+| `cd /tmp/kriyant/backend && /tmp/kriyant-venv/bin/pytest -q` | **57 passed** in 5.20s (54 previous + 3 in `test_ops_plant.py`). SQLAlchemy warned that Python 3.12+ deprecates the default SQLite datetime adapter (181 warnings). |
+| `cd /tmp/kriyant/frontend && node --experimental-strip-types --test src/lib/ops/*.test.ts` | **15 passed**. Node warned that `package.json` has no `"type": "module"`. Manifest was not edited. |
+| `npx tsc --noEmit` | exit 0 |
+| `npm run build` | exit 0. Next.js 15.5.31. Routes include `/ops`, `/ops/plant`, and `/ops/machines`. Repeated after changing `align-items` to `flex-end`. |
+| `sha256sum -c docs/ops/baseline-protected-sha256.txt` | all listed protected files **OK** |
+| Postgres `006_ops_topology.sql` | **not run**. Postgres is not listening. |
+| Browser, Playwright, graph and mobile screenshots | **not run**. The orchestrator forbids Playwright. Layout of 100 nodes is covered by `plant.test.ts`, not by a screenshot. |
+
+### Files in this phase
+
+New: `backend/app/v1/ops/health.py`, `backend/app/v1/ops/topology.py`, `backend/tests/test_ops_plant.py`, `db/migrations/006_ops_topology.sql`, `db/migrations/006_ops_topology_rollback.sql`, `frontend/src/lib/ops/plant.ts`, `frontend/src/lib/ops/plant.test.ts`, `frontend/src/components/ops/PlantBoard.tsx`, `frontend/src/app/ops/machines/page.tsx`, `docs/ops/HEALTH.md`.
+
+Edited: `backend/app/v1/ops/{models,schema,router,service,telemetry,migrate}.py`, `backend/tests/test_ops_foundations.py` (migration versions `002` through `006`), `frontend/src/lib/ops/{client,nav,scope.test}.ts`, `frontend/src/app/ops/page.tsx`, `frontend/src/app/ops/plant/page.tsx`, `frontend/src/components/ops/ops.module.css`, this file.
+
+### Routes
+
+`GET /v1/ops/topology`. `PATCH /v1/ops/topology`. Existing `POST /v1/ops/topology-edges` and `GET /v1/ops/snapshot` remain. App routes `/ops`, `/ops/plant`, `/ops/machines`.
+
+### Pending gates
+
+- Apply `002` through `006` on Postgres.
+- Live uvicorn and a browser session at 1440, 1024, and 390. No graph or mobile screenshot was captured.
+- Snapshot `pendingExcursion` stays false until a later phase can record it without a ninth snapshot read.
+- Pipeline planning remains Phase 07. Forecast readiness is false. Time above limit is not recorded.
+- Compose `api` still does not serve `/v1`.
+
+### Next phase
+
+Phase 07 per the member brief. Do not treat an unreviewed manifest edge as plant topology. Do not activate a pipeline from this graph.
+
 ## Phase 05 — Discovery, machine profiles and onboarding completion
 
 Status: **complete** for mapping review, confirmation, profiles, and the filtered plant list on isolated SQLite. Postgres was **not** applied. No browser pass. `sim.observe` is the first writer of `samples` from confirmed bindings. Preview points stay non-incident. Rules are not activated by confirmation.

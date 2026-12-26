@@ -799,6 +799,9 @@ def create_topology(db: Session, principal: Principal, actor: Actor, body: Topol
         result="ok",
         trace_id=actor.trace_id,
     )
+    from app.v1.ops.topology import note_structural_change
+
+    structural = note_structural_change(db, actor.site_id, line.id)
     return {
         "edgeId": row.id,
         "lineId": line.id,
@@ -806,6 +809,7 @@ def create_topology(db: Session, principal: Principal, actor: Actor, body: Topol
         "toAssetId": target.id,
         "relation": row.relation,
         "revision": row.revision,
+        "structuralRevision": structural,
         "provenance": provenance("v1.topology_edges"),
     }
 

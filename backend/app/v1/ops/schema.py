@@ -75,6 +75,23 @@ class TopologyIn(BaseModel):
     lineId: str | None = None
 
 
+class PlacementIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    assetId: str = Field(min_length=1, max_length=80)
+    x: float
+    y: float
+
+
+class TopologyPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    lineId: str | None = None
+    expectedRevision: int = Field(ge=0)
+    placements: list[PlacementIn] = Field(min_length=1, max_length=400)
+    siteId: str | None = None
+
+
 class TelemetryEventIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

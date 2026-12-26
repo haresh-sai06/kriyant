@@ -42,12 +42,15 @@ OPS_TABLE_NAMES = frozenset(
         "sim_emitters",
         "sim_preview_points",
         "ops_approvals",
+        "topology_heads",
+        "topology_placements",
     }
 )
 FOUNDATIONS_VERSION = "002"
 INGEST_VERSION = "003"
 SIMULATOR_VERSION = "004"
 DISCOVERY_VERSION = "005"
+TOPOLOGY_VERSION = "006"
 
 
 class SchemaMigration(Base):
@@ -445,6 +448,63 @@ class TopologyEdge(Base):
     to_asset_id: Mapped[str] = uuid_nn()
     relation: Mapped[str] = mapped_column(String(32), nullable=False)
     revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = created_col()
+
+
+class TopologyHead(Base):
+    """Line structural revision. Telemetry samples are not stored here."""
+
+    __tablename__ = "topology_heads"
+    __table_args__ = (
+        CheckConstraint("revision >= 0", name="ck_topology_heads_revision"),
+        UniqueConstraint("site_id", "line_id", name="uq_topology_heads_line"),
+        ForeignKeyConstraint(
+            ["site_id", "line_id"],
+            ["lines.site_id", "lines.id"],
+            name="fk_topology_heads_line",
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    line_id: Mapped[str] = uuid_nn()
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class TopologyPlacement(Base):
+    """Manual node positions for one structural revision."""
+
+    __tablename__ = "topology_placements"
+    __table_args__ = (
+        CheckConstraint("revision >= 1", name="ck_topology_placements_revision"),
+        UniqueConstraint(
+            "site_id",
+            "line_id",
+            "revision",
+            "asset_id",
+            name="uq_topology_placements_node",
+        ),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_topology_placements_site"),
+        ForeignKeyConstraint(
+            ["site_id", "line_id"],
+            ["lines.site_id", "lines.id"],
+            name="fk_topology_placements_line",
+        ),
+        ForeignKeyConstraint(
+            ["site_id", "asset_id"],
+            ["assets.site_id", "assets.id"],
+            name="fk_topology_placements_asset",
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    line_id: Mapped[str] = uuid_nn()
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_id: Mapped[str] = uuid_nn()
+    x: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    y: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     created_at: Mapped[datetime] = created_col()
 
 
