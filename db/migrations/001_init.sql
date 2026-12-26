@@ -309,6 +309,7 @@ CREATE TABLE v1.incidents (
     state text NOT NULL,
     opened_at timestamptz NOT NULL,
     findings text,
+    ticket_status text,
     closed_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT ck_incidents_state CHECK (state IN ('open', 'acknowledged', 'closed')),

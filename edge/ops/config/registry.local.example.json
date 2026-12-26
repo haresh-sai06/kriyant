@@ -1,0 +1,36 @@
+{
+  "items": [
+    {
+      "id": "mqtt-press-fixture",
+      "adapter": "mqtt",
+      "label": "MQTT fixture",
+      "installed": true,
+      "endpointHost": "127.0.0.1",
+      "port": 18883,
+      "sourceRef": "fixture:mqtt-press",
+      "topicFilters": ["plant/test/press/vibration"],
+      "note": "Local MQTT fixture. Not a plant broker."
+    },
+    {
+      "id": "opcua-line-fixture",
+      "adapter": "opcua",
+      "label": "OPC UA fixture",
+      "installed": true,
+      "endpointHost": "127.0.0.1",
+      "port": 4840,
+      "sourceRef": "fixture:opcua-line",
+      "browseRoots": ["ns=2;s=LineA"],
+      "note": "Local read-only OPC UA fixture session. Not a plant server."
+    },
+    {
+      "id": "modbus-press-fixture",
+      "adapter": "modbus",
+      "label": "Modbus TCP fixture",
+      "installed": true,
+      "endpointHost": "127.0.0.1",
+      "port": 5020,
+      "sourceRef": "fixture:modbus-press",
+      "note": "Local Modbus TCP fixture. Reads the supplied map only."
+    }
+  ]
+}

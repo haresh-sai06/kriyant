@@ -178,6 +178,9 @@ def execute_leased(
             signal_id=payload["signalId"],
             timeout_s=timeout_s,
             inventory_fetcher=inventory_fetcher,
+            incident_id=incident.id,
+            observed_at=payload.get("openedAt"),
+            duration_s=payload.get("durationS"),
         )
         incident.findings = bundle["summaries"]["en"] + "\n" + bundle["summaries"]["ta"]
         _commit_step(

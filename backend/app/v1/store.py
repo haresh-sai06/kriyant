@@ -336,6 +336,7 @@ class Sample(Base):
     __tablename__ = "samples"
     __table_args__ = (
         CheckConstraint("quality IN ('good', 'bad', 'uncertain')", name="ck_samples_quality"),
+        UniqueConstraint("site_id", "id", name="uq_samples_site_id"),
         UniqueConstraint("site_id", "event_id", name="uq_samples_site_event"),
         ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_samples_site"),
         ForeignKeyConstraint(
@@ -1276,8 +1277,15 @@ def install_overlap_guard(engine) -> None:
 
 
 def init_schema(engine) -> None:
+    # Register extension models before create_all. Imported here so store can
+    # finish loading before ops models import this module.
+    import app.v1.ops.models  # noqa: F401
+
     Base.metadata.create_all(bind=engine)
     install_overlap_guard(engine)
+    from app.v1.ops.migrate import ensure_ops_storage
+
+    ensure_ops_storage(engine)
 
 
 def seed_demo(db: Session) -> None:

@@ -1,0 +1,7 @@
+{
+  "kinds": ["signal_source", "quality_gate", "mode_selector", "signal_source", "quality_gate", "cycle_aggregation"],
+  "sourceIds": ["sig-torque", "sig-cycle"],
+  "blockedActions": ["activate", "incident", "mock_erp", "parameter_write"],
+  "absentKinds": ["sustained_above", "incident", "mock_erp"],
+  "reason": "per-cycle"
+}

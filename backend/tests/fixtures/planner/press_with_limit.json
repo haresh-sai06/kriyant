@@ -1,0 +1,7 @@
+{
+  "kinds": ["signal_source", "quality_gate", "mode_selector", "sustained_above", "linear_trend"],
+  "node": {"id": "vibHigh", "kind": "sustained_above", "input": "vibGood", "limitRef": "reviewed-limit-id", "durationS": 300},
+  "sourceIds": ["sig-vib"],
+  "blockedActions": ["activate", "incident", "mock_erp", "parameter_write"],
+  "absentKinds": ["cycle_aggregation", "incident", "mock_erp"]
+}

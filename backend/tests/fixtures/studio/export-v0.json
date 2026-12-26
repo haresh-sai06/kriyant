@@ -1,0 +1,61 @@
+{
+  "contract": "kriyant.studio.export",
+  "contractVersion": "0",
+  "fixture": true,
+  "externalRevision": "stu-export-rev-4",
+  "exportedAt": "2026-04-01T08:00:00Z",
+  "machine": {
+    "studioMachineId": "M-12",
+    "name": "Fictional hydraulic press 12",
+    "lineLabel": "Fictional press line"
+  },
+  "rule": {
+    "ruleCode": "R-FICTION-12",
+    "version": 4,
+    "metric": "vibration",
+    "operator": ">",
+    "threshold": 7.5,
+    "unit": "mm/s",
+    "durationSeconds": 300,
+    "languageCode": "en-IN",
+    "status": "approved",
+    "approvedByDisplayName": "Shift Lead A",
+    "approvedAt": "2026-03-01T00:00:00Z"
+  },
+  "consent": {
+    "required": true,
+    "granted": true,
+    "languageCode": "en-IN",
+    "recordId": "EX-FICTION-12"
+  },
+  "signals": [
+    {
+      "studioSignalId": "STU-VIB-12",
+      "metric": "vibration",
+      "unit": "mm/s"
+    }
+  ],
+  "identity": {
+    "studioAccountId": "stu-cookie-lead-a",
+    "displayName": "Shift Lead A"
+  },
+  "mapping": {
+    "reviewed": true,
+    "revision": "map-rev-1",
+    "assetId": "cccccccc-cccc-4ccc-8ccc-cccccccc0001",
+    "signals": [
+      {
+        "studioSignalId": "STU-VIB-12",
+        "signalId": "dddddddd-dddd-4ddd-8ddd-dddddddd0001"
+      }
+    ],
+    "account": {
+      "studioAccountId": "stu-cookie-lead-a",
+      "userId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa0003"
+    }
+  },
+  "incident": {
+    "studioIncidentKey": "stu-inc-fiction-1",
+    "v1IncidentId": null
+  }
+}
