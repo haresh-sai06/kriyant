@@ -34,7 +34,7 @@ export default function OperationsHome() {
         </section>
         <EmptyState
           title="No source connected"
-          action={<Link className={styles.primary} href="/incidents">View incidents</Link>}
+          action={<Link className={styles.primary} href="/ops/connections">Connect gateway</Link>}
         >
           <p>
             Discovery, the line map, predictions and pipelines are not available until a connection is confirmed. This page does not invent machine readings.

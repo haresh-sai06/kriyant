@@ -6,7 +6,7 @@ import { discardOpsScope, opsGeneration, trackAbort } from "./scope.ts";
 
 test("nav reveals only routes that exist", () => {
   const labels = readyNav().flatMap((group) => group.items.map((item) => item.label));
-  assert.deepEqual(labels, ["Overview", "Incidents", "Handover"]);
+  assert.deepEqual(labels, ["Overview", "Connections", "Incidents", "Handover"]);
   assert.equal(readyNav().some((group) => group.items.some((item) => item.href === "/ops/plant")), false);
 });
 
@@ -15,6 +15,9 @@ test("breadcrumbs stay deep-linkable", () => {
   assert.equal(crumbFor("/incidents/abc").at(-1)?.label, "abc");
   assert.equal(crumbFor("/incidents/abc")[1]?.href, "/incidents");
   assert.equal(crumbFor("/handover").at(-1)?.href, "/handover");
+  assert.equal(crumbFor("/ops/connections").at(-1)?.href, "/ops/connections");
+  assert.equal(crumbFor("/ops/onboard/draft-1").at(-1)?.label, "Connect source");
+  assert.equal(crumbFor("/ops/onboard/draft-1")[1]?.href, "/ops/connections");
 });
 
 test("persona discard aborts in-flight work and bumps generation", () => {

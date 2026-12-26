@@ -18,7 +18,20 @@ class ConnectionIn(BaseModel):
     lineId: str | None = None
     siteId: str | None = None
     transportState: str = "unknown"
+    industryHint: str | None = None
     machineClient: MachineClientIn | None = None
+
+
+class ScenarioIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    scenario: str = Field(min_length=1, max_length=32)
+
+
+class ReplayIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    steps: int = Field(ge=1, le=12)
 
 
 class CandidateIn(BaseModel):

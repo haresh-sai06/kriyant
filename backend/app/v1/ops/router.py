@@ -17,7 +17,7 @@ from app.v1.ops.ingest import (
     intake_enabled,
     resolve_machine_producer,
 )
-from app.v1.ops.schema import BindingIn, ConnectionIn, DiscoveryIn, JobIn, TelemetryBatchIn, TopologyIn
+from app.v1.ops.schema import BindingIn, ConnectionIn, DiscoveryIn, JobIn, ReplayIn, ScenarioIn, TelemetryBatchIn, TopologyIn
 from app.v1.ops import telemetry
 from app.v1.store import Actor, IdempotencyKey, User, as_utc, get_v1_db, utcnow
 from sqlalchemy import select
@@ -149,6 +149,87 @@ def get_connection(
 ):
     payload = service.get_connection(db, actor_for(principal, request), connection_id)
     return _with_request(request, payload)
+
+
+def _empty_mutation(request: Request, principal: Principal, slot: IdempotencySlot, db: Session, connection_id: str, action):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    payload = action(db, principal, actor_for(principal, request), connection_id)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.post("/connections/{connection_id}/test")
+async def post_test(
+    connection_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    return _empty_mutation(request, principal, slot, db, connection_id, service.test_connection)
+
+
+@router.post("/connections/{connection_id}/discover")
+async def post_discover_job(
+    connection_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    return _empty_mutation(request, principal, slot, db, connection_id, service.discover_connection)
+
+
+@router.post("/connections/{connection_id}/pause")
+async def post_pause(
+    connection_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    return _empty_mutation(request, principal, slot, db, connection_id, service.pause_connection)
+
+
+@router.post("/connections/{connection_id}/resume")
+async def post_resume(
+    connection_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    return _empty_mutation(request, principal, slot, db, connection_id, service.resume_connection)
+
+
+@router.post("/connections/{connection_id}/scenario")
+async def post_scenario(
+    connection_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, ScenarioIn)
+    payload = service.set_connection_scenario(db, principal, actor_for(principal, request), connection_id, body.scenario)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.post("/connections/{connection_id}/replay")
+async def post_replay(
+    connection_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, ReplayIn)
+    payload = service.replay_connection(db, principal, actor_for(principal, request), connection_id, body.steps)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
 
 
 @router.post("/connections/{connection_id}/probe")

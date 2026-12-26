@@ -1,5 +1,52 @@
 # Operations status
 
+## Phase 04 — Multi-industry simulator and connections
+
+Status: **complete** for the in-process demo simulator, connection lifecycle, and `/ops/connections` plus `/ops/onboard`. Postgres was **not** applied. No browser pass. Preview rows are not samples and do not create incidents. Durable emission for confirmed bindings stays in Phase 05.
+
+### What shipped
+
+- Automotive (`automotive-1`), robotics (`robotics-1`), and other (`other-1`) manifests. Each includes OEM-like aliases, declared units, mode, and a 5 second cadence. Each demo includes one optional unclassified tag with a missing unit. Fictional limits are stored with `approved: false`.
+- `POST /v1/ops/connections` accepts `industryHint` of `automotive`, `robotics`, or `other` and assigns a stable `codePrefix`. `POST .../test`, `/discover`, `/pause`, `/resume`, `/scenario`, and `/replay` are on the mounted `/v1/ops` router. Only `simulator` can be tested. Other kinds return 422: `Unsupported transport. Only Simulation is selectable until a later phase.` No socket is opened.
+- One `sim_emitters` row per connection. Repeated test, discover, and resume calls do not create a second emitter or a second queued job with the same dedup key. Scenarios: normal, gradual_rise, sustained_high, bad_quality, dropout, recovery, mode_change. Seeded values and an injectable clock. A late restart emits one checkpoint and does not backfill the gap. Replay writes past timestamps on a separate sequence band and does not move the live checkpoint or the 5 second cadence.
+- `python -m worker.ops_jobs` runs `sim.discover` and `sim.preview`. The browser only reads stored jobs. Preview is capped at 6 observations per signal.
+- `/ops/connections` lists sources, Resume setup, Connect another source, and a supervisor-only scenario control. `/ops/onboard` and `/ops/onboard/[connectionId]` are the three-step wizard. The draft URL is the connection id. The wizard does not use browser storage.
+
+### Commands and results
+
+| Command | Result |
+| --- | --- |
+| `cd /tmp/kriyant/backend && /tmp/kriyant-venv/bin/pytest -q` | **50 passed** in 4.90s (48 previous + 2 in `test_ops_simulator.py`). SQLAlchemy warned that Python 3.12+ deprecates the default SQLite datetime adapter (97 warnings). |
+| `cd /tmp/kriyant/frontend && node --experimental-strip-types --test src/lib/ops/*.test.ts` | **9 passed**. Node warned that `package.json` has no `"type": "module"`. Manifest was not edited. |
+| `npx tsc --noEmit` | exit 0 |
+| `npm run build` | exit 0. Next.js 15.5.31. New routes `/ops/connections`, `/ops/onboard`, `/ops/onboard/[connectionId]`. |
+| `sha256sum -c docs/ops/baseline-protected-sha256.txt` | all listed protected files **OK** |
+| Postgres `004_ops_simulator.sql` | **not run**. Postgres is not listening. |
+| Browser, live uvicorn, two-process worker | **not run**. Coexistence, dedupe, distinct manifests, and restart-without-catch-up are covered by the SQLite suite. |
+
+### Files in this phase
+
+New: `backend/app/v1/ops/simulator.py`, `backend/tests/test_ops_simulator.py`, `db/migrations/004_ops_simulator.sql`, `db/migrations/004_ops_simulator_rollback.sql`, `frontend/src/app/ops/connections/page.tsx`, `frontend/src/app/ops/onboard/page.tsx`, `frontend/src/app/ops/onboard/[connectionId]/page.tsx`, `frontend/src/components/ops/ConnectionWizard.tsx`, `frontend/src/lib/ops/onboard.ts`, `frontend/src/lib/ops/onboard.test.ts`.
+
+Edited: `backend/app/v1/ops/{models,schema,service,router,migrate}.py`, `worker/ops_jobs.py` (handler registration only), `frontend/src/lib/ops/{nav,types,client,scope.test}.ts`, `frontend/src/components/ops/ops.module.css`, `frontend/src/app/ops/page.tsx` (link to connections), `docs/ops/CONTRACTS.md`, this file. `backend/app/main.py` and `backend/app/worker.py` were not edited.
+
+`test_ops_foundations.py` now expects migration versions `002`, `003`, and `004`.
+
+### Routes
+
+`POST /v1/ops/connections/{id}/test`, `/discover`, `/pause`, `/resume`, `/scenario`, `/replay`. Existing connection, probe, and discovery-run routes remain. App routes `/ops/connections`, `/ops/onboard`, `/ops/onboard/[connectionId]`.
+
+### Pending gates
+
+- Apply `004_ops_simulator.sql` on Postgres.
+- Live uvicorn and a browser session at 1440, 1024, and 390. This pass did not run Playwright.
+- Phase 05 must be the first writer of `samples` from confirmed bindings. Preview must stay non-incident.
+- Compose `api` still does not serve `/v1`.
+
+### Next phase
+
+Phase 05 per the member brief. Confirm mappings before any live emitter writes samples.
+
 ## Phase 03 — Reliable sample ingestion and worker execution
 
 Status: **complete** for batch intake, asset reads, snapshot, quarantine, and the operations job loop on isolated SQLite. Postgres was **not** applied. No browser pass. No new operations page. External HTTP intake stays disabled unless `OPS_MACHINE_INTAKE=enabled`.

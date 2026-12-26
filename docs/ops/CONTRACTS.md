@@ -146,4 +146,23 @@ Postgres was not executed in this sandbox. The SQL is the Postgres form. SQLite 
 
 ## Frontend client
 
-`frontend/src/lib/ops/types.ts` matches the JSON names above. `frontend/src/lib/ops/client.ts` calls the network with `Authorization: Bearer`, `X-Demo-User`, `X-Request-Id`, and an abort signal. HTTP failures and network failures throw `OpsClientError`. The module does not import `v1Api` and does not switch to mock incidents when `NEXT_PUBLIC_USE_MOCKS` is set.
+`frontend/src/lib/ops/types.ts` matches the JSON names above. `frontend/src/lib/ops/client.ts` calls the network with `Authorization: Bearer`, `X-Demo-User`, `X-Request-Id`, and an abort signal. Writes also send `Idempotency-Key`. HTTP failures and network failures throw `OpsClientError`. The module does not import `v1Api` and does not switch to mock incidents when `NEXT_PUBLIC_USE_MOCKS` is set.
+
+## Phase 04 simulator
+
+`004_ops_simulator.sql` adds connection lifecycle columns plus `sim_emitters` and `sim_preview_points`. Preview rows are labelled demo and are not `samples`. They cannot create incidents. Confirmed bindings are required before any later phase writes live samples.
+
+Until a later gateway phase, `POST /v1/ops/connections/{id}/test` accepts only `kind=simulator`. Any other kind returns `422` with `Unsupported transport. Only Simulation is selectable until a later phase.` The handler does not open a socket.
+
+| Method | Path | Who | Result |
+| --- | --- | --- | --- |
+| POST | `/v1/ops/connections/{id}/test` | supervisor or admin | In-process simulator check. One emitter per connection. |
+| POST | `/v1/ops/connections/{id}/discover` | supervisor or admin | Queues `sim.discover`. A second click while that job is queued is deduplicated. |
+| POST | `/v1/ops/connections/{id}/pause` | supervisor or admin | Pauses the emitter and cancels queued preview jobs. |
+| POST | `/v1/ops/connections/{id}/resume` | supervisor or admin | Continues the same sequence. Does not backfill a gap. |
+| POST | `/v1/ops/connections/{id}/scenario` | supervisor or admin | Body `{scenario}`. New run id and transition time. Past preview points stay. |
+| POST | `/v1/ops/connections/{id}/replay` | supervisor or admin | Body `{steps}` from 1 to 12. Virtual timestamps are at or before server time. Cadence stays 5 seconds. |
+
+Industry hint on create is `automotive`, `robotics`, or `other`. Manifest versions are `automotive-1`, `robotics-1`, and `other-1`. Each industry manifest includes one optional unclassified tag with a missing unit. Fictional limits are marked `approved: false`.
+
+`python -m worker.ops_jobs` runs `sim.discover` and `sim.preview`. The browser does not emit readings.

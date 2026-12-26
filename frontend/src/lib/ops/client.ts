@@ -66,6 +66,9 @@ export async function opsRequest<T>(
         Authorization: `Bearer ${input.subject}`,
         "X-Demo-User": input.subject,
         "X-Request-Id": requestId,
+        ...((input.method ?? "GET") === "GET"
+          ? {}
+          : { "Idempotency-Key": input.requestId ?? requestId }),
         ...(input.body === undefined ? {} : { "Content-Type": "application/json" }),
       },
       body: input.body === undefined ? undefined : JSON.stringify(input.body),
@@ -115,4 +118,41 @@ export function listOpsConnections(
   signal?: AbortSignal,
 ): Promise<OpsResult<OpsPage<OpsConnection>>> {
   return opsRequest<OpsPage<OpsConnection>>({ path: "/v1/ops/connections", subject, signal });
+}
+
+export function getOpsConnection(subject: string, connectionId: string, signal?: AbortSignal) {
+  return opsRequest<OpsConnection>({ path: `/v1/ops/connections/${connectionId}`, subject, signal });
+}
+
+export function createOpsConnection(
+  subject: string,
+  body: { name: string; kind: "simulator"; lineId: string; industryHint: string; transportState: "unknown" },
+  signal?: AbortSignal,
+) {
+  return opsRequest<OpsConnection>({ path: "/v1/ops/connections", method: "POST", subject, body, signal });
+}
+
+export function mutateOpsConnection(
+  subject: string,
+  connectionId: string,
+  action: "test" | "discover" | "pause" | "resume",
+  signal?: AbortSignal,
+) {
+  return opsRequest<Record<string, unknown>>({
+    path: `/v1/ops/connections/${connectionId}/${action}`,
+    method: "POST",
+    subject,
+    body: {},
+    signal,
+  });
+}
+
+export function setOpsScenario(subject: string, connectionId: string, scenario: string, signal?: AbortSignal) {
+  return opsRequest<Record<string, unknown>>({
+    path: `/v1/ops/connections/${connectionId}/scenario`,
+    method: "POST",
+    subject,
+    body: { scenario },
+    signal,
+  });
 }

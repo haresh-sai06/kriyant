@@ -27,7 +27,7 @@ export const OPS_NAV: OpsNavGroup[] = [
     id: "configure",
     label: "Configure",
     items: [
-      { href: "/ops/connections", label: "Connections", ready: false },
+      { href: "/ops/connections", label: "Connections", ready: true },
       { href: "/ops/pipelines", label: "Pipelines", ready: false },
     ],
   },
@@ -63,6 +63,15 @@ export function crumbFor(pathname: string): { href: string; label: string }[] {
   }
   if (pathname === "/handover") {
     crumbs.push({ href: "/handover", label: "Handover" });
+    return crumbs;
+  }
+  if (pathname === "/ops/connections" || pathname.startsWith("/ops/connections/")) {
+    crumbs.push({ href: "/ops/connections", label: "Connections" });
+    return crumbs;
+  }
+  if (pathname === "/ops/onboard" || pathname.startsWith("/ops/onboard/")) {
+    crumbs.push({ href: "/ops/connections", label: "Connections" });
+    crumbs.push({ href: pathname, label: "Connect source" });
     return crumbs;
   }
   return crumbs;

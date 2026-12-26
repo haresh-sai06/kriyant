@@ -706,6 +706,56 @@
   color: var(--ops-ink);
 }
 
+.field {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 700;
+  color: var(--ops-secondary);
+}
+
+.field input,
+.field select {
+  font-weight: 500;
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+
+.choice {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  align-items: center;
+}
+
+.choice .note {
+  grid-column: 2;
+}
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  border: 1px solid var(--ops-border);
+  border-radius: 8px;
+  background: var(--ops-surface);
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.steps li[aria-current="step"] {
+  border-color: var(--ops-accent);
+  font-weight: 700;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .rail,
   .root :global(*) {

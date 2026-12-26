@@ -272,6 +272,15 @@ def _evaluate(db: Session, job: OpsJob) -> None:
 register("note", _note)
 register("evaluate_signal", _evaluate)
 
+def _load_simulator_handlers() -> None:
+    # Imported lazily so this module can finish defining register() first.
+    from app.v1.ops.simulator import register_handlers
+
+    register_handlers()
+
+
+_load_simulator_handlers()
+
 
 if __name__ == "__main__":
     main()

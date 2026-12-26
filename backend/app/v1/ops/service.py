@@ -165,22 +165,34 @@ def _page_filter(model, cursor: str | None):
     )
 
 
-def connection_view(row: Connection, client_key: str | None) -> dict:
+def connection_view(row: Connection, client_key: str | None, *, extra: dict | None = None) -> dict:
     identity = "simulator" if row.kind == "simulator" else "external_gateway"
-    return {
+    payload = {
         "connectionId": row.id,
         "name": row.name,
         "kind": row.kind,
         "identity": identity,
         "simulator": row.kind == "simulator",
+        "demoContext": row.kind == "simulator",
         "transportState": row.transport_state,
         "status": row.status,
+        "lifecycle": row.lifecycle or "named",
+        "industryHint": row.industry_hint,
+        "codePrefix": row.code_prefix,
         "lineId": row.line_id,
         "siteId": row.site_id,
         "machineClientKey": client_key,
+        "lastContactAt": iso_z(row.last_contact_at) if row.last_contact_at else None,
+        "lastSampleAt": iso_z(row.last_sample_at) if row.last_sample_at else None,
+        "lastError": row.last_error,
+        "manifestVersion": row.manifest_version,
+        "manifest": row.manifest_json,
         "createdAt": iso_z(row.created_at),
         "provenance": provenance("v1.connections"),
     }
+    if extra:
+        payload.update(extra)
+    return payload
 
 
 def _client_key(db: Session, row: Connection) -> str | None:
@@ -266,17 +278,28 @@ def create_connection(db: Session, principal: Principal, actor: Actor, body: Con
     name = body.name.strip()
     if not name:
         raise V1Error(422, "validation", "Invalid fields.")
+    industry = None
+    if body.industryHint is not None:
+        industry = body.industryHint.strip().lower()
+        if body.kind == "simulator" and industry not in ("automotive", "robotics", "other"):
+            raise V1Error(422, "validation", "Industry hint must be automotive, robotics, or other.")
     row = Connection(
         id=new_id(),
         site_id=actor.site_id,
         line_id=line.id,
         name=name,
         kind=body.kind,
-        status="active",
+        status="draft" if body.kind == "simulator" and industry else "active",
         transport_state=body.transportState,
+        industry_hint=industry,
+        lifecycle="named",
         created_by=actor.user_id,
         updated_at=utcnow(),
     )
+    if body.kind == "simulator":
+        from app.v1.ops.simulator import code_prefix
+
+        row.code_prefix = code_prefix(row.id, industry)
     db.add(row)
     client_key = None
     if body.machineClient is not None:
@@ -327,7 +350,229 @@ def get_connection(db: Session, actor: Actor, connection_id: str) -> dict:
     )
     if row is None or (actor.line_id and row.line_id != actor.line_id):
         unavailable(db, actor)
-    return connection_view(row, _client_key(db, row))
+    from app.v1.ops.simulator import job_progress, preview_summary
+
+    return connection_view(
+        row,
+        _client_key(db, row),
+        extra={"preview": preview_summary(db, row), "progress": job_progress(db, row)},
+    )
+
+
+def _owned_connection(db: Session, actor: Actor, connection_id: str) -> Connection:
+    row = db.scalar(select(Connection).where(Connection.site_id == actor.site_id, Connection.id == connection_id))
+    if row is None or (actor.line_id and row.line_id != actor.line_id):
+        unavailable(db, actor)
+    return row
+
+
+def test_connection(db: Session, principal: Principal, actor: Actor, connection_id: str) -> dict:
+    """Exercise the in-process simulator. Does not open a socket or scan a network."""
+    row = _owned_connection(db, actor, connection_id)
+    from app.v1.ops.simulator import UNSUPPORTED_TRANSPORT, ensure_emitter, require_simulation
+
+    require_capability(db, principal, actor, SIMULATOR_ROLES, "ops.connection.denied")
+    if row.kind != "simulator":
+        row.last_error = UNSUPPORTED_TRANSPORT
+        row.transport_state = "offline"
+        _flush(db)
+        raise V1Error(422, "validation", UNSUPPORTED_TRANSPORT)
+    require_simulation(row)
+    emitter, created = ensure_emitter(db, row)
+    row.transport_state = "reachable"
+    row.last_contact_at = utcnow()
+    row.last_error = None
+    row.lifecycle = "tested"
+    row.status = "active"
+    row.updated_at = utcnow()
+    record_audit(
+        db,
+        site_id=actor.site_id,
+        actor_id=actor.user_id,
+        action="ops.connection.test",
+        resource_id=row.id,
+        result="ok",
+        trace_id=actor.trace_id,
+    )
+    return {
+        "connectionId": row.id,
+        "transportState": row.transport_state,
+        "identity": "simulator",
+        "checked": "in-process-simulator",
+        "networkScan": False,
+        "emitterCreated": created,
+        "emitterId": emitter.id,
+        "codePrefix": row.code_prefix,
+        "demoContext": True,
+        "provenance": provenance("v1.connections"),
+    }
+
+
+def discover_connection(db: Session, principal: Principal, actor: Actor, connection_id: str) -> dict:
+    row = _owned_connection(db, actor, connection_id)
+    from app.v1.ops.simulator import enqueue, require_simulation
+
+    require_capability(db, principal, actor, SIMULATOR_ROLES, "ops.connection.denied")
+    require_simulation(row)
+    if row.lifecycle not in ("tested", "discovered", "paused", "discovering"):
+        raise V1Error(409, "conflict", "Test the simulator before discovery.")
+    row.lifecycle = "discovering"
+    job, duplicate = enqueue(
+        db,
+        row,
+        "sim.discover",
+        f"sim.discover:{row.id}",
+        {"connectionId": row.id},
+    )
+    record_audit(
+        db,
+        site_id=actor.site_id,
+        actor_id=actor.user_id,
+        action="ops.connection.discover",
+        resource_id=row.id,
+        result="ok",
+        trace_id=actor.trace_id,
+    )
+    return {
+        "connectionId": row.id,
+        "jobId": job.id,
+        "jobStatus": job.status,
+        "deduplicated": duplicate,
+        "kind": job.kind,
+        "provenance": provenance("v1.ops_jobs"),
+    }
+
+
+def pause_connection(db: Session, principal: Principal, actor: Actor, connection_id: str) -> dict:
+    row = _owned_connection(db, actor, connection_id)
+    from app.v1.ops.simulator import ensure_emitter, require_simulation
+
+    require_capability(db, principal, actor, SIMULATOR_ROLES, "ops.connection.denied")
+    require_simulation(row)
+    emitter, _created = ensure_emitter(db, row)
+    emitter.status = "paused"
+    row.lifecycle = "paused"
+    queued = list(
+        db.scalars(
+            select(OpsJob).where(
+                OpsJob.site_id == row.site_id,
+                OpsJob.kind == "sim.preview",
+                OpsJob.status == "queued",
+            )
+        )
+    )
+    cancelled = 0
+    for job in queued:
+        if (job.payload or {}).get("connectionId") == row.id:
+            job.status = "cancelled"
+            job.last_error = "paused"
+            cancelled += 1
+    record_audit(
+        db,
+        site_id=actor.site_id,
+        actor_id=actor.user_id,
+        action="ops.connection.pause",
+        resource_id=row.id,
+        result="ok",
+        trace_id=actor.trace_id,
+    )
+    return {
+        "connectionId": row.id,
+        "lifecycle": row.lifecycle,
+        "emitterStatus": emitter.status,
+        "previewJobsCancelled": cancelled,
+        "provenance": provenance("v1.connections"),
+    }
+
+
+def resume_connection(db: Session, principal: Principal, actor: Actor, connection_id: str) -> dict:
+    row = _owned_connection(db, actor, connection_id)
+    from app.v1.ops.simulator import enqueue, ensure_emitter, require_simulation
+
+    require_capability(db, principal, actor, SIMULATOR_ROLES, "ops.connection.denied")
+    require_simulation(row)
+    emitter, created = ensure_emitter(db, row)
+    emitter.status = "preview" if int(emitter.seq or 0) < 6 else "preview_complete"
+    row.lifecycle = "discovered" if row.manifest_version else "tested"
+    row.status = "active"
+    job = None
+    duplicate = False
+    if emitter.status == "preview":
+        job, duplicate = enqueue(
+            db,
+            row,
+            "sim.preview",
+            f"sim.preview:{row.id}:{int(emitter.seq or 0)}",
+            {"connectionId": row.id},
+        )
+    record_audit(
+        db,
+        site_id=actor.site_id,
+        actor_id=actor.user_id,
+        action="ops.connection.resume",
+        resource_id=row.id,
+        result="ok",
+        trace_id=actor.trace_id,
+    )
+    return {
+        "connectionId": row.id,
+        "lifecycle": row.lifecycle,
+        "emitterCreated": created,
+        "emitterStatus": emitter.status,
+        "seq": int(emitter.seq or 0),
+        "jobId": job.id if job else None,
+        "deduplicated": duplicate,
+        "provenance": provenance("v1.connections"),
+    }
+
+
+def set_connection_scenario(db: Session, principal: Principal, actor: Actor, connection_id: str, scenario: str) -> dict:
+    row = _owned_connection(db, actor, connection_id)
+    from app.v1.ops.simulator import ensure_emitter, require_simulation, set_scenario
+
+    require_capability(db, principal, actor, SIMULATOR_ROLES, "ops.connection.denied")
+    require_simulation(row)
+    emitter, _created = ensure_emitter(db, row)
+    set_scenario(db, emitter, scenario, now=utcnow())
+    record_audit(
+        db,
+        site_id=actor.site_id,
+        actor_id=actor.user_id,
+        action="ops.connection.scenario",
+        resource_id=row.id,
+        result="ok",
+        trace_id=actor.trace_id,
+    )
+    return {
+        "connectionId": row.id,
+        "scenario": emitter.scenario,
+        "scenarioRunId": emitter.scenario_run_id,
+        "scenarioAt": iso_z(emitter.scenario_at),
+        "demoOnly": True,
+        "provenance": provenance("v1.connections"),
+    }
+
+
+def replay_connection(db: Session, principal: Principal, actor: Actor, connection_id: str, steps: int) -> dict:
+    row = _owned_connection(db, actor, connection_id)
+    from app.v1.ops.simulator import replay_isolated, require_simulation
+
+    require_capability(db, principal, actor, SIMULATOR_ROLES, "ops.connection.denied")
+    require_simulation(row)
+    result = replay_isolated(db, row, steps, now=utcnow())
+    record_audit(
+        db,
+        site_id=actor.site_id,
+        actor_id=actor.user_id,
+        action="ops.connection.replay",
+        resource_id=row.id,
+        result="ok",
+        trace_id=actor.trace_id,
+    )
+    result["connectionId"] = row.id
+    result["demoOnly"] = True
+    result["provenance"] = provenance("v1.connections")
+    return result
 
 
 def probe_connection(db: Session, actor: Actor, connection_id: str) -> dict:

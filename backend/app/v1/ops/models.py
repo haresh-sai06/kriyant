@@ -39,10 +39,13 @@ OPS_TABLE_NAMES = frozenset(
         "sample_extensions",
         "telemetry_quarantine",
         "ingest_cursors",
+        "sim_emitters",
+        "sim_preview_points",
     }
 )
 FOUNDATIONS_VERSION = "002"
 INGEST_VERSION = "003"
+SIMULATOR_VERSION = "004"
 
 
 class SchemaMigration(Base):
@@ -84,9 +87,98 @@ class Connection(Base):
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
     transport_state: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
     last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    industry_hint: Mapped[str | None] = mapped_column(String(32))
+    code_prefix: Mapped[str | None] = mapped_column(String(40))
+    last_contact_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_sample_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    manifest_version: Mapped[str | None] = mapped_column(String(40))
+    manifest_json: Mapped[dict | None] = mapped_column(json_type())
+    lifecycle: Mapped[str | None] = mapped_column(String(32))
     created_by: Mapped[str] = uuid_nn()
     created_at: Mapped[datetime] = created_col()
     updated_at: Mapped[datetime] = created_col()
+
+
+class SimEmitter(Base):
+    """One synthetic emitter per connection. Preview only. Not a plant writer."""
+
+    __tablename__ = "sim_emitters"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('idle', 'preview', 'paused', 'preview_complete')",
+            name="ck_sim_emitters_status",
+        ),
+        CheckConstraint(
+            "clock_mode IN ('live', 'virtual')",
+            name="ck_sim_emitters_clock",
+        ),
+        CheckConstraint("cadence_s = 5", name="ck_sim_emitters_cadence"),
+        CheckConstraint("seq >= 0", name="ck_sim_emitters_seq"),
+        UniqueConstraint("site_id", "id", name="uq_sim_emitters_site_id"),
+        UniqueConstraint("connection_id", name="uq_sim_emitters_connection"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_sim_emitters_site"),
+        ForeignKeyConstraint(
+            ["site_id", "connection_id"],
+            ["connections.site_id", "connections.id"],
+            name="fk_sim_emitters_connection",
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    connection_id: Mapped[str] = uuid_nn()
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="idle")
+    seed: Mapped[str] = mapped_column(String(64), nullable=False)
+    scenario: Mapped[str] = mapped_column(String(32), nullable=False, default="normal")
+    scenario_run_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    scenario_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    seq: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    next_observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    clock_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="live")
+    virtual_now: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cadence_s: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
+    created_at: Mapped[datetime] = created_col()
+
+
+class SimPreviewPoint(Base):
+    """Bounded demo preview. These rows are not samples and cannot open incidents."""
+
+    __tablename__ = "sim_preview_points"
+    __table_args__ = (
+        CheckConstraint("demo = 1", name="ck_sim_preview_demo"),
+        UniqueConstraint(
+            "connection_id",
+            "device_key",
+            "tag_key",
+            "seq",
+            name="uq_sim_preview_seq",
+        ),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_sim_preview_site"),
+        ForeignKeyConstraint(
+            ["site_id", "connection_id"],
+            ["connections.site_id", "connections.id"],
+            name="fk_sim_preview_connection",
+        ),
+        ForeignKeyConstraint(["emitter_id"], ["sim_emitters.id"], name="fk_sim_preview_emitter"),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    connection_id: Mapped[str] = uuid_nn()
+    emitter_id: Mapped[str] = uuid_nn()
+    device_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    tag_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    value_text: Mapped[str] = mapped_column(String(40), nullable=False)
+    unit: Mapped[str | None] = mapped_column(String(32))
+    quality: Mapped[str] = mapped_column(String(16), nullable=False)
+    mode: Mapped[str] = mapped_column(String(32), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    scenario: Mapped[str] = mapped_column(String(32), nullable=False)
+    run_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    demo: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = created_col()
 
 
 class MachineClient(Base):
