@@ -39,10 +39,18 @@ OPS_TABLE_NAMES = frozenset(
         "sample_extensions",
         "telemetry_quarantine",
         "ingest_cursors",
+        "sim_emitters",
+        "sim_preview_points",
+        "ops_approvals",
+        "topology_heads",
+        "topology_placements",
     }
 )
 FOUNDATIONS_VERSION = "002"
 INGEST_VERSION = "003"
+SIMULATOR_VERSION = "004"
+DISCOVERY_VERSION = "005"
+TOPOLOGY_VERSION = "006"
 
 
 class SchemaMigration(Base):
@@ -84,9 +92,100 @@ class Connection(Base):
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
     transport_state: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
     last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    industry_hint: Mapped[str | None] = mapped_column(String(32))
+    code_prefix: Mapped[str | None] = mapped_column(String(40))
+    last_contact_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_sample_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    manifest_version: Mapped[str | None] = mapped_column(String(40))
+    manifest_json: Mapped[dict | None] = mapped_column(json_type())
+    lifecycle: Mapped[str | None] = mapped_column(String(32))
+    production_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    setup_json: Mapped[dict | None] = mapped_column(json_type())
     created_by: Mapped[str] = uuid_nn()
     created_at: Mapped[datetime] = created_col()
     updated_at: Mapped[datetime] = created_col()
+
+
+class SimEmitter(Base):
+    """One synthetic emitter per connection. Preview only. Not a plant writer."""
+
+    __tablename__ = "sim_emitters"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('idle', 'preview', 'paused', 'preview_complete')",
+            name="ck_sim_emitters_status",
+        ),
+        CheckConstraint(
+            "clock_mode IN ('live', 'virtual')",
+            name="ck_sim_emitters_clock",
+        ),
+        CheckConstraint("cadence_s = 5", name="ck_sim_emitters_cadence"),
+        CheckConstraint("seq >= 0", name="ck_sim_emitters_seq"),
+        UniqueConstraint("site_id", "id", name="uq_sim_emitters_site_id"),
+        UniqueConstraint("connection_id", name="uq_sim_emitters_connection"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_sim_emitters_site"),
+        ForeignKeyConstraint(
+            ["site_id", "connection_id"],
+            ["connections.site_id", "connections.id"],
+            name="fk_sim_emitters_connection",
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    connection_id: Mapped[str] = uuid_nn()
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="idle")
+    seed: Mapped[str] = mapped_column(String(64), nullable=False)
+    scenario: Mapped[str] = mapped_column(String(32), nullable=False, default="normal")
+    scenario_run_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    scenario_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    seq: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    next_observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    clock_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="live")
+    virtual_now: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cadence_s: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
+    created_at: Mapped[datetime] = created_col()
+
+
+class SimPreviewPoint(Base):
+    """Bounded demo preview. These rows are not samples and cannot open incidents."""
+
+    __tablename__ = "sim_preview_points"
+    __table_args__ = (
+        CheckConstraint("demo = 1", name="ck_sim_preview_demo"),
+        UniqueConstraint(
+            "connection_id",
+            "device_key",
+            "tag_key",
+            "seq",
+            name="uq_sim_preview_seq",
+        ),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_sim_preview_site"),
+        ForeignKeyConstraint(
+            ["site_id", "connection_id"],
+            ["connections.site_id", "connections.id"],
+            name="fk_sim_preview_connection",
+        ),
+        ForeignKeyConstraint(["emitter_id"], ["sim_emitters.id"], name="fk_sim_preview_emitter"),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    connection_id: Mapped[str] = uuid_nn()
+    emitter_id: Mapped[str] = uuid_nn()
+    device_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    tag_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    value_text: Mapped[str] = mapped_column(String(40), nullable=False)
+    unit: Mapped[str | None] = mapped_column(String(32))
+    quality: Mapped[str] = mapped_column(String(16), nullable=False)
+    mode: Mapped[str] = mapped_column(String(32), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    scenario: Mapped[str] = mapped_column(String(32), nullable=False)
+    run_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    demo: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = created_col()
 
 
 class MachineClient(Base):
@@ -188,6 +287,8 @@ class Candidate(Base):
     proposed_signal_id: Mapped[str | None] = uuid_ok()
     confidence: Mapped[Decimal | None] = mapped_column(Numeric(5, 4))
     mapping_state: Mapped[str] = mapped_column(String(32), nullable=False, default="unmatched")
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    detail_json: Mapped[dict | None] = mapped_column(json_type())
     created_at: Mapped[datetime] = created_col()
 
 
@@ -214,6 +315,9 @@ class AssetProfile(Base):
     line_id: Mapped[str] = uuid_nn()
     asset_id: Mapped[str] = uuid_nn()
     label: Mapped[str] = mapped_column(String(160), nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    body_json: Mapped[dict | None] = mapped_column(json_type())
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = created_col()
 
 
@@ -273,6 +377,30 @@ class SignalBinding(Base):
     tag_key: Mapped[str] = mapped_column(String(160), nullable=False)
     unit: Mapped[str] = mapped_column(String(32), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="active")
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = created_col()
+
+
+class OpsApproval(Base):
+    """Pending approval tied to a binding revision. A remap invalidates it."""
+
+    __tablename__ = "ops_approvals"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'invalidated')",
+            name="ck_ops_approvals_status",
+        ),
+        UniqueConstraint("site_id", "id", name="uq_ops_approvals_site_id"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_ops_approvals_site"),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    asset_id: Mapped[str] = uuid_nn()
+    binding_id: Mapped[str | None] = uuid_ok()
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
+    reason: Mapped[str | None] = mapped_column(Text)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = created_col()
 
 
@@ -320,6 +448,63 @@ class TopologyEdge(Base):
     to_asset_id: Mapped[str] = uuid_nn()
     relation: Mapped[str] = mapped_column(String(32), nullable=False)
     revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = created_col()
+
+
+class TopologyHead(Base):
+    """Line structural revision. Telemetry samples are not stored here."""
+
+    __tablename__ = "topology_heads"
+    __table_args__ = (
+        CheckConstraint("revision >= 0", name="ck_topology_heads_revision"),
+        UniqueConstraint("site_id", "line_id", name="uq_topology_heads_line"),
+        ForeignKeyConstraint(
+            ["site_id", "line_id"],
+            ["lines.site_id", "lines.id"],
+            name="fk_topology_heads_line",
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    line_id: Mapped[str] = uuid_nn()
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class TopologyPlacement(Base):
+    """Manual node positions for one structural revision."""
+
+    __tablename__ = "topology_placements"
+    __table_args__ = (
+        CheckConstraint("revision >= 1", name="ck_topology_placements_revision"),
+        UniqueConstraint(
+            "site_id",
+            "line_id",
+            "revision",
+            "asset_id",
+            name="uq_topology_placements_node",
+        ),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_topology_placements_site"),
+        ForeignKeyConstraint(
+            ["site_id", "line_id"],
+            ["lines.site_id", "lines.id"],
+            name="fk_topology_placements_line",
+        ),
+        ForeignKeyConstraint(
+            ["site_id", "asset_id"],
+            ["assets.site_id", "assets.id"],
+            name="fk_topology_placements_asset",
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    line_id: Mapped[str] = uuid_nn()
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_id: Mapped[str] = uuid_nn()
+    x: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    y: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     created_at: Mapped[datetime] = created_col()
 
 

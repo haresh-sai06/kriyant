@@ -107,6 +107,18 @@ Successful responses set `X-Request-Id` and `X-Data-Provenance`. Bodies include 
 
 Feature flags after Phase 02: `ops.context`, `ops.connections`, `ops.discovery`, and `ops.jobs` are true. Phase 03 sets `ops.ingest` true. `ops.pipelines` and `ops.forecasts` stay false.
 
+### Phase 05
+
+| Method | Path | Role | Result |
+| --- | --- | --- | --- |
+| GET | `/v1/ops/discoveries/{id}` | reader | Grouped devices, exact/suggested/unresolved bands, completion counts. |
+| PATCH | `/v1/ops/candidates/{id}` | curator | Optimistic `expectedRevision`. Unit correction, include, or ignore with reason. |
+| POST | `/v1/ops/discoveries/{id}/confirm` | curator | Confirmed mappings only. Partial results. Production ack is separate from bindings. |
+| GET, PATCH | `/v1/ops/assets/{id}/profile` | reader / curator | Profile revision, untrusted manual excerpts, no external model. |
+| POST | `/v1/ops/assets/analyze` | curator | One `asset.analyze` job per profile revision. Deduplicated. |
+
+Migration `005_ops_discovery.sql` adds review columns and `ops_approvals`. A remap sets pending approvals to `invalidated`. `sim.observe` writes samples for active bindings and does not evaluate rules. Suggested topology stays in `connections.setup_json` with `reviewed: false` until a later review.
+
 ## Phase 03 — intake, readings, jobs
 
 External `POST /v1/ops/telemetry/batches` accepts only a machine-client bearer token, and only when `OPS_MACHINE_INTAKE=enabled`. A persona subject is `403 forbidden` and is never a producer. Until that environment variable is set, the route returns `403 dependency_offline`. The local simulator calls `accept_batch` in process and does not use the HTTP gate.
@@ -146,4 +158,23 @@ Postgres was not executed in this sandbox. The SQL is the Postgres form. SQLite 
 
 ## Frontend client
 
-`frontend/src/lib/ops/types.ts` matches the JSON names above. `frontend/src/lib/ops/client.ts` calls the network with `Authorization: Bearer`, `X-Demo-User`, `X-Request-Id`, and an abort signal. HTTP failures and network failures throw `OpsClientError`. The module does not import `v1Api` and does not switch to mock incidents when `NEXT_PUBLIC_USE_MOCKS` is set.
+`frontend/src/lib/ops/types.ts` matches the JSON names above. `frontend/src/lib/ops/client.ts` calls the network with `Authorization: Bearer`, `X-Demo-User`, `X-Request-Id`, and an abort signal. Writes also send `Idempotency-Key`. HTTP failures and network failures throw `OpsClientError`. The module does not import `v1Api` and does not switch to mock incidents when `NEXT_PUBLIC_USE_MOCKS` is set.
+
+## Phase 04 simulator
+
+`004_ops_simulator.sql` adds connection lifecycle columns plus `sim_emitters` and `sim_preview_points`. Preview rows are labelled demo and are not `samples`. They cannot create incidents. Confirmed bindings are required before any later phase writes live samples.
+
+Until a later gateway phase, `POST /v1/ops/connections/{id}/test` accepts only `kind=simulator`. Any other kind returns `422` with `Unsupported transport. Only Simulation is selectable until a later phase.` The handler does not open a socket.
+
+| Method | Path | Who | Result |
+| --- | --- | --- | --- |
+| POST | `/v1/ops/connections/{id}/test` | supervisor or admin | In-process simulator check. One emitter per connection. |
+| POST | `/v1/ops/connections/{id}/discover` | supervisor or admin | Queues `sim.discover`. A second click while that job is queued is deduplicated. |
+| POST | `/v1/ops/connections/{id}/pause` | supervisor or admin | Pauses the emitter and cancels queued preview jobs. |
+| POST | `/v1/ops/connections/{id}/resume` | supervisor or admin | Continues the same sequence. Does not backfill a gap. |
+| POST | `/v1/ops/connections/{id}/scenario` | supervisor or admin | Body `{scenario}`. New run id and transition time. Past preview points stay. |
+| POST | `/v1/ops/connections/{id}/replay` | supervisor or admin | Body `{steps}` from 1 to 12. Virtual timestamps are at or before server time. Cadence stays 5 seconds. |
+
+Industry hint on create is `automotive`, `robotics`, or `other`. Manifest versions are `automotive-1`, `robotics-1`, and `other-1`. Each industry manifest includes one optional unclassified tag with a missing unit. Fictional limits are marked `approved: false`.
+
+`python -m worker.ops_jobs` runs `sim.discover` and `sim.preview`. The browser does not emit readings.

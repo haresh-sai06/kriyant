@@ -1,5 +1,145 @@
 # Operations status
 
+## Phase 06 — Live plant graph, fleet and overview
+
+Status: **complete** for topology reads, version-checked placement, the plant graph, the machine list, and the overview on isolated SQLite. Postgres was **not** applied. No browser pass and no screenshots. Playwright was not run. `monitor` on the snapshot is derived from readings and open incidents. It does not join `rule_state`.
+
+### What shipped
+
+- `GET /v1/ops/topology` returns the caller’s line, the latest edge revision for each pair, unlinked asset ids, profile class and revision, and placements for the current structural revision. `suggested` is false. Discovery manifest edges are not copied in.
+- `PATCH /v1/ops/topology` is curator-only. `expectedRevision` must match `topology_heads`. A mismatch is `409 stale_revision`. Positions are stored on `topology_placements` for the new revision. Samples are not written. `POST /v1/ops/topology-edges` still checks the per-edge revision and now also bumps the line structural revision.
+- `db/migrations/006_ops_topology.sql` and rollback. `ensure_ops_storage` records version `006`.
+- Snapshot assets gain `monitor` (`primary`, `label`, `stale`, `transportDown`, `advisory`, `pendingExcursion`). Precedence is in `docs/ops/HEALTH.md` and is tested for all 64 input combinations in Python and in `plant.test.ts`. Normal is not inferred from an empty incident list. The snapshot query count stays within 8 selects. Pending excursions are accepted by the pure function and are not loaded by an extra snapshot query.
+- `/ops/plant` is the equipment graph: HTML nodes, SVG orthogonal arrows, line and health filters, search, zoom, fit, reset, list toggle, and `?line=&asset=&status=&view=`. Curators can place a node. `/ops/machines` is the same filter and selection as a list. `/ops` lists assets that are not Normal, compact line counts, and open incidents. The empty state links to onboarding. One poll per mounted board, 2 seconds, backoff to 30 seconds, hidden tabs pause, persona or line changes drop the previous payload. Below 768 px the graph is replaced by the list.
+
+### Commands and results
+
+| Command | Result |
+| --- | --- |
+| `cd /tmp/kriyant/backend && /tmp/kriyant-venv/bin/pytest -q` | **57 passed** in 5.20s (54 previous + 3 in `test_ops_plant.py`). SQLAlchemy warned that Python 3.12+ deprecates the default SQLite datetime adapter (181 warnings). |
+| `cd /tmp/kriyant/frontend && node --experimental-strip-types --test src/lib/ops/*.test.ts` | **15 passed**. Node warned that `package.json` has no `"type": "module"`. Manifest was not edited. |
+| `npx tsc --noEmit` | exit 0 |
+| `npm run build` | exit 0. Next.js 15.5.31. Routes include `/ops`, `/ops/plant`, and `/ops/machines`. Repeated after changing `align-items` to `flex-end`. |
+| `sha256sum -c docs/ops/baseline-protected-sha256.txt` | all listed protected files **OK** |
+| Postgres `006_ops_topology.sql` | **not run**. Postgres is not listening. |
+| Browser, Playwright, graph and mobile screenshots | **not run**. The orchestrator forbids Playwright. Layout of 100 nodes is covered by `plant.test.ts`, not by a screenshot. |
+
+### Files in this phase
+
+New: `backend/app/v1/ops/health.py`, `backend/app/v1/ops/topology.py`, `backend/tests/test_ops_plant.py`, `db/migrations/006_ops_topology.sql`, `db/migrations/006_ops_topology_rollback.sql`, `frontend/src/lib/ops/plant.ts`, `frontend/src/lib/ops/plant.test.ts`, `frontend/src/components/ops/PlantBoard.tsx`, `frontend/src/app/ops/machines/page.tsx`, `docs/ops/HEALTH.md`.
+
+Edited: `backend/app/v1/ops/{models,schema,router,service,telemetry,migrate}.py`, `backend/tests/test_ops_foundations.py` (migration versions `002` through `006`), `frontend/src/lib/ops/{client,nav,scope.test}.ts`, `frontend/src/app/ops/page.tsx`, `frontend/src/app/ops/plant/page.tsx`, `frontend/src/components/ops/ops.module.css`, this file.
+
+### Routes
+
+`GET /v1/ops/topology`. `PATCH /v1/ops/topology`. Existing `POST /v1/ops/topology-edges` and `GET /v1/ops/snapshot` remain. App routes `/ops`, `/ops/plant`, `/ops/machines`.
+
+### Pending gates
+
+- Apply `002` through `006` on Postgres.
+- Live uvicorn and a browser session at 1440, 1024, and 390. No graph or mobile screenshot was captured.
+- Snapshot `pendingExcursion` stays false until a later phase can record it without a ninth snapshot read.
+- Pipeline planning remains Phase 07. Forecast readiness is false. Time above limit is not recorded.
+- Compose `api` still does not serve `/v1`.
+
+### Next phase
+
+Phase 07 per the member brief. Do not treat an unreviewed manifest edge as plant topology. Do not activate a pipeline from this graph.
+
+## Phase 05 — Discovery, machine profiles and onboarding completion
+
+Status: **complete** for mapping review, confirmation, profiles, and the filtered plant list on isolated SQLite. Postgres was **not** applied. No browser pass. `sim.observe` is the first writer of `samples` from confirmed bindings. Preview points stay non-incident. Rules are not activated by confirmation.
+
+### What shipped
+
+- Versioned dictionary `cap-1`. Exact, suggested, and unresolved bands. Opaque tags stay unresolved. `AX2_I` asks whether the unit is A or mA. Collisions, missing units, wrong dimensions, and unsupported types are explicit.
+- `GET /v1/ops/discoveries/{id}`, `PATCH /v1/ops/candidates/{id}` (`expectedRevision`), `POST /v1/ops/discoveries/{id}/confirm`, `GET`/`PATCH /v1/ops/assets/{id}/profile`, `POST /v1/ops/assets/analyze`.
+- Confirm upserts assets, signals, active bindings, and profiles in one transaction. Unresolved devices stay actionable. A live tag whose declared unit changes needs `acknowledgeRemap`, retires the old binding, and invalidates pending `ops_approvals`. History is not deleted.
+- One `asset.analyze` job per asset and profile revision, plus one `sim.observe` job per connection. The observe handler writes samples only for active bindings and does not call the excursion evaluator. Analyze does not call an external model.
+- `/ops/onboard/[connectionId]` steps 4 and 5: review table, correction panel, confirm exact matches, ignore, manual device, production connection ack, Analyze machines, and a completion report. `/ops/plant?discovery=&bucket=` is the filtered list. Suggested topology is stored with `reviewed: false`.
+
+### Commands and results
+
+| Command | Result |
+| --- | --- |
+| `cd /tmp/kriyant/backend && /tmp/kriyant-venv/bin/pytest -q` | **54 passed** in 5.30s (50 previous + 4 in `test_ops_discovery.py`). SQLAlchemy warned that Python 3.12+ deprecates the default SQLite datetime adapter (141 warnings). |
+| `cd /tmp/kriyant/frontend && node --experimental-strip-types --test src/lib/ops/*.test.ts` | **12 passed**. Node warned that `package.json` has no `"type": "module"`. Manifest was not edited. |
+| `npx tsc --noEmit` | exit 0 |
+| `npm run build` | exit 0. Next.js 15.5.31. New route `/ops/plant`. |
+| `sha256sum -c docs/ops/baseline-protected-sha256.txt` | all listed protected files **OK** |
+| Postgres `005_ops_discovery.sql` | **not run**. Postgres is not listening. |
+| Browser, live uvicorn | **not run**. |
+
+### Files in this phase
+
+New: `backend/app/v1/ops/dictionary.py`, `backend/app/v1/ops/discovery.py`, `backend/tests/test_ops_discovery.py`, `db/migrations/005_ops_discovery.sql`, `db/migrations/005_ops_discovery_rollback.sql`, `frontend/src/lib/ops/discovery.ts`, `frontend/src/lib/ops/discovery.test.ts`, `frontend/src/components/ops/DiscoveryReview.tsx`, `frontend/src/app/ops/plant/page.tsx`.
+
+Edited: `backend/app/v1/ops/{models,schema,router,service,simulator,migrate,ingest}.py`, `frontend/src/lib/ops/{client,types,nav,onboard,scope.test,onboard.test}.ts`, `frontend/src/components/ops/{ConnectionWizard.tsx,ops.module.css}`, `docs/ops/CONTRACTS.md`, this file.
+
+`test_ops_foundations.py` now expects migration versions `002` through `005`.
+
+### Routes
+
+`GET /v1/ops/discoveries/{discovery_id}`. `PATCH /v1/ops/candidates/{candidate_id}`. `POST /v1/ops/discoveries/{discovery_id}/confirm`. `GET` and `PATCH /v1/ops/assets/{asset_id}/profile`. `POST /v1/ops/assets/analyze`. App routes `/ops/plant` and the existing onboard wizard.
+
+### Pending gates
+
+- Apply `002` through `005` on Postgres.
+- Live uvicorn and a browser session at 1440, 1024, and 390.
+- Compose `api` still does not serve `/v1`.
+- Pipeline planning remains Phase 07. `asset.analyze` only records a deferred job.
+
+### Next phase
+
+Phase 06 per the member brief. The plant list can be replaced by the topology graph. Do not treat suggested manifest edges as reviewed topology.
+
+## Phase 04 — Multi-industry simulator and connections
+
+Status: **complete** for the in-process demo simulator, connection lifecycle, and `/ops/connections` plus `/ops/onboard`. Postgres was **not** applied. No browser pass. Preview rows are not samples and do not create incidents. Durable emission for confirmed bindings stays in Phase 05.
+
+### What shipped
+
+- Automotive (`automotive-1`), robotics (`robotics-1`), and other (`other-1`) manifests. Each includes OEM-like aliases, declared units, mode, and a 5 second cadence. Each demo includes one optional unclassified tag with a missing unit. Fictional limits are stored with `approved: false`.
+- `POST /v1/ops/connections` accepts `industryHint` of `automotive`, `robotics`, or `other` and assigns a stable `codePrefix`. `POST .../test`, `/discover`, `/pause`, `/resume`, `/scenario`, and `/replay` are on the mounted `/v1/ops` router. Only `simulator` can be tested. Other kinds return 422: `Unsupported transport. Only Simulation is selectable until a later phase.` No socket is opened.
+- One `sim_emitters` row per connection. Repeated test, discover, and resume calls do not create a second emitter or a second queued job with the same dedup key. Scenarios: normal, gradual_rise, sustained_high, bad_quality, dropout, recovery, mode_change. Seeded values and an injectable clock. A late restart emits one checkpoint and does not backfill the gap. Replay writes past timestamps on a separate sequence band and does not move the live checkpoint or the 5 second cadence.
+- `python -m worker.ops_jobs` runs `sim.discover` and `sim.preview`. The browser only reads stored jobs. Preview is capped at 6 observations per signal.
+- `/ops/connections` lists sources, Resume setup, Connect another source, and a supervisor-only scenario control. `/ops/onboard` and `/ops/onboard/[connectionId]` are the three-step wizard. The draft URL is the connection id. The wizard does not use browser storage.
+
+### Commands and results
+
+| Command | Result |
+| --- | --- |
+| `cd /tmp/kriyant/backend && /tmp/kriyant-venv/bin/pytest -q` | **50 passed** in 4.90s (48 previous + 2 in `test_ops_simulator.py`). SQLAlchemy warned that Python 3.12+ deprecates the default SQLite datetime adapter (97 warnings). |
+| `cd /tmp/kriyant/frontend && node --experimental-strip-types --test src/lib/ops/*.test.ts` | **9 passed**. Node warned that `package.json` has no `"type": "module"`. Manifest was not edited. |
+| `npx tsc --noEmit` | exit 0 |
+| `npm run build` | exit 0. Next.js 15.5.31. New routes `/ops/connections`, `/ops/onboard`, `/ops/onboard/[connectionId]`. |
+| `sha256sum -c docs/ops/baseline-protected-sha256.txt` | all listed protected files **OK** |
+| Postgres `004_ops_simulator.sql` | **not run**. Postgres is not listening. |
+| Browser, live uvicorn, two-process worker | **not run**. Coexistence, dedupe, distinct manifests, and restart-without-catch-up are covered by the SQLite suite. |
+
+### Files in this phase
+
+New: `backend/app/v1/ops/simulator.py`, `backend/tests/test_ops_simulator.py`, `db/migrations/004_ops_simulator.sql`, `db/migrations/004_ops_simulator_rollback.sql`, `frontend/src/app/ops/connections/page.tsx`, `frontend/src/app/ops/onboard/page.tsx`, `frontend/src/app/ops/onboard/[connectionId]/page.tsx`, `frontend/src/components/ops/ConnectionWizard.tsx`, `frontend/src/lib/ops/onboard.ts`, `frontend/src/lib/ops/onboard.test.ts`.
+
+Edited: `backend/app/v1/ops/{models,schema,service,router,migrate}.py`, `worker/ops_jobs.py` (handler registration only), `frontend/src/lib/ops/{nav,types,client,scope.test}.ts`, `frontend/src/components/ops/ops.module.css`, `frontend/src/app/ops/page.tsx` (link to connections), `docs/ops/CONTRACTS.md`, this file. `backend/app/main.py` and `backend/app/worker.py` were not edited.
+
+`test_ops_foundations.py` now expects migration versions `002`, `003`, and `004`.
+
+### Routes
+
+`POST /v1/ops/connections/{id}/test`, `/discover`, `/pause`, `/resume`, `/scenario`, `/replay`. Existing connection, probe, and discovery-run routes remain. App routes `/ops/connections`, `/ops/onboard`, `/ops/onboard/[connectionId]`.
+
+### Pending gates
+
+- Apply `004_ops_simulator.sql` on Postgres.
+- Live uvicorn and a browser session at 1440, 1024, and 390. This pass did not run Playwright.
+- Phase 05 must be the first writer of `samples` from confirmed bindings. Preview must stay non-incident.
+- Compose `api` still does not serve `/v1`.
+
+### Next phase
+
+Phase 05 per the member brief. Confirm mappings before any live emitter writes samples.
+
 ## Phase 03 — Reliable sample ingestion and worker execution
 
 Status: **complete** for batch intake, asset reads, snapshot, quarantine, and the operations job loop on isolated SQLite. Postgres was **not** applied. No browser pass. No new operations page. External HTTP intake stays disabled unless `OPS_MACHINE_INTAKE=enabled`.

@@ -48,9 +48,9 @@ export function Ribbon({view, status, refresh, exportData, plant}: {
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const pathname = usePathname();
-  const operations = pathname.startsWith("/incidents") || pathname === "/handover" || pathname === "/ops";
+  const operations = pathname.startsWith("/incidents") || pathname === "/handover" || pathname.startsWith("/ops");
   const commands: Command[] = operations ? [
-    ["Overview", LayoutDashboard, "/ops"], ["Incidents", ClipboardList, "/incidents"],
+    ["Overview", LayoutDashboard, "/ops"], ["Plant", Factory, "/ops/plant"], ["Machines", Boxes, "/ops/machines"], ["Connections", Settings2, "/ops/connections"], ["Incidents", ClipboardList, "/incidents"],
     ["Handover", Users, "/handover"]
   ] : sections[view];
   function toggleTheme() {
@@ -71,6 +71,7 @@ export function Ribbon({view, status, refresh, exportData, plant}: {
         const [name, path, Icon] = tabs[key];
         return <Link key={key} href={path} aria-current={!operations && view === key ? "page" : undefined}><Icon size={16}/>{name}</Link>;
       })}
+      <Link href="/ops" aria-current={pathname.startsWith("/ops") ? "page" : undefined}><Factory size={16}/>Operations</Link>
       <Link href="/incidents" aria-current={pathname.startsWith("/incidents") ? "page" : undefined}><ClipboardList size={16}/>Incidents</Link>
       <Link href="/handover" aria-current={pathname === "/handover" ? "page" : undefined}><Users size={16}/>Handover</Link>
       <button aria-expanded={!collapsed} aria-label="Toggle command ribbon" onClick={() => setCollapsed(!collapsed)}>{collapsed ? <ChevronDown/> : <ChevronUp/>}</button>

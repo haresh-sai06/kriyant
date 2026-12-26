@@ -706,6 +706,270 @@
   color: var(--ops-ink);
 }
 
+.field {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 700;
+  color: var(--ops-secondary);
+}
+
+.field input,
+.field select {
+  font-weight: 500;
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+
+.choice {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  align-items: center;
+}
+
+.choice .note {
+  grid-column: 2;
+}
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li {
+  border: 1px solid var(--ops-border);
+  border-radius: 8px;
+  background: var(--ops-surface);
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.steps li[aria-current="step"] {
+  border-color: var(--ops-accent);
+  font-weight: 700;
+}
+
+.review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+  gap: 16px;
+  align-items: start;
+}
+
+.panel {
+  border: 1px solid var(--ops-border);
+  border-radius: 10px;
+  background: var(--ops-surface);
+  padding: 16px;
+  display: grid;
+  gap: 8px;
+}
+
+.spark {
+  width: 120px;
+  height: 28px;
+  display: block;
+}
+
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.counts a {
+  border: 1px solid var(--ops-border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  min-height: 44px;
+}
+
+@media (max-width: 1023px) {
+  .review {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.plant {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.toolbar button {
+  min-height: 36px;
+  border: 1px solid var(--ops-border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: var(--ops-surface);
+}
+
+.legendRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.graphFrame {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, var(--ops-inspector));
+  gap: 16px;
+  align-items: start;
+  min-width: 0;
+}
+
+.viewport {
+  grid-column: 1;
+  grid-row: 1;
+  min-height: 520px;
+  overflow: hidden;
+  border: 1px solid var(--ops-border);
+  border-radius: 10px;
+  background: var(--ops-surface);
+  position: relative;
+  touch-action: none;
+}
+
+.plane {
+  position: relative;
+  transform-origin: 0 0;
+  color: var(--ops-secondary);
+}
+
+.edgeLayer {
+  position: absolute;
+  inset: 0;
+  color: var(--ops-secondary);
+}
+
+.graphNode {
+  position: absolute;
+  min-height: 84px;
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  padding: 8px;
+  text-align: left;
+  border: 1px solid var(--ops-border);
+  border-radius: 10px;
+  background: var(--ops-surface);
+  color: var(--ops-ink);
+  box-shadow: none;
+}
+
+.graphNodeOn {
+  border-color: var(--ops-accent);
+  box-shadow: inset 3px 0 0 var(--ops-accent);
+}
+
+.listFallback {
+  display: none;
+}
+
+.fleet {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fleet li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--ops-border);
+}
+
+.facts {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+.facts div {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.facts dt {
+  color: var(--ops-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.facts dd {
+  margin: 0;
+}
+
+.staleOverlay {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px solid var(--ops-border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ops-attention) 16%, var(--ops-surface));
+}
+
+.staleOverlay p {
+  margin: 0;
+}
+
+@media (max-width: 1279px) {
+  .graphFrame {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 767px) {
+  .viewport {
+    display: none;
+  }
+
+  .listFallback {
+    display: grid;
+  }
+
+  .toolbar {
+    align-items: stretch;
+  }
+
+  .toolbar .field,
+  .toolbar button {
+    flex: 1 1 140px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .rail,
   .root :global(*) {

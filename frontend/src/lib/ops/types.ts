@@ -50,18 +50,72 @@ export interface OpsContext {
   provenance: OpsProvenance;
 }
 
+export interface OpsManifestSignal {
+  tag: string;
+  rawAlias: string;
+  unit: string | null;
+  canonical: string;
+  cadenceS: number;
+  ambiguous?: boolean;
+  unitMissing?: boolean;
+}
+
+export interface OpsManifestDevice {
+  deviceKey: string;
+  label: string;
+  equipmentClass: string;
+  optional?: boolean;
+  unclassified?: boolean;
+  signals: OpsManifestSignal[];
+}
+
+export interface OpsManifest {
+  version: string;
+  industry: string;
+  demo: boolean;
+  cadenceS: number;
+  fictionalLimits?: { approved: boolean; label: string };
+  devices: OpsManifestDevice[];
+}
+
 export interface OpsConnection {
   connectionId: string;
   name: string;
   kind: "simulator" | "external_gateway";
   identity: "simulator" | "external_gateway";
   simulator: boolean;
+  demoContext?: boolean;
   transportState: "unknown" | "reachable" | "offline";
   status: "draft" | "active" | "disabled";
+  lifecycle?: string;
+  industryHint?: string | null;
+  codePrefix?: string | null;
   lineId: string;
   siteId: string;
   machineClientKey: string | null;
+  lastContactAt?: string | null;
+  lastSampleAt?: string | null;
+  lastError?: string | null;
+  manifestVersion?: string | null;
+  manifest?: OpsManifest | null;
   createdAt: string;
+  preview?: {
+    emitterStatus: string;
+    scenario: string | null;
+    scenarioRunId: string | null;
+    scenarioAt: string | null;
+    seq: number;
+    cadenceS: number;
+    previewCap: number;
+    pointCount: number;
+    incidentsCreated: number;
+    writesSamples: boolean;
+    demo: boolean;
+  };
+  progress?: {
+    jobs: { jobId: string; kind: string; status: string; lastError: string | null; attempts: number }[];
+  };
+  latestDiscoveryRunId?: string | null;
   provenance: OpsProvenance;
 }
 
