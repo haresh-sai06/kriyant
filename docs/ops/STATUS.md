@@ -1,5 +1,55 @@
 # Operations status
 
+## Phase 16 — Release verification and judge-ready demonstration
+
+Status: **verification recorded**. No Member 2 code defect turned up in the suites or the short API pass, so no product code changed. Postgres was **not** applied. No browser pass. Playwright was not run. The 300-second excursion was **not** waited out. Servers started for curl were stopped. Simulated connectivity is not a customer installation.
+
+### What shipped
+
+- `docs/ops/RUNBOOK.md` lists environment names, the `app.main:app` command that actually served `/v1/ops/context`, worker and mock ERP commands, health results, and how to stop simulators without deleting incidents.
+- `docs/ops/DEMO.md` has the three-minute script and the capability table (implemented and verified, implemented but unverified, fixture-only, blocked, future work).
+- `docs/ops/QA.md` records pass counts and the acceptance rows that were not executed live.
+- `docs/ops/OWNERSHIP-DIFF.md` is the ownership summary. Phase 16 itself is documentation only.
+
+### Commands and results
+
+| Command | Result |
+| --- | --- |
+| `cd /tmp/kriyant/backend && /tmp/kriyant-venv/bin/pytest -q` | **87 passed**, 0 failed, 0 skipped, 716 warnings, 10.24s. |
+| `cd /tmp/kriyant/edge/ops && OPS_EDGE_ENV=local PYTHONPATH=. /tmp/kriyant-venv/bin/pytest -q tests/test_adapters.py` | **7 passed** in 0.07s. |
+| `cd /tmp/kriyant/frontend && node --experimental-strip-types --test src/lib/ops/*.test.ts` | **34 passed**, 0 failed. |
+| `npx tsc --noEmit` && `npm run build` | exit 0. Next.js 15.5.31. `/ops` and the incident and handover routes are in the build. Studio routes stay at 128 B. Frontend dev server was not started. |
+| `sha256sum -c docs/ops/baseline-protected-sha256.txt` | **38 OK**. |
+| API `app.main:app` on `127.0.0.1:8877`, isolated SQLite | `/api/health` 200 sqlite. `/v1/ops/context` 401 anonymous, 200 for `meena`. OpenAPI has the context path and **60** `/v1/ops` paths. `/v1/ops/studio` mode `off`. Snapshot 200 in 0.012 s. |
+| Mock ERP on `127.0.0.1:8878` | Ticket list 422 without `external_key`, 404 for an unknown key. `/erp/health` not called. |
+| `worker.main.run_once` and `worker.ops_jobs.run_once` | Both returned 0 on the empty seed. Loops were not left running. |
+| `pg_isready -h localhost` | no response on 5432. |
+| Browser, Playwright, 300-second clock, Phase 00 screenshot compare | **not run**. |
+
+### Files in this phase
+
+New: `docs/ops/RUNBOOK.md`, `docs/ops/DEMO.md`, `docs/ops/QA.md`, `docs/ops/OWNERSHIP-DIFF.md`.
+
+Edited: this file.
+
+### Routes
+
+No new routes. Live check confirmed existing `GET /v1/ops/context` on `app.main:app`. Compose `app.services:gateway` still does not mount `/v1`.
+
+### Pending gates
+
+- Apply `002` through `014` on Postgres.
+- Leave both workers running for a demo, including a restart during a lease.
+- Browser session at 1440 × 900, 1024 × 768, and 390 × 844. Keyboard, contrast, reduced motion, and WebGL fallback are unverified.
+- `ops.forecasts` remains false in `FEATURE_FLAGS` while prediction routes exist.
+- `python -m worker.ops_jobs` is not the compose `runtime-worker` command.
+- Studio bridge stays off. Fixture import is not a connected Studio.
+- Do not describe the prepared excursion as live.
+
+### Next phase
+
+None in the member brief. Release notes for a judge are `docs/ops/DEMO.md` and `docs/ops/RUNBOOK.md`.
+
 ## Phase 15 — Studio integration contract
 
 Status: **fixture import verified** on isolated SQLite. **Live Studio bridge connected: no.** This checkout has no Studio export producer. The operations demo still loads `/v1/ops/context` with `OPS_STUDIO_BRIDGE` unset. Postgres was **not** applied. No browser pass. Playwright was not run. No protected Studio file was edited.
