@@ -12,12 +12,13 @@ import {
   listHandovers,
   listIncidents,
   ownerLabel,
+  readStoredPersona,
 } from "@/lib/v1Api";
+import { opsGeneration } from "@/lib/ops/scope";
 
 export default function HandoverPage() {
   const { persona } = usePersona();
-  const [data, setData] = useState<HandoverList | null>(null);
-  const [incidents, setIncidents] = useState<IncidentSummary[]>([]);
+  const [bundle, setBundle] = useState<{ subject: string; data: HandoverList; incidents: IncidentSummary[] } | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
@@ -26,18 +27,25 @@ export default function HandoverPage() {
 
   useEffect(() => {
     let stop = false;
+    const subject = persona.subject;
+    const generation = opsGeneration();
+    function current() {
+      return !stop && subject === readStoredPersona().subject && generation === opsGeneration();
+    }
     async function load() {
       try {
         const [handover, queue] = await Promise.all([
           listHandovers(persona),
           listIncidents({}, persona),
         ]);
-        if (stop) return;
-        setData(handover);
-        setIncidents(queue.items);
+        if (!current()) return;
+        setBundle({ subject, data: handover, incidents: queue.items });
         setError("");
       } catch (err) {
-        if (!stop) setError(err instanceof Error ? err.message : "Could not load the handover.");
+        if (current()) {
+          setBundle(null);
+          setError(err instanceof Error ? err.message : "Could not load the handover.");
+        }
       }
     }
     void load();
@@ -47,6 +55,14 @@ export default function HandoverPage() {
       window.clearInterval(timer);
     };
   }, [persona]);
+
+  useEffect(() => {
+    setError("");
+    setNotice("");
+  }, [persona.subject]);
+
+  const data = bundle?.subject === persona.subject ? bundle.data : null;
+  const incidents = bundle?.subject === persona.subject ? bundle.incidents : [];
 
   function lookup(id: string) {
     return incidents.find((item) => item.incidentId === id);
@@ -66,7 +82,11 @@ export default function HandoverPage() {
       const end = shiftEnd ? new Date(shiftEnd).toISOString() : new Date().toISOString();
       const frozen = await freezeHandover(end, persona);
       setNotice(`Snapshot ${frozen.handoverId} froze ${frozen.incidentIds.length} open incident ids and their owners.`);
-      setData(await listHandovers(persona));
+      const subject = persona.subject;
+      const next = await listHandovers(persona);
+      if (subject === readStoredPersona().subject) {
+        setBundle((prev) => prev && prev.subject === subject ? { ...prev, data: next } : { subject, data: next, incidents: [] });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not freeze the handover.");
     } finally {
@@ -80,7 +100,11 @@ export default function HandoverPage() {
     try {
       const result = await acceptHandover(id, persona);
       setNotice(`Accepted by ${result.acceptedBy} at ${result.acceptedAt}. Open incidents were not closed.`);
-      setData(await listHandovers(persona));
+      const subject = persona.subject;
+      const next = await listHandovers(persona);
+      if (subject === readStoredPersona().subject) {
+        setBundle((prev) => prev && prev.subject === subject ? { ...prev, data: next } : { subject, data: next, incidents: [] });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not accept the handover.");
     } finally {

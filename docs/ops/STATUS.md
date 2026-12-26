@@ -1,0 +1,216 @@
+# Operations status
+
+## Phase 03 — Reliable sample ingestion and worker execution
+
+Status: **complete** for batch intake, asset reads, snapshot, quarantine, and the operations job loop on isolated SQLite. Postgres was **not** applied. No browser pass. No new operations page. External HTTP intake stays disabled unless `OPS_MACHINE_INTAKE=enabled`.
+
+### What shipped
+
+- `POST /v1/ops/telemetry/batches` on the mounted `/v1/ops` router. Persona subjects cannot submit readings. External intake returns `403 dependency_offline` until `OPS_MACHINE_INTAKE=enabled`, then only a machine-client credential is accepted. The simulator calls `accept_batch` in process.
+- Limits: 65536 body bytes, 50 events, 120 seconds of future skew, finite values, `Numeric(12, 4)` after conversion. Documented conversion is `in/s` ↔ `mm/s` by 25.4. Unknown tags and unsupported units are rejected. Per-event results are `accepted`, `duplicate`, `quarantined`, or `rejected`. Identical resend is a duplicate. A conflicting payload for the same identity is `409 conflict`.
+- Normalized values stay in `samples`. Source event id, receipt time, original unit, and mode are on `sample_extensions`. One sample per signal per observation instant. Late and equal-time events go to `telemetry_quarantine` so the excursion cursor cannot skip or rewrite them. Heartbeat is `connections.last_heartbeat_at` (receipt), distinct from `observedAt`. Gaps are not filled with zeros.
+- `GET /v1/ops/assets`, `/assets/{id}`, `/assets/{id}/series`, and `/snapshot`. Series window is at most 7 days. `maxPoints` is 2–1000. Long ranges use extrema-preserving buckets and keep gaps. Snapshot includes at most 50 open incidents and uses a fixed query set.
+- `python -m worker.ops_jobs` leases jobs (30s lease, 5 attempts, backoff, cancel, heartbeat via `OPS_JOB_HEARTBEAT`). It is not started by FastAPI import or a browser request. `worker.main` still runs excursions and the outbox on its own tick. `evaluate_signal` calls `worker.excursion.run_once` once and sets `payload.evaluated`.
+- `db/migrations/003_ops_ingest.sql` and rollback. `ensure_ops_storage` applies it after version `002`.
+
+The fixture event `run7:press1:vib:041` is stored, appears in the snapshot, and advances `rule_state.last_event_at` once. A second excursion pass and a later `evaluate_signal` job do not move that timestamp. SQLite reloads that column as a naive UTC datetime; the test compares it with `as_utc`.
+
+### Commands and results
+
+| Command | Result |
+| --- | --- |
+| `cd /tmp/kriyant/backend && /tmp/kriyant-venv/bin/pytest -q` | **48 passed** in 4.24s (40 previous + 8 in `test_ops_ingest.py`). SQLAlchemy warned that Python 3.12+ deprecates the default SQLite datetime adapter (63 warnings). |
+| `sha256sum -c docs/ops/baseline-protected-sha256.txt` | all listed protected files **OK** |
+| `npx tsc --noEmit` and `npm run build` | **not run**. This phase did not change frontend sources. |
+| Postgres `003_ops_ingest.sql` | **not run**. Postgres is not listening. |
+| Browser, live uvicorn, two-process lease against Postgres | **not run**. Lease expiry, two consumers, dropped connection, and browser closure are covered by the SQLite suite (`test_two_consumers_lease_expiry_retry_and_cancel` and batch tests), not by a live browser. |
+
+### Files in this phase
+
+New: `backend/app/v1/ops/{ingest.py,telemetry.py}`, `backend/tests/test_ops_ingest.py`, `worker/{__init__.py,main.py,excursion.py,ops_jobs.py}`, `db/migrations/003_ops_ingest.sql`, `db/migrations/003_ops_ingest_rollback.sql`.
+
+Edited: `backend/app/v1/ops/{models.py,schema.py,router.py,service.py,migrate.py}`, `docs/ops/CONTRACTS.md`, this file. `backend/app/main.py` and `backend/app/worker.py` were not edited.
+
+### Routes
+
+`POST /v1/ops/telemetry/batches`. `GET /v1/ops/assets`, `/v1/ops/assets/{asset_id}`, `/v1/ops/assets/{asset_id}/series`, `/v1/ops/snapshot`. Phase 02 routes remain. No new Next.js page.
+
+### Pending gates
+
+- Apply `003_ops_ingest.sql` on Postgres and repeat the worker against that server.
+- Live uvicorn and a browser session. Phase 03 has no new screen.
+- External intake remains off until `OPS_MACHINE_INTAKE=enabled` and a machine client exists. Do not treat a persona demo token as a producer.
+- Compose `api` still does not serve `/v1`.
+
+### Next phase
+
+Phase 04 per the member brief. Keep samples as the normalized reading store. Do not edit `backend/app/main.py` or `backend/app/worker.py`.
+
+## Phase 02 — Data contracts, permissions and storage
+
+Status: **complete** for schema, `/v1/ops` contracts, permissions, idempotency, and the network client. Postgres was **not** applied. No browser pass. No new operations page.
+
+### What shipped
+
+- Extension tables: `connections`, `machine_clients`, `discovery_runs`, `candidates`, `asset_profiles`, `signal_bindings`, `topology_edges`, `ops_jobs`, plus `schema_migrations`. Normalized readings stay in `samples`. Models register before `create_all` via `init_schema`.
+- `db/migrations/002_ops_foundations.sql` and `002_ops_foundations_rollback.sql`. `ensure_ops_storage` upgrades a populated SQLite copy, records version `002` once, and is a no-op on repeat. `disable_ops` disables connections and cancels queued jobs without deleting legacy rows. Rollback drops only the extension tables.
+- `GET /v1/ops/context` and the connection, discovery, binding, topology, and job routes. Cursor pages use limit 1–100 (default 50). Error codes: `validation`, `forbidden`, `stale_revision`, `conflict`, `dependency_offline`, `insufficient_evidence`.
+- Router prefix `/ops` is included from `backend/app/v1/routes_handovers.py` (already mounted at `/v1`). `backend/app/main.py` was not edited. The same router answers an isolated FastAPI harness.
+- No seeded admin. Tests insert subject `ops-admin`. Machine clients store a secret hash and are not users. Audit rows and idempotent responses do not contain the secret.
+- `frontend/src/lib/ops/client.ts` is network-only. It does not import `v1Api`.
+
+### Commands and results
+
+| Command | Result |
+| --- | --- |
+| `cd /tmp/kriyant/backend && /tmp/kriyant-venv/bin/pytest -q` | **40 passed** in 3.81s (32 previous + 8 in `test_ops_foundations.py`) |
+| `cd /tmp/kriyant/frontend && node --experimental-strip-types --test src/lib/ops/scope.test.ts src/lib/ops/client.test.ts` | **7 passed**. Node warned that `package.json` has no `"type": "module"`. Manifest was not edited. |
+| `export npm_config_cache=/tmp/npm-cache && npx tsc --noEmit` | exit 0 |
+| `npm run build` | exit 0. Next.js 15.5.31. Routes unchanged from Phase 01, including `/ops`. |
+| `sha256sum -c docs/ops/baseline-protected-sha256.txt` | all listed protected files **OK** |
+| Authenticated `GET /v1/ops/context` as `meena` through `TestClient(app.main:app)` | **200**. Site `site-1`, line `L1`, role `operator`, `readOperations` true, gateway and simulator capabilities false, `demoPersona` true. |
+| Postgres `002_ops_foundations.sql` | **not run**. Postgres is not listening. |
+| Browser | **not run**. This phase did not change a page. |
+
+`/v1/ops` integration is **mounted** through the handovers router. A second app was not started. The compose gateway still does not serve `/v1`.
+
+### Files in this phase
+
+New: `backend/app/v1/ops/{__init__.py,models.py,schema.py,service.py,router.py,migrate.py}`, `backend/tests/test_ops_foundations.py`, `db/migrations/002_ops_foundations.sql`, `db/migrations/002_ops_foundations_rollback.sql`, `frontend/src/lib/ops/{types.ts,client.ts,client.test.ts}`, `docs/ops/CONTRACTS.md`.
+
+Edited: `backend/app/v1/store.py` (`init_schema` imports ops models and calls `ensure_ops_storage`), `backend/app/v1/routes_handovers.py` (include only), `docs/ops/BOUNDARIES.md` (mount note), this file.
+
+### Routes
+
+`GET /v1/ops/context`. `GET` and `POST /v1/ops/connections`. `GET /v1/ops/connections/{connection_id}`. `POST .../probe` and `.../discovery-runs`. `POST /v1/ops/bindings`. `POST /v1/ops/topology-edges`. `GET` and `POST /v1/ops/jobs`. OpenAPI on the mounted app exposes those methods only. Existing `/v1/health`, incidents, and handovers remain.
+
+### Pending gates
+
+- Apply `002_ops_foundations.sql` on Postgres and repeat startup against that server.
+- Live uvicorn (not `TestClient`) and a browser session. Phase 02 has no new screen.
+- Compose `api` (`app.services:gateway`) still does not expose `/v1`.
+- `v1Api.ts` mock fallback is unchanged and is not used by the ops client.
+- Job rows are durable records. No worker leases them yet.
+- Review of another author's revision is a capability flag only. There is no revision table in this phase.
+
+### Next phase
+
+Phase 03 per the member brief (batch ingest and snapshot). Keep `samples` as the normalized reading store. Do not edit `backend/app/main.py` unless the handovers include is removed.
+
+## Phase 01 — Operations shell and navigation
+
+Status: **complete** for the shell, navigation, and contrast fix in this checkout. `/v1/ops` is still unmounted. Browser pixel comparison was **not** re-run in this pass (instruction: do not run Playwright). Existing captures under `docs/ops/phase01-ui/` predate the button-contrast CSS change.
+
+### What shipped
+
+- `OpsShell` wraps `/ops`, `/incidents`, `/incidents/[id]`, and `/handover` through `OpsChrome`. One header, one title. Account menu stays in the context bar. Demo persona select is labelled separately from Studio sign-in.
+- Rail shows only routes that exist: Overview, Incidents, Handover. Plant, Machines, Predictions, Connections, and Pipelines stay `ready: false`. Footer link “Open Studio” goes to `/`.
+- Breadcrumbs use `aria-current="page"` and real hrefs. Persona change calls `discardOpsScope()` (abort in-flight controllers, bump generation) before the new subject is stored. Incident lists ignore a response whose subject or generation is stale.
+- `/ops` shows signed-in site, role, source/transport/severity labels, and an empty work queue. No invented counts.
+- Filled actions (module `.primary`, legacy `.ops-button.primary`, primary links) now beat `.root button` and global `.ops a`, so the label stays `--ops-accent-ink` on `--ops-accent` in light (`#FFFFFF` on `#006E65`) and dark (`#10221F` on `#63D7C6`). Secondary and legacy `.ops-button` keep surface background with accent or ink text.
+
+### Commands and results
+
+| Command | Result |
+| --- | --- |
+| `cd /tmp/kriyant/backend && /tmp/kriyant-venv/bin/pytest -q` | **32 passed** in 2.79s |
+| `cd /tmp/kriyant/frontend && node --test src/lib/ops/scope.test.ts` | **3 passed** (nav visibility, breadcrumbs, persona abort). Node warned that `package.json` has no `"type": "module"`; package manifests were not edited. |
+| `export npm_config_cache=/tmp/npm-cache && npx tsc --noEmit` | exit 0 |
+| `npm run build` | exit 0. Next.js 15.5.31. Routes include `/ops` plus existing `/`, `/agent`, `/experience`, `/handover`, `/incidents`, `/incidents/[id]`, `/machine`, `/process`. |
+| `sha256sum -c docs/ops/baseline-protected-sha256.txt` | all listed protected files **OK** |
+| Playwright / live 1440, 1024, 390 light and dark | **not run** this pass |
+| Postgres | **not run**. Not listening. No `002_*` migration in this phase. |
+
+`frontend/tsconfig.json` excludes `**/*.test.ts` in the working tree so the ops node test is not typechecked by `tsc`. That edit was already present; this phase did not touch the manifest.
+
+### Files in this phase
+
+New: `frontend/src/app/ops/page.tsx`, `frontend/src/components/ops/{OpsShell,OpsNav,SiteContext,SourceBadge,StatusLabel,TimeLabel,EmptyState,ErrorState,Inspector,ResponsiveTable,ConfirmDialog}.tsx`, `ops.module.css`, `frontend/src/lib/ops/{nav,scope,scope.test}.ts`, `docs/ops/phase01-ui/*.png`.
+
+Edited: `OpsChrome.tsx` (adapter over `OpsShell`), `frontend/src/app/incidents/page.tsx`, `frontend/src/app/incidents/[id]/page.tsx`, `frontend/src/app/handover/page.tsx` (shell + generation guard; acknowledge, assign, close, and handover actions still call the existing v1 client). Contrast-only edit this pass: `ops.module.css`.
+
+### Routes
+
+App routes above. `/v1/ops` is **not** mounted. Integration remains the Phase 00 proposal in `BOUNDARIES.md`. Mark **pending**. No second app.
+
+### Pending gates
+
+- Authenticated browser pass at 1440×900, 1024×768, and 390×844, light and dark, including Studio pages for layout shift. `docs/ops/phase01-ui/` is earlier capture evidence, not proof of the contrast rule.
+- Legacy acknowledge, assign, close, and handover were not exercised against a live API in this pass. Server role tests remain the Phase 00/v1 suite (32 passed). UI controls are still wired to `v1Api`.
+- Postgres and `/v1/ops` include in `main.py`.
+- Mock fallback in `v1Api.ts` is unchanged.
+
+### Next phase
+
+Phase 02 per the member brief (contracts, membership, durable jobs). Do not mount `/v1/ops` by editing `backend/app/main.py` unless that file is explicitly released. Keep Studio files on the baseline hash list.
+
+## Phase 00 — baseline and ownership map
+
+Status: **complete** (documentation only). No application code, tests, migrations, or protected files were edited. Stop here. Next implementation phase is **Phase 01 — Operations shell and navigation**.
+
+### Commands and results
+
+| Command | Result |
+| --- | --- |
+| `git status` / `git rev-parse HEAD` at start | clean tree, `9346e987189ab52535551e06f290e40b1f507272`, branch `feat/member2-ops-platform` |
+| `cd /tmp/kriyant/backend && /tmp/kriyant-venv/bin/pytest -q` | **32 passed** in 2.93s. No failures to inherit. |
+| `cd /tmp/kriyant/frontend && export npm_config_cache=/tmp/npm-cache && npx tsc --noEmit` | exit 0 |
+| `npm run build` in `frontend/` | exit 0. Next.js 15.5.31. Routes: `/`, `/agent`, `/experience`, `/handover`, `/incidents`, `/incidents/[id]`, `/machine`, `/process`. No `/ops`. |
+| Postgres `001_init.sql` | **not run**. Postgres is not listening in this sandbox. |
+| `sha256sum -c docs/ops/baseline-protected-sha256.txt` | create the file in this phase, then re-check before later phases |
+
+Pre-existing product gaps are listed in `docs/ops/BOUNDARIES.md`. They are baseline, not Phase 00 defects.
+
+### Files written
+
+- `docs/ops/BOUNDARIES.md` — ownership, sample-path difference, mount plan, startup, acceptance matrix
+- `docs/ops/STATUS.md` — this handoff
+- `docs/ops/baseline-protected-sha256.txt` — protected SHA-256 list
+- `docs/ops/baseline-ui/*.png` — blocked-login captures
+
+### Routes observed
+
+Build output only. No new routes.
+
+Mounted today on `app.main:app`: `/api/auth`, workspace, `/v1` health/queues/assignments/audit, `/v1/incidents` and actions, `/v1/runs/{id}`, `/v1/handovers` and accept, plus Studio domain routes under `/api` with session auth.
+
+`/v1/ops` is **not mounted**. Proposed include is in BOUNDARIES. Integration gate: **pending**. Do not add a second app.
+
+### UI capture
+
+Frontend was started only for capture: `npm run start` bound `http://127.0.0.1:3456` after the production build. API on port 8000 was **down**. Login was not bypassed. `SessionGate` calls `/api/auth/me` at `http://localhost:8000` (build had no `NEXT_PUBLIC_API_BASE_URL`). The DOM contained “Sign in” and “Unable to connect”.
+
+| File | Path requested | Viewport | Theme | What is visible |
+| --- | --- | --- | --- | --- |
+| `docs/ops/baseline-ui/incidents.png` | `/incidents` | 1440×900 | browser default (`prefers-color-scheme` via the layout script; headless, not toggled) | sign-in wall |
+| `incident-detail.png` | `/incidents/not-loaded` | same | same | sign-in wall |
+| `handover.png` | `/handover` | same | same | sign-in wall |
+| `studio.png` | `/` | same | same | sign-in wall |
+| `machine.png` | `/machine` | same | same | sign-in wall |
+| `agent.png` | `/agent` | same | same | sign-in wall |
+| `experience.png` | `/experience` | same | same | sign-in wall |
+| `process.png` | `/process` | same | same | sign-in wall |
+
+Authenticated Studio and operations pages were **not** verified in a browser. Do not treat these PNGs as feature evidence.
+
+### Protected review
+
+Compare with:
+
+```bash
+cd /tmp/kriyant && sha256sum -c docs/ops/baseline-protected-sha256.txt
+```
+
+Any later diff under `frontend/src/app/{page,layout,globals}`, machine/agent/process/experience, `Session.tsx`, `KriyantWorkspace.tsx`, `Ribbon.tsx`, `PressView.tsx`, `press.ts`, `lib/api.ts`, `backend/app/{main,worker,auth,services,sarvam_client,models,engine,schemas,briefing,mcp_server}.py`, `backend/app/routes/**`, `contracts/Kriyant_OpenAPI.yaml`, compose, Render, `001_init.sql`, `db/seed.sql`, or package manifests needs an explicit exception. OpsChrome is owned and may change in Phase 01.
+
+### Pending gates
+
+- Postgres unavailable for migration apply.
+- `/v1` not on the compose gateway port.
+- No browser session, so light/dark and mobile layout of real pages are unverified.
+- Router include in `main.py` not done.
+- Silent mock fallback in `v1Api.ts` remains for legacy incident pages.
+
+### Next phase
+
+Phase 01: operations shell on `/ops` and the three existing pages. Keep `OpsChrome` exports working. Do not edit the root layout. Reveal nav links only when the route exists. Prove acknowledge, assign, close, and handover still follow server roles.

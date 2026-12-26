@@ -48,6 +48,11 @@ export function Ribbon({view, status, refresh, exportData, plant}: {
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const pathname = usePathname();
+  const operations = pathname.startsWith("/incidents") || pathname === "/handover" || pathname === "/ops";
+  const commands: Command[] = operations ? [
+    ["Overview", LayoutDashboard, "/ops"], ["Incidents", ClipboardList, "/incidents"],
+    ["Handover", Users, "/handover"]
+  ] : sections[view];
   function toggleTheme() {
     const root = document.documentElement;
     root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
@@ -64,14 +69,14 @@ export function Ribbon({view, status, refresh, exportData, plant}: {
     <nav aria-label="Studio tabs">
       {(Object.keys(tabs) as View[]).map(key => {
         const [name, path, Icon] = tabs[key];
-        return <Link key={key} href={path} aria-current={view === key ? "page" : undefined}><Icon size={16}/>{name}</Link>;
+        return <Link key={key} href={path} aria-current={!operations && view === key ? "page" : undefined}><Icon size={16}/>{name}</Link>;
       })}
       <Link href="/incidents" aria-current={pathname.startsWith("/incidents") ? "page" : undefined}><ClipboardList size={16}/>Incidents</Link>
       <Link href="/handover" aria-current={pathname === "/handover" ? "page" : undefined}><Users size={16}/>Handover</Link>
       <button aria-expanded={!collapsed} aria-label="Toggle command ribbon" onClick={() => setCollapsed(!collapsed)}>{collapsed ? <ChevronDown/> : <ChevronUp/>}</button>
     </nav>
     {!collapsed && <div className="ribbon">
-      <Group title={tabs[view][0]} commands={sections[view]}/>
+      <Group title={operations ? "Operations" : tabs[view][0]} commands={commands}/>
       <Group title="Workflows" commands={workflow.filter(([, , path]) => view === "overview" || !path.startsWith(tabs[view][1]))}/>
       <div className="group">
         <button onClick={refresh}><RefreshCw/>Refresh</button>

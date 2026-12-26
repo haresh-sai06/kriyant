@@ -67,6 +67,7 @@ def main():
             raise RuntimeError("API startup timed out")
         python(BACKEND, "app.worker")
         python(ROOT, "worker.main")
+        python(ROOT, "worker.ops_jobs")
         web_env = dict(os.environ, NEXT_PUBLIC_API_BASE_URL="http://localhost:8125",
                        NEXT_PUBLIC_LOCAL_OPEN="0", NEXT_PUBLIC_USE_MOCKS="false")
         children.append(subprocess.Popen([shutil.which("node"), "node_modules/next/dist/bin/next",

@@ -1,0 +1,329 @@
+"""Operations HTTP routes. Mounted from the handovers router at /v1/ops."""
+
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import JSONResponse
+from pydantic import ValidationError
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.v1.auth import READ_ROLES, Principal, require_roles
+from app.v1.errors import V1Error, trace_id
+from app.v1.idempotency import IdempotencySlot, idempotency_slot
+from app.v1.ops import service
+from app.v1.ops.ingest import (
+    MAX_BODY_BYTES,
+    MAX_EVENTS,
+    accept_batch,
+    intake_enabled,
+    resolve_machine_producer,
+)
+from app.v1.ops.schema import BindingIn, ConnectionIn, DiscoveryIn, JobIn, TelemetryBatchIn, TopologyIn
+from app.v1.ops import telemetry
+from app.v1.store import Actor, IdempotencyKey, User, as_utc, get_v1_db, utcnow
+from sqlalchemy import select
+from hmac import compare_digest
+
+router = APIRouter(prefix="/ops", tags=["ops"])
+
+
+def actor_for(principal: Principal, request: Request) -> Actor:
+    return Actor(
+        user_id=principal.user_id,
+        site_id=principal.site_id,
+        site_code=principal.site_code,
+        line_id=principal.line_id,
+        trace_id=trace_id(request),
+    )
+
+
+def _with_request(request: Request, payload: dict, status_code: int = 200) -> JSONResponse:
+    response = JSONResponse(status_code=status_code, content=payload)
+    response.headers["X-Request-Id"] = trace_id(request)
+    source = "v1.ops"
+    if isinstance(payload.get("provenance"), dict):
+        source = str(payload["provenance"].get("source") or source)
+    response.headers["X-Data-Provenance"] = source
+    return response
+
+
+async def _model(request: Request, model):
+    try:
+        data = await request.json()
+    except Exception as exc:
+        raise V1Error(422, "validation", "Invalid fields.") from exc
+    if not isinstance(data, dict):
+        raise V1Error(422, "validation", "Invalid fields.")
+    try:
+        return model.model_validate(data)
+    except ValidationError as exc:
+        raise V1Error(422, "validation", "Invalid fields.") from exc
+
+
+def _commit(db: Session, principal: Principal, slot: IdempotencySlot, status_code: int, payload: dict) -> JSONResponse:
+    slot.save(db, principal, status_code, payload)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = db.scalar(
+            select(IdempotencyKey).where(
+                IdempotencyKey.idem_key == slot.key,
+                IdempotencyKey.method == slot.method,
+                IdempotencyKey.path == slot.path,
+                IdempotencyKey.site_id == principal.site_id,
+                IdempotencyKey.user_id == principal.user_id,
+            )
+        )
+        if existing is None or as_utc(existing.expires_at) <= utcnow():
+            raise V1Error(409, "conflict", "Request conflicted with a concurrent write.") from None
+        if not compare_digest(existing.body_sha256, slot.body_sha256):
+            raise V1Error(409, "conflict", "Idempotency-Key was already used with a different request body.")
+        body = existing.response_json
+        if isinstance(body, str):
+            import json
+
+            body = json.loads(body)
+        return JSONResponse(status_code=existing.status_code, content=body)
+    return JSONResponse(status_code=status_code, content=payload)
+
+
+def _finish(request: Request, response: JSONResponse) -> JSONResponse:
+    response.headers["X-Request-Id"] = trace_id(request)
+    source = "v1.ops"
+    content_type = response.media_type
+    if content_type == "application/json":
+        # Header only. Body was already stored for idempotent replay.
+        response.headers["X-Data-Provenance"] = source
+    return response
+
+
+@router.get("/context")
+def get_context(
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    payload = service.build_context(db, principal)
+    return _with_request(request, payload)
+
+
+@router.get("/connections")
+def get_connections(
+    request: Request,
+    cursor: str | None = None,
+    limit: int | None = None,
+    siteId: str | None = None,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    payload = service.list_connections(
+        db,
+        actor_for(principal, request),
+        cursor,
+        service.parse_limit(limit),
+        siteId,
+    )
+    return _with_request(request, payload)
+
+
+@router.post("/connections")
+async def post_connection(
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, ConnectionIn)
+    payload = service.create_connection(db, principal, actor_for(principal, request), body)
+    return _finish(request, _commit(db, principal, slot, 201, payload))
+
+
+@router.get("/connections/{connection_id}")
+def get_connection(
+    connection_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    payload = service.get_connection(db, actor_for(principal, request), connection_id)
+    return _with_request(request, payload)
+
+
+@router.post("/connections/{connection_id}/probe")
+def post_probe(
+    connection_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    payload = service.probe_connection(db, actor_for(principal, request), connection_id)
+    return _with_request(request, payload)
+
+
+@router.post("/connections/{connection_id}/discovery-runs")
+async def post_discovery(
+    connection_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, DiscoveryIn)
+    payload = service.create_discovery(db, principal, actor_for(principal, request), connection_id, body)
+    return _finish(request, _commit(db, principal, slot, 201, payload))
+
+
+@router.post("/bindings")
+async def post_binding(
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, BindingIn)
+    payload = service.create_binding(db, principal, actor_for(principal, request), body)
+    return _finish(request, _commit(db, principal, slot, 201, payload))
+
+
+@router.post("/topology-edges")
+async def post_topology(
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, TopologyIn)
+    payload = service.create_topology(db, principal, actor_for(principal, request), body)
+    return _finish(request, _commit(db, principal, slot, 201, payload))
+
+
+@router.get("/jobs")
+def get_jobs(
+    request: Request,
+    cursor: str | None = None,
+    limit: int | None = None,
+    siteId: str | None = None,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    payload = service.list_jobs(
+        db,
+        actor_for(principal, request),
+        cursor,
+        service.parse_limit(limit),
+        siteId,
+    )
+    return _with_request(request, payload)
+
+
+@router.post("/jobs")
+async def post_job(
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, JobIn)
+    payload = service.create_job(db, principal, actor_for(principal, request), body)
+    return _finish(request, _commit(db, principal, slot, 201, payload))
+
+
+def _producer(request: Request, db: Session):
+    from app.v1.auth import bearer_token
+
+    token = bearer_token(request)
+    if not token:
+        raise V1Error(401, "unauthorized", "Invalid identity.")
+    persona = db.scalar(select(User).where(User.subject == token))
+    if persona is not None:
+        raise V1Error(403, "forbidden", "Persona tokens cannot submit machine readings.")
+    if not intake_enabled():
+        raise V1Error(403, "dependency_offline", "External intake is disabled.")
+    return resolve_machine_producer(db, token)
+
+
+@router.post("/telemetry/batches")
+async def post_telemetry_batch(request: Request, db: Session = Depends(get_v1_db)):
+    raw = await request.body()
+    if len(raw) > MAX_BODY_BYTES:
+        raise V1Error(422, "validation", "Batch exceeds the byte limit.")
+    connection = _producer(request, db)
+    try:
+        data = await request.json()
+    except Exception as exc:
+        raise V1Error(422, "validation", "Invalid fields.") from exc
+    if not isinstance(data, dict):
+        raise V1Error(422, "validation", "Invalid fields.")
+    events = data.get("events")
+    if isinstance(events, list) and len(events) > MAX_EVENTS:
+        raise V1Error(422, "validation", "Batch exceeds the event limit.")
+    try:
+        body = TelemetryBatchIn.model_validate(data)
+    except ValidationError as exc:
+        raise V1Error(422, "validation", "Invalid fields.") from exc
+    payload = accept_batch(db, connection.id, body)
+    db.commit()
+    return _with_request(request, payload)
+
+
+@router.get("/assets")
+def get_assets(
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(request, telemetry.list_assets(db, principal))
+
+
+@router.get("/assets/{asset_id}")
+def get_asset(
+    asset_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(request, telemetry.get_asset(db, principal, asset_id))
+
+
+@router.get("/assets/{asset_id}/series")
+def get_series(
+    asset_id: str,
+    request: Request,
+    signalId: str | None = None,
+    start: str | None = Query(default=None, alias="from"),
+    end: str | None = Query(default=None, alias="to"),
+    maxPoints: int | None = None,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(
+        request,
+        telemetry.series(
+            db,
+            principal,
+            asset_id,
+            signal_id=signalId,
+            start_raw=start,
+            end_raw=end,
+            max_points=maxPoints,
+        ),
+    )
+
+
+@router.get("/snapshot")
+def get_snapshot(
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(request, telemetry.snapshot(db, principal))

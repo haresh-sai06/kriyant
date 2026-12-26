@@ -2,6 +2,7 @@
 
 import { createContext, FormEvent, ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { AudioLines, ArrowRight, CircleUserRound, LogOut, X } from "lucide-react";
+import { bindAccountSubject } from "@/lib/v1Api";
 import { apiRequest } from "@/lib/api";
 
 export const localOpen = process.env.NEXT_PUBLIC_LOCAL_OPEN === "1";
@@ -33,7 +34,7 @@ function AuthenticatedSession({children}:{children:ReactNode}) {
     let mounted=true;
     const expire=()=>{setUser(null);setError("Session ended. Sign in again.")};
     window.addEventListener("session-ended",expire);
-    apiRequest<User>("/api/auth/me").then(u=>{if(mounted)setUser(u)})
+    apiRequest<User>("/api/auth/me").then(u=>{if(mounted){bindAccountSubject(u.subject);setUser(u)}})
       .catch(e=>{if(mounted && e.message!=="Sign in to continue.")setError("Unable to connect to the local API.")})
       .finally(()=>{if(mounted)setLoading(false)});
     return ()=>{mounted=false; window.removeEventListener("session-ended",expire)};
@@ -43,7 +44,7 @@ function AuthenticatedSession({children}:{children:ReactNode}) {
     event.preventDefault();
     setPending(true);
     setError("");
-    try {setUser(await submit<User>("login",new FormData(event.currentTarget)))}
+    try {const signed=await submit<User>("login",new FormData(event.currentTarget));bindAccountSubject(signed.subject);setUser(signed)}
     catch(e){setError(e instanceof Error ? e.message : "Sign-in failed.")}
     finally {setPending(false)}
   }

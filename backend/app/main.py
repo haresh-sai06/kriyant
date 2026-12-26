@@ -27,11 +27,14 @@ from app.worker import run_worker_loop
 
 def run_operations(stop: Event):
     from worker.outbox import process_available
+    from worker.ops_jobs import run_once as process_ingestion
     factory = init_v1()
     while not stop.is_set():
         try:
             with factory() as ledger:
                 process_available(ledger)
+            with factory() as ledger:
+                process_ingestion(ledger)
         except Exception:
             logging.exception("Operations outbox poll failed")
         stop.wait(2)

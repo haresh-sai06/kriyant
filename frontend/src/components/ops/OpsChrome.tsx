@@ -1,7 +1,6 @@
 "use client";
 
-import { useAccount, AccountMenu } from "../Session";
-import Link from "next/link";
+import { useAccount } from "../Session";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   PERSONAS,
@@ -13,6 +12,9 @@ import {
   type OriginNotice,
   type PersonaSubject,
 } from "@/lib/v1Api";
+import { discardOpsScope } from "@/lib/ops/scope";
+import { OpsShell } from "./OpsShell";
+import styles from "./ops.module.css";
 
 export function usePersona() {
   const [persona, setPersona] = useState<Persona>(PERSONAS[0]);
@@ -21,12 +23,15 @@ export function usePersona() {
     const onChange = () => setPersona(readStoredPersona());
     window.addEventListener("kriyant-persona", onChange);
     window.addEventListener("storage", onChange);
+    window.addEventListener("pageshow", onChange);
     return () => {
       window.removeEventListener("kriyant-persona", onChange);
       window.removeEventListener("storage", onChange);
+      window.removeEventListener("pageshow", onChange);
     };
   }, []);
   function select(subject: PersonaSubject) {
+    if (subject !== readStoredPersona().subject) discardOpsScope();
     storePersona(subject);
     setPersona(readStoredPersona());
   }
@@ -41,6 +46,7 @@ export function useOrigin() {
   return origin;
 }
 
+/** Compatible adapter. Existing pages pass title, lede and children. One shell, one title. */
 export function OpsChrome({
   title,
   lede,
@@ -53,42 +59,12 @@ export function OpsChrome({
   const { persona, select, signedIn } = usePersona();
   const origin = useOrigin();
   return (
-    <div className="ops">
-      <header className="ops-bar">
-        <Link href="/" className="ops-brand">Kriyant</Link>
-        <nav aria-label="Operations">
-          <Link href="/incidents">Incidents</Link>
-          <Link href="/handover">Handover</Link>
-          <Link href="/">Studio</Link>
-        </nav>
-        {signedIn ? <AccountMenu/> : <label className="ops-persona">
-          Persona
-          <select
-            aria-label="Demo persona"
-            value={persona.subject}
-            onChange={(event) => select(event.target.value as PersonaSubject)}
-          >
-            {PERSONAS.map((item) => (
-              <option key={item.subject} value={item.subject}>
-                {item.label} · {item.role} · {item.site}
-                {"incoming" in item && item.incoming ? " · incoming supervisor" : ""}
-              </option>
-            ))}
-          </select>
-        </label>}
-      </header>
-      {origin.origin === "mock" && origin.message && (
-        <p className="ops-banner" role="status">{origin.message}</p>
-      )}
-      <main className="ops-main">
-        <div className="ops-title">
-          <p className="ops-kicker">{persona.site} · {persona.label} · {persona.role}</p>
-          <h1>{title}</h1>
-          <p>{lede}</p>
-        </div>
-        {children}
-      </main>
-    </div>
+    <OpsShell persona={persona} onPersona={select} origin={origin}>
+      <p className={styles.kicker}>{persona.site} · {persona.label} · {persona.role}</p>
+      <h1>{title}</h1>
+      <p className={styles.lede}>{lede}</p>
+      {children}
+    </OpsShell>
   );
 }
 

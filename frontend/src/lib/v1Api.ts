@@ -18,7 +18,13 @@ export function personaBySubject(subject: string | null | undefined): Persona {
   return PERSONAS.find((item) => item.subject === subject) ?? PERSONAS[0];
 }
 
+let accountSubject: string | undefined;
+export function bindAccountSubject(subject?: string) {
+  accountSubject = subject;
+}
+
 export function readStoredPersona(): Persona {
+  if (accountSubject) return personaBySubject(accountSubject);
   if (typeof window === "undefined") return PERSONAS[0];
   try {
     return personaBySubject(localStorage.getItem(PERSONA_STORAGE_KEY));
