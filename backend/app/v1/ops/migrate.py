@@ -29,6 +29,7 @@ from app.v1.ops.models import (
     EDITOR_VERSION,
     LOOP_VERSION,
     ADVISORY_VERSION,
+    FEEDBACK_VERSION,
     TOPOLOGY_VERSION,
 )
 from app.v1.store import utcnow
@@ -315,6 +316,8 @@ def ensure_ops_storage(engine) -> str:
         _execute_script(engine, "011_ops_advisory.sql")
     elif "sample_extensions" in _table_names(engine) and "origin" not in _column_names(engine, "sample_extensions"):
         _execute_script(engine, "011_ops_advisory.sql")
+    if "ops_advisory_feedback" not in _table_names(engine):
+        _execute_script(engine, "012_ops_feedback.sql")
     _record(engine, FOUNDATIONS_VERSION)
     _record(engine, INGEST_VERSION)
     _record(engine, SIMULATOR_VERSION)
@@ -324,7 +327,8 @@ def ensure_ops_storage(engine) -> str:
     _record(engine, EDITOR_VERSION)
     _record(engine, ACTIVATION_VERSION)
     _record(engine, LOOP_VERSION)
-    return _record(engine, ADVISORY_VERSION)
+    _record(engine, ADVISORY_VERSION)
+    return _record(engine, FEEDBACK_VERSION)
 
 
 def disable_ops(engine) -> dict:
@@ -354,6 +358,7 @@ def disable_ops(engine) -> dict:
 
 def rollback_ops_foundations(engine) -> str:
     """Drop operations extension tables. Legacy v1 rows stay."""
+    _execute_script(engine, "012_ops_feedback_rollback.sql")
     _execute_script(engine, "011_ops_advisory_rollback.sql")
     _execute_script(engine, "007_ops_analysis_rollback.sql")
     _execute_script(engine, "006_ops_topology_rollback.sql")

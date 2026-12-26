@@ -1,5 +1,59 @@
 # Operations status
 
+## Phase 13 — Incidents, handover, and the operations overview
+
+Status: **complete** for `/incidents`, `/incidents/[id]`, `/handover`, `/ops`, `GET /v1/ops/attention`, and advisory feedback on isolated SQLite. Public incident and handover response shapes are unchanged. Feedback does not edit lessons or retrain a model. Postgres was **not** applied. No browser pass. Playwright was not run. Screenshots were not compared with Phase 00.
+
+### Controls carried forward
+
+Incident queue: status filter (all, open, acknowledged, closed), unowned work (now **Unassigned**), incident id link, asset and signal, observed value, owner, ERP ticket, acknowledgement receipt. Added line, machine, owner, age, **Mine**, and **Clear filters**. The return link keeps the query string.
+
+Incident detail: observed samples, threshold, owner, approved lessons, repairs, inventory wording, Tamil and English text, play Tamil, play English, pause speech, mock ERP label, acknowledgement receipt, run steps and outbox attempts, acknowledge, assign (supervisor), findings plus optional explanation, close (technician or supervisor). Assign and close ask for confirmation. A failed mutation keeps its idempotency key for retry. A timeout shows **Status unknown** and reloads before that retry.
+
+Handover: live groups with unowned first, shift-end field, freeze, frozen ids and owners, accept. Acceptance does not close incidents. Added still open, new since snapshot, reassigned, and closed since snapshot against the latest freeze. No current assignment is labelled as no incoming lead. Studio voice links to `/agent` and states that Studio does not read this handover.
+
+### What shipped
+
+- Queue and detail use live `/v1` reads and writes. **Demo fixture mode** is an explicit checkbox (forced when `NEXT_PUBLIC_USE_MOCKS=true`). Fixture ids start with `demo-fixture-` and are dropped from live lists.
+- `GET /v1/ops/attention` orders open incidents, then unavailable telemetry, then live forecasts. Operators receive an empty approval list. Supervisors see pending limit reviews and submitted pipeline revisions. Connections keep simulator versus transport.
+- `/ops` shows that queue, a machine list with the same status words, approvals, connections, the existing context, and the plant snapshot. An empty line links to **Connect gateway**.
+- `POST /v1/ops/predictions/{id}/feedback` stores useful, incorrect, or unclear, plus an optional finding reference. `retrains` and `editsLessons` are false. Closure still posts `findings` and optional `rootCause` on the existing contract. The field is labelled as a suggested explanation.
+- `db/migrations/012_ops_feedback.sql` and rollback. `ensure_ops_storage` records version `012`.
+
+### Commands and results
+
+| Command | Result |
+| --- | --- |
+| `cd /tmp/kriyant/backend && /tmp/kriyant-venv/bin/pytest -q` | **80 passed** in 8.93s (78 previous + 2 in `test_ops_triage.py`, including the Phase 5 file in the full run). SQLAlchemy warned that Python 3.12+ deprecates the default SQLite datetime adapter (529 warnings). |
+| `cd /tmp/kriyant/frontend && node --experimental-strip-types --test src/lib/ops/*.test.ts` | **32 passed**. Node warned that `package.json` has no `"type": "module"`. Manifest was not edited. |
+| `npx tsc --noEmit` && `npm run build` | exit 0. Next.js 15.5.31. Routes `/`, `/incidents`, `/incidents/[id]`, `/handover`, and `/ops` are present. Studio routes stay at 128 B. |
+| `sha256sum -c docs/ops/baseline-protected-sha256.txt` | all listed protected files **OK** |
+| Postgres `012_ops_feedback.sql` | **not run**. |
+| Browser, Playwright, Phase 00 screenshots | **not run**. The orchestrator forbids Playwright. Keyboard, contrast, and viewport behavior were not exercised in a browser. |
+
+An operator `POST /v1/incidents/{id}/close` returns 403. Client `permittedActions` does not grant assign or close to an operator. Switching the visible button does not change the server role.
+
+### Files in this phase
+
+New: `backend/app/v1/ops/attention.py`, `backend/tests/test_ops_triage.py`, `db/migrations/012_ops_feedback.sql`, `db/migrations/012_ops_feedback_rollback.sql`, `frontend/src/lib/ops/triage.ts`, `frontend/src/lib/ops/triage.test.ts`, `frontend/src/components/ops/{IncidentQueue,IncidentDesk,HandoverDesk,AttentionBoard}.tsx`.
+
+Edited: `backend/app/v1/ops/{models,migrate,router}.py`, `backend/tests/test_ops_foundations.py` (migration versions `002` through `012`), `frontend/src/lib/ops/client.ts`, `frontend/src/components/ops/ops.module.css`, `frontend/src/app/{incidents/page.tsx,incidents/[id]/page.tsx,handover/page.tsx,ops/page.tsx}`, this file.
+
+### Routes
+
+`GET /v1/ops/attention`. `GET` and `POST /v1/ops/predictions/{prediction_id}/feedback`. Existing `/v1/incidents`, `/v1/handovers`, and run routes are unchanged. App routes `/incidents`, `/incidents/[id]`, `/handover`, `/ops`.
+
+### Pending gates
+
+- Apply `002` through `012` on Postgres.
+- Live uvicorn and a browser session at 1440, 1024, and 390, including Tamil overflow, focus return, and a timeout.
+- Compose `api` still does not serve `/v1`.
+- The queue re-reads every 15 seconds. The detail and handover pages load on entry and after a successful mutation. They do not keep the previous 5 second poll.
+
+### Next phase
+
+Phase 14 per the member brief, if one remains. Do not treat advisory feedback as a lesson edit or a ticket.
+
 ## Phase 12 — Machine detail, telemetry and prediction UX
 
 Status: **complete** for `/ops/machines/[id]`, `/ops/predictions`, and `GET /v1/ops/assets/{id}/dossier` on isolated SQLite. Advisories stay trend and deviation estimates. No failure probability and no ticket from a statistical row. Postgres was **not** applied. No browser pass. Playwright was not run.

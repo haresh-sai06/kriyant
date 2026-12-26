@@ -58,6 +58,7 @@ OPS_TABLE_NAMES = frozenset(
         "ops_ingest_counters",
         "ops_advisory_deployments",
         "ops_predictions",
+        "ops_advisory_feedback",
     }
 )
 FOUNDATIONS_VERSION = "002"
@@ -70,6 +71,7 @@ EDITOR_VERSION = "008"
 ACTIVATION_VERSION = "009"
 LOOP_VERSION = "010"
 ADVISORY_VERSION = "011"
+FEEDBACK_VERSION = "012"
 
 
 class SchemaMigration(Base):
@@ -1072,6 +1074,37 @@ class OpsPrediction(Base):
     reason_code: Mapped[str] = mapped_column(String(64), nullable=False)
     reason_text: Mapped[str] = mapped_column(Text, nullable=False)
     opens_ticket: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = created_col()
+
+
+class OpsAdvisoryFeedback(Base):
+    """Reviewer note on one advisory. It does not edit lessons or retrain a model."""
+
+    __tablename__ = "ops_advisory_feedback"
+    __table_args__ = (
+        CheckConstraint(
+            "rating IN ('useful', 'incorrect', 'unclear')",
+            name="ck_ops_advisory_feedback_rating",
+        ),
+        UniqueConstraint("site_id", "id", name="uq_ops_advisory_feedback_site_id"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_ops_advisory_feedback_site"),
+        ForeignKeyConstraint(
+            ["site_id", "prediction_id"],
+            ["ops_predictions.site_id", "ops_predictions.id"],
+            name="fk_ops_advisory_feedback_prediction",
+        ),
+        Index("ops_advisory_feedback_prediction_idx", "site_id", "prediction_id", "created_at"),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    line_id: Mapped[str] = uuid_nn()
+    prediction_id: Mapped[str] = uuid_nn()
+    asset_id: Mapped[str] = uuid_nn()
+    actor_id: Mapped[str] = uuid_nn()
+    rating: Mapped[str] = mapped_column(String(16), nullable=False)
+    finding_ref: Mapped[str | None] = mapped_column(String(200))
+    note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = created_col()
 
 

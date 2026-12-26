@@ -49,6 +49,7 @@ from app.v1.ops.schema import (
     TopologyIn,
     TopologyPatch,
 )
+from app.v1.ops import attention as attention_api
 from app.v1.ops import machine_view
 from app.v1.ops import telemetry
 from app.v1.ops import topology as topology_api
@@ -690,6 +691,43 @@ def get_predictions(
     db: Session = Depends(get_v1_db),
 ):
     return _with_request(request, forecast_api.list_predictions(db, actor_for(principal, request), assetId))
+
+
+@router.get("/attention")
+def get_attention(
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(request, attention_api.attention(db, principal))
+
+
+@router.get("/predictions/{prediction_id}/feedback")
+def get_prediction_feedback(
+    prediction_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(
+        request,
+        attention_api.list_feedback(db, actor_for(principal, request), prediction_id),
+    )
+
+
+@router.post("/predictions/{prediction_id}/feedback")
+async def post_prediction_feedback(
+    prediction_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, attention_api.FeedbackIn)
+    payload = attention_api.add_feedback(db, actor_for(principal, request), prediction_id, body)
+    return _finish(request, _commit(db, principal, slot, 201, payload))
 
 
 @router.get("/assets/{asset_id}/predictions")

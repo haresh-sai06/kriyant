@@ -568,6 +568,77 @@ export function getOpsActivation(subject: string, pipelineId: string, signal?: A
   return opsRequest<OpsActivation>({ path: `/v1/ops/pipelines/${pipelineId}/activation`, subject, signal });
 }
 
+export interface AttentionBoard {
+  assetCount: number;
+  noAssets: boolean;
+  reviewer: boolean;
+  queue: {
+    kind: "incident" | "telemetry" | "forecast";
+    href: string;
+    incidentId?: string;
+    predictionId?: string;
+    assetId?: string | null;
+    assetCode?: string | null;
+    state?: string;
+    label?: string;
+    reasonText?: string;
+    primary?: string;
+    opensTicket?: boolean;
+  }[];
+  graph: { assetId: string; code: string; primary: string; label: string; href: string }[];
+  approvals: { kind: string; id: string; revision: number; href: string; label: string }[];
+  connections: {
+    connectionId: string;
+    name: string;
+    kind: string;
+    simulator: boolean;
+    status: string;
+    transportState: string;
+    href: string;
+  }[];
+  serverTime: string;
+}
+
+export function getAttention(subject: string, signal?: AbortSignal) {
+  return opsRequest<AttentionBoard>({ path: "/v1/ops/attention", subject, signal });
+}
+
+export interface AdvisoryFeedback {
+  feedbackId: string;
+  predictionId: string;
+  rating: string;
+  findingRef: string | null;
+  note: string | null;
+  retrains: boolean;
+  editsLessons: boolean;
+  effect: string;
+}
+
+export function liveGet<T>(subject: string, path: string, signal?: AbortSignal) {
+  return opsRequest<T>({ path, subject, signal });
+}
+
+export function livePost<T>(subject: string, path: string, body: unknown, idempotencyKey: string, signal?: AbortSignal) {
+  return opsRequest<T>({ path, method: "POST", subject, body, requestId: idempotencyKey, signal });
+}
+
+export function postAdvisoryFeedback(
+  subject: string,
+  predictionId: string,
+  body: { rating: "useful" | "incorrect" | "unclear"; findingRef?: string; note?: string },
+  idempotencyKey: string,
+  signal?: AbortSignal,
+) {
+  return opsRequest<AdvisoryFeedback>({
+    path: `/v1/ops/predictions/${predictionId}/feedback`,
+    method: "POST",
+    subject,
+    body,
+    requestId: idempotencyKey,
+    signal,
+  });
+}
+
 export interface OpsSeriesPoint {
   observedAt: string;
   value: string | null;
