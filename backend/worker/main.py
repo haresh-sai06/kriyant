@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[1]
-_BACKEND = _ROOT / "backend"
+_BACKEND = _ROOT
 for _path in (str(_ROOT), str(_BACKEND)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
@@ -28,7 +28,8 @@ def run_once(db, **outbox_kwargs) -> int:
     The return value is the number of incidents opened in this pass.
     """
     # Studio jobs apply the exact approved version and ordered samples.
-    opened = 0 if os.environ.get("KRIYANT_SUBJECTS") else evaluate_excursions(db)
+    from app.auth import INTEGRATED
+    opened = 0 if INTEGRATED else evaluate_excursions(db)
     process_available(db, **outbox_kwargs)
     return opened
 

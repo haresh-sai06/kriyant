@@ -25,7 +25,7 @@ def bootstrap_accounts(db):
     if not initial or db.scalar(select(Account.email).limit(1)):
         return
     for entry in loads(initial):
-        if entry["role"] not in ("operator", "supervisor") or not entry["password_hash"].startswith("$argon2id$"):
+        if entry["role"] not in ("operator", "supervisor", "technician") or not entry["password_hash"].startswith("$argon2id$"):
             raise ValueError("Invalid initial account configuration")
         db.add(Account(**entry))
     db.commit()

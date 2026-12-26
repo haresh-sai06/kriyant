@@ -1,3 +1,4 @@
+import logging
 from asyncio import to_thread
 from collections import deque
 from contextlib import asynccontextmanager
@@ -24,6 +25,18 @@ from app.v1.routes_incidents import router as v1_incidents_router
 from app.v1.store import init_v1
 from app.worker import run_worker_loop
 
+def run_operations(stop: Event):
+    from worker.outbox import process_available
+    factory = init_v1()
+    while not stop.is_set():
+        try:
+            with factory() as ledger:
+                process_available(ledger)
+        except Exception:
+            logging.exception("Operations outbox poll failed")
+        stop.wait(2)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
@@ -36,13 +49,20 @@ async def lifespan(_app: FastAPI):
         yield
         return
     stop = Event()
-    worker = Thread(target=run_worker_loop, args=(stop,), daemon=True)
-    worker.start()
+    loops = [run_worker_loop]
+    if auth.INTEGRATED:
+        from worker.excursion import _apply_sample
+        from worker.outbox import process_available
+        loops.append(run_operations)
+    workers = [Thread(target=loop, args=(stop,), daemon=True) for loop in loops]
+    for worker in workers:
+        worker.start()
     try:
         yield
     finally:
         stop.set()
-        await to_thread(worker.join, 5)
+        for worker in workers:
+            await to_thread(worker.join, 5)
 
 
 settings = get_settings()

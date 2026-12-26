@@ -20,13 +20,25 @@ from app.models import Account, LoginSession
 import json
 
 SUBJECTS = json.loads(environ.get("KRIYANT_SUBJECTS", "{}"))
-INTEGRATED = bool(SUBJECTS)
+HOSTED = environ.get("RENDER") == "true"
+INTEGRATED = HOSTED or bool(SUBJECTS)
+if HOSTED and not SUBJECTS:
+    # The hosted demo uses the existing provisioned roster for Site 1 only.
+    # Additional sites or accounts require explicit membership mappings.
+    slots = {"supervisor": iter(["shift-lead-a", "shift-lead-b"]),
+             "operator": iter(["meena"]), "technician": iter(["ravi"])}
+    for entry in json.loads(environ.get("INITIAL_ACCOUNTS") or "[]"):
+        member = next(slots.get(entry["role"], iter(())), None)
+        if member:
+            SUBJECTS[entry["email"].strip().lower()] = member
+    if not SUBJECTS:
+        raise RuntimeError("Hosted operations require an explicit subject map or initial accounts.")
 LOCAL_OPEN = not INTEGRATED and environ.get("KRIYANT_LOCAL_OPEN") == "1"
 COOKIE_PATH = "/" if INTEGRATED else "/api"
 
 
 def subject(user):
-    return SUBJECTS.get(user.email, "")
+    return SUBJECTS.get((user.email or "").strip().lower(), "")
 router = APIRouter(prefix="/api/auth")
 hasher = PasswordHasher()
 COOKIE = "kriyant_dev_session" if INTEGRATED else "kriyant_session"
