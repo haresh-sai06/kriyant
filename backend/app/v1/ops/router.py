@@ -49,6 +49,7 @@ from app.v1.ops.schema import (
     TopologyIn,
     TopologyPatch,
 )
+from app.v1.ops import machine_view
 from app.v1.ops import telemetry
 from app.v1.ops import topology as topology_api
 from app.v1.store import Actor, IdempotencyKey, User, as_utc, get_v1_db, utcnow
@@ -845,6 +846,16 @@ def get_asset(
     db: Session = Depends(get_v1_db),
 ):
     return _with_request(request, telemetry.get_asset(db, principal, asset_id))
+
+
+@router.get("/assets/{asset_id}/dossier")
+def get_asset_dossier(
+    asset_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(request, machine_view.dossier(db, principal, actor_for(principal, request), asset_id))
 
 
 @router.get("/assets/{asset_id}/series")

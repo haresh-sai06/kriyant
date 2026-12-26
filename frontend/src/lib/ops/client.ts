@@ -568,6 +568,129 @@ export function getOpsActivation(subject: string, pipelineId: string, signal?: A
   return opsRequest<OpsActivation>({ path: `/v1/ops/pipelines/${pipelineId}/activation`, subject, signal });
 }
 
+export interface OpsSeriesPoint {
+  observedAt: string;
+  value: string | null;
+  quality: string | null;
+  gapBefore: boolean;
+  mode: string | null;
+}
+
+export interface OpsSeries {
+  assetId: string;
+  serverTime: string;
+  from: string;
+  to: string;
+  series: { signalId: string; unit: string; truncated: boolean; points: OpsSeriesPoint[] }[];
+}
+
+export interface OpsPredictionDocument {
+  predictionId: string;
+  assetId: string;
+  signalId: string;
+  pipelineId: string | null;
+  revision: number | null;
+  kind: string;
+  source: string;
+  asOf: string;
+  validUntil: string | null;
+  validity: string;
+  mode: string | null;
+  unit: string | null;
+  limitValue: string | null;
+  slope: string | null;
+  slopeUnit: string | null;
+  fitR2: string | null;
+  fitR2Meaning: string;
+  estimateSeconds: string | null;
+  estimateAt: string | null;
+  reasonCode: string | null;
+  reasonText: string | null;
+  calculation: { collected?: number; required?: number; message?: string; formula?: string };
+  evidence: { observedAt?: string; value?: string; id?: string }[];
+  opensTicket: false;
+  demoReference: boolean;
+  expired: boolean;
+  configVersion: string | null;
+  baselineStart: string | null;
+  baselineEnd: string | null;
+}
+
+export interface OpsPredictionList {
+  latest: OpsPredictionDocument[];
+  history: OpsPredictionDocument[];
+  live: OpsPredictionDocument[];
+  realValidation: false;
+  synthetic: boolean;
+}
+
+export interface OpsDossier {
+  asset: OpsSnapshot["assets"][number] & { serverTime?: string };
+  machineClass: string | null;
+  profileRevision: number | null;
+  sensors: string[];
+  components: { componentId: string; signalId: string }[];
+  illustrativeModel: true;
+  limits: { limitId: string; signalId: string; code: string; revision: number; value: string; unit: string; approved: boolean }[];
+  bindings: { bindingId: string; signalId: string; connectionId: string; tag: string; unit: string; revision: number; status: string }[];
+  deployments: { deploymentId: string; pipelineId: string; signalId: string; revision: number; status: string; at: string }[];
+  incidents: { incidentId: string; signalId: string; state: string; openedAt: string; ticketStatus: string | null; findings: string | null }[];
+  openIncident: { incidentId: string; state: string } | null;
+  lessons: { lessonId: string; status: string; revision: number; body: string; at: string }[];
+  predictions: OpsPredictionList;
+  history: { kind: string; at: string; label: string; ref: Record<string, unknown> }[];
+}
+
+export function getOpsDossier(subject: string, assetId: string, signal?: AbortSignal) {
+  return opsRequest<OpsDossier>({ path: `/v1/ops/assets/${encodeURIComponent(assetId)}/dossier`, subject, signal });
+}
+
+export function getOpsSeries(
+  subject: string,
+  assetId: string,
+  query: { signalId?: string; from?: string; to?: string },
+  signal?: AbortSignal,
+) {
+  const params = new URLSearchParams();
+  if (query.signalId) params.set("signalId", query.signalId);
+  if (query.from) params.set("from", query.from);
+  if (query.to) params.set("to", query.to);
+  const suffix = params.toString();
+  return opsRequest<OpsSeries>({
+    path: `/v1/ops/assets/${encodeURIComponent(assetId)}/series${suffix ? `?${suffix}` : ""}`,
+    subject,
+    signal,
+  });
+}
+
+export function listOpsPredictions(subject: string, assetId?: string, signal?: AbortSignal) {
+  const path = assetId ? `/v1/ops/assets/${encodeURIComponent(assetId)}/predictions` : "/v1/ops/predictions";
+  return opsRequest<OpsPredictionList>({ path, subject, signal });
+}
+
+export function listOpsAssetPipelines(subject: string, assetId: string, signal?: AbortSignal) {
+  return opsRequest<{ items: OpsPipelineSummary[] }>({
+    path: `/v1/ops/pipelines?assetId=${encodeURIComponent(assetId)}`,
+    subject,
+    signal,
+  });
+}
+
+export function patchOpsProfile(
+  subject: string,
+  assetId: string,
+  body: { expectedRevision: number; purpose?: string; technicianNotes?: string },
+  signal?: AbortSignal,
+) {
+  return opsRequest<{ revision: number }>({
+    path: `/v1/ops/assets/${encodeURIComponent(assetId)}/profile`,
+    method: "PATCH",
+    subject,
+    body,
+    signal,
+  });
+}
+
 export function createOpsLimitReview(
   subject: string,
   body: { signalId: string; value: string; unit: string; citation: string; durationS: number },

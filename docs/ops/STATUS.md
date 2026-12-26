@@ -1,5 +1,51 @@
 # Operations status
 
+## Phase 12 — Machine detail, telemetry and prediction UX
+
+Status: **complete** for `/ops/machines/[id]`, `/ops/predictions`, and `GET /v1/ops/assets/{id}/dossier` on isolated SQLite. Advisories stay trend and deviation estimates. No failure probability and no ticket from a statistical row. Postgres was **not** applied. No browser pass. Playwright was not run.
+
+### What shipped
+
+- Machine page header keeps the latest reading, source badge, freshness, open incident, and View pipeline while the chart uses the selected window. Tabs, signal, range, live-follow, and a same-app return path stay in the URL. An asset outside the signed-in line is not found.
+- Overview uses an original SVG press or articulated-arm drawing when the profile class says so, otherwise a labelled outline. The caption is “Illustrative model”. Hotspots are signal codes. A confirmed `components` entry may name a component id. The drawing does not assign physical sensor locations. Optional Three.js loads only after “3D view”, renders once, and falls back when WebGL is missing or the context is lost.
+- Telemetry offers 15 min, 1 h, 8 h, and custom ranges, a live-follow switch, cursor text, quality gaps, mode bands, and the approved threshold. Solid segments stop at gaps and bad quality. A dashed forecast starts at the last good point only when the advisory stores a finite slope and estimate. The table is the text alternative. Units are not mixed.
+- Predictions lists valid near-term rows, then learning or blocked targets. The inspector answers what changed, which stored evidence points support it, what to open, and when the estimate expires. A baseline count renders as “42 of 60 baseline readings collected” when those counts exist. R² stays a fit statistic.
+- History is chronological deployments, incidents, mock ticket states, findings, approved or retired lessons, and stored advisories. Configuration lists bindings, limits, and profile notes. Operators see the notes form disabled in the client. The server still authorizes the patch.
+- `GET /v1/ops/assets/{id}/series` adds `mode` from the sample extension. Missing extensions stay null.
+- Plant and machine lists link to `/ops/machines/[id]` and keep a return path.
+
+### Commands and results
+
+| Command | Result |
+| --- | --- |
+| `cd /tmp/kriyant/backend && /tmp/kriyant-venv/bin/pytest -q` | **78 passed** in 8.66s (77 previous + 1 in `test_ops_machine.py`). SQLAlchemy warned that Python 3.12+ deprecates the default SQLite datetime adapter (461 warnings). |
+| `cd /tmp/kriyant/frontend && node --experimental-strip-types --test src/lib/ops/*.test.ts` | **27 passed**. Node warned that `package.json` has no `"type": "module"`. Manifest was not edited. |
+| `npx tsc --noEmit` && `npm run build` | exit 0. Next.js 15.5.31. Routes `/ops/machines/[id]` and `/ops/predictions` are present. |
+| `sha256sum -c docs/ops/baseline-protected-sha256.txt` | all listed protected files **OK** |
+| Postgres | **not run** |
+| Browser, Playwright | **not run**. The orchestrator forbids Playwright. Chart geometry, the India date boundary, gap breaks, and advisory order are covered by `machine.test.ts`. Viewport, no-WebGL, and repeated navigation were not exercised in a browser. |
+
+### Files in this phase
+
+New: `backend/app/v1/ops/machine_view.py`, `backend/tests/test_ops_machine.py`, `frontend/src/lib/ops/machine.ts`, `frontend/src/lib/ops/machine.test.ts`, `frontend/src/components/ops/{MachineDesk,MachineSchematic,TelemetryChart,PredictionsBoard}.tsx`, `frontend/src/app/ops/machines/[id]/page.tsx`, `frontend/src/app/ops/predictions/page.tsx`.
+
+Edited: `backend/app/v1/ops/{telemetry,router}.py`, `frontend/src/lib/ops/{client,nav}.ts`, `frontend/src/lib/ops/scope.test.ts`, `frontend/src/components/ops/{PlantBoard.tsx,ops.module.css}`, this file.
+
+### Routes
+
+`GET /v1/ops/assets/{asset_id}/dossier`. Series responses now include `mode`. App routes `/ops/machines/[id]` and `/ops/predictions`.
+
+### Pending gates
+
+- Apply `002` through `011` on Postgres. No new migration in this phase.
+- Live uvicorn and a browser session at 1440, 1024, and 390, including no-WebGL and a timezone boundary on the chart.
+- Compose `api` still does not serve `/v1`.
+- Walk-forward numbers remain synthetic fixtures.
+
+### Next phase
+
+Phase 13 per the member brief. Keep illustrative drawings off the sensor map, and do not treat an advisory as a ticket.
+
 ## Phase 11 — Explainable anomaly detection and forecasting
 
 Status: **complete** for the advisory worker on isolated SQLite. Results are trend-to-limit estimates and robust-deviation advisories. They are not failure probabilities or remaining-life estimates. No ticket is opened from a statistical deviation. Postgres was **not** applied. No browser pass. Playwright was not run. The machine and prediction screens stay in Phase 12.

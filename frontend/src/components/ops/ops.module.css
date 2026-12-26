@@ -1134,6 +1134,88 @@
   }
 }
 
+.machine,
+.machineSplit,
+.schematic,
+.chartBlock {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.machineHead h2 {
+  margin: 0;
+}
+
+.machineSplit {
+  grid-template-columns: minmax(0, 1.2fr) minmax(220px, 0.8fr);
+}
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+  gap: 16px;
+  align-items: start;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tabs button[aria-selected="true"] {
+  border-color: var(--ops-accent);
+  font-weight: 700;
+}
+
+.schematic,
+.drawing,
+.scene,
+.chart {
+  width: 100%;
+  max-width: 100%;
+  background: var(--ops-surface);
+  border: 1px solid var(--ops-border);
+  border-radius: 8px;
+}
+
+.drawing,
+.scene {
+  min-height: 180px;
+}
+
+.hotspots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hotspots button[aria-pressed="true"] {
+  outline: 2px solid var(--ops-accent);
+  outline-offset: 2px;
+}
+
+.chart {
+  height: auto;
+}
+
+@media (max-width: 1023px) {
+  .machineSplit,
+  .split {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 767px) {
+  .machine {
+    gap: 8px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .rail,
   .root :global(*) {
