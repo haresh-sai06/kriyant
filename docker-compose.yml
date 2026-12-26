@@ -1,0 +1,124 @@
+x-service: &backend
+  build: ./backend
+  restart: unless-stopped
+  environment: &database
+    DATABASE_URL: postgresql+psycopg://kriyant:kriyant_dev_password@postgres:5432/kriyant
+
+x-sarvam: &sarvam
+  DEMO_MOCK_AI: ${DEMO_MOCK_AI:-true}
+  SARVAM_API_KEY: ${SARVAM_API_KEY:-your_sarvam_api_key_here}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: kriyant
+      POSTGRES_PASSWORD: kriyant_dev_password
+      POSTGRES_DB: kriyant
+    volumes:
+      - kriyant_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kriyant -d kriyant"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    <<: *backend
+    command: uvicorn app.services:gateway --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    environment:
+      <<: [*database, *sarvam]
+      CORS_ORIGINS: http://localhost:3000
+      AGENT_SERVICE_URL: http://agent:8000
+      MACHINE_SERVICE_URL: http://machine:8000
+      EXPERIENCE_SERVICE_URL: http://experience:8000
+      PROCESS_SERVICE_URL: http://process:8000
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  agent:
+    <<: *backend
+    command: uvicorn app.services:agent_service --host 0.0.0.0 --port 8000
+    environment:
+      <<: [*database, *sarvam]
+
+  machine:
+    <<: *backend
+    command: uvicorn app.services:machine_service --host 0.0.0.0 --port 8000
+
+  experience:
+    <<: *backend
+    command: uvicorn app.services:experience_service --host 0.0.0.0 --port 8000
+    environment:
+      <<: [*database, *sarvam]
+
+  process:
+    <<: *backend
+    command: uvicorn app.services:process_service --host 0.0.0.0 --port 8000
+    environment:
+      <<: [*database, *sarvam]
+
+  worker:
+    <<: *backend
+    command: python -m app.worker
+    depends_on:
+      api:
+        condition: service_healthy
+
+  mock-erp:
+    build:
+      context: .
+      dockerfile: mock-erp/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8010:8010"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8010/erp/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  runtime-worker:
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    restart: unless-stopped
+    command: python -m worker.main
+    environment:
+      <<: *database
+      V1_DATABASE_URL: postgresql+psycopg://kriyant:kriyant_dev_password@postgres:5432/kriyant
+      MOCK_ERP_URL: http://mock-erp:8010
+      WORKER_POLL_SECONDS: "2"
+      WORKER_HEARTBEAT: /tmp/kriyant-worker-heartbeat
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mock-erp:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "test -s /tmp/kriyant-worker-heartbeat"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  kriyant_pgdata:

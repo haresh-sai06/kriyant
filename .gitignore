@@ -1,0 +1,40 @@
+# Private architecture document (kept out of Git)
+Kriyant_Idea_Architecture.md
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+backend/.env
+frontend/.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Node / Next.js
+node_modules/
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/next-env.d.ts
+.vercel/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Local databases & OS artifacts
+*.db
+*.sqlite3
+.DS_Store
+Thumbs.db
+frontend/tsconfig.tsbuildinfo

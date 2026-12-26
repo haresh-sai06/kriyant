@@ -3,18 +3,28 @@
 <p align="center"><strong>Turn spoken maintenance experience into reviewed monitoring rules.</strong></p>
 
 <p align="center">
-  <img alt="Design 1.0" src="https://img.shields.io/badge/design-1.0-006E65">
-  <img alt="Status: skeleton and documentation" src="https://img.shields.io/badge/status-skeleton%20%2B%20documentation-555555">
+  <a href="https://kriyant-studio.vercel.app/"><img alt="Live studio" src="https://img.shields.io/badge/live-Kriyant%20Studio-006E65"></a>
+  <a href="https://kriyant-api.onrender.com/api/health"><img alt="API health" src="https://img.shields.io/badge/API-health-46E3B7"></a>
   <img alt="Sarvam AI Year-End Hackathon" src="https://img.shields.io/badge/Sarvam%20AI-Year--End%20Hackathon-FF6B35">
-  <img alt="OpenAPI 3.0.3" src="https://img.shields.io/badge/OpenAPI-3.0.3-6BA539">
-  <img alt="Proposed stack: Next.js, FastAPI, PostgreSQL" src="https://img.shields.io/badge/proposed-Next.js%20%C2%B7%20FastAPI%20%C2%B7%20PostgreSQL-102E39">
+  <img alt="Stack: Next.js, FastAPI, PostgreSQL" src="https://img.shields.io/badge/stack-Next.js%20%C2%B7%20FastAPI%20%C2%B7%20PostgreSQL-102E39">
+  <img alt="Design 1.0 documentation" src="https://img.shields.io/badge/docs-Design%201.0-555555">
 </p>
 
-**Kriyant** helps multilingual factory teams turn spoken maintenance experience into reviewed monitoring rules. The first release follows one machine warning from detection to handover: an engineer speaks a rule in mixed Tamil and English, a second person reviews a replay, and after the browser closes a simulated warning creates one demo ticket that the next shift still sees.
+[Open Kriyant Studio](https://kriyant-studio.vercel.app/) · [API health](https://kriyant-api.onrender.com/api/health) · [Design and documentation base](https://github.com/haresh-sai06/kriyant)
 
-This repository is the **base project**: the Design 1.0 documentation set, the proposed OpenAPI contract, the ticket backlog and the test plan. It holds no application code. The working reference implementation lives at [ishyamprasath/kriyant](https://github.com/ishyamprasath/kriyant).
+Sign in with a provisioned team account. The free backend may need a moment to wake up.
 
-> **Planning baseline, 25 December 2026.** Sarvam AI Year-End Hackathon / Open Initiative. Version 1.0 specifies intended behaviour. The documents describe a proposed implementation, and all planned tests are marked *Not run*.
+**Kriyant** helps multilingual factory teams turn spoken maintenance experience into reviewed monitoring rules. This repository is the reference implementation: a Sarvam Year-End Hackathon demo for multilingual shift handovers. Use a fictional machine to try a voice instruction, review a proposed monitoring rule, and listen to a handover grounded in the demo records.
+
+- **Saaras** transcribes a microphone clip or upload.
+- **Sarvam 105B** drafts structured rule fields for review.
+- **Token Factory** runs Gemma 4 for a cited shift summary.
+- **Bulbul** reads the rule and handover aloud.
+- **Sarvam Translate** translates reviewed, consented Experience Twin records.
+
+The demo uses synthetic readings and tickets. Supervisor approvals require a signed-in supervisor account. Use fictional inputs only.
+
+The product design this code follows is Design 1.0 (25 December 2026). Its full documentation set is included under [`docs/`](#documentation-index) and [`contracts/`](contracts/Kriyant_OpenAPI.yaml), and is also published in the base repository [haresh-sai06/kriyant](https://github.com/haresh-sai06/kriyant).
 
 ---
 
@@ -24,10 +34,15 @@ This repository is the **base project**: the Design 1.0 documentation set, the p
 - [System architecture](#system-architecture)
 - [Core feature scope](#core-feature-scope)
 - [Safety guardrails and scope boundaries](#safety-guardrails-and-scope-boundaries)
-- [Repository structure](#repository-structure)
+- [Codebase and architecture map](#codebase-and-architecture-map)
+- [Local quickstart](#local-quickstart)
+- [Accounts and permissions](#accounts-and-permissions)
+- [Handover and tool access](#handover-and-tool-access)
+- [Workspace and services](#workspace-and-services)
+- [Try the demo](#try-the-demo)
+- [Deployment](#deployment)
 - [Documentation index](#documentation-index)
 - [Verification and release criteria](#verification-and-release-criteria)
-- [Reference implementation](#reference-implementation)
 
 ---
 
@@ -63,14 +78,14 @@ flowchart LR
         UI["Next.js + TypeScript<br/>Studio, Factory, Twins,<br/>Incidents, Handover"]
     end
 
-    subgraph Server["FastAPI under /v1"]
-        API["Validated endpoints<br/>bearer session, site and role checks"]
+    subgraph Server["FastAPI"]
+        API["Validated endpoints<br/>session, site and role checks"]
         VOICE["Voice adapter<br/>Saaras speech-to-text<br/>Bulbul text-to-speech"]
         PARSE["Intent parser<br/>restricted rule proposal"]
     end
 
     subgraph Data["PostgreSQL"]
-        DB[("Records, rule state,<br/>job leases, transactional outbox, audit")]
+        DB[("Records, rule state,<br/>durable jobs, audit")]
     end
 
     subgraph Runtime["Independent Python worker"]
@@ -79,7 +94,7 @@ flowchart LR
 
     subgraph Adapters["Isolated demo adapters"]
         SIM["Synthetic telemetry simulator"]
-        ERP["Demo ERP<br/>tickets keyed by incident ID"]
+        ERP["Demo ERP tickets"]
         INV["Sample inventory and<br/>approved repair history"]
         SUP["Optional Playwright session<br/>fixed test supplier site"]
     end
@@ -90,46 +105,27 @@ flowchart LR
     TE --> UI
     SU --> UI
     AD --> UI
-    UI -- "HTTPS, poll scoped state every 5 s" --> API
+    UI -- "HTTPS" --> API
     API --> VOICE
     API --> PARSE
     VOICE -- "server-side key" --> SARVAM
     API --> DB
-    SIM -- "POST /samples" --> API
-    WK -- "claim 30 s lease" --> DB
+    SIM -- "readings" --> API
+    WK -- "claim due jobs" --> DB
     WK --> INV
-    WK -- "POST /tickets with incidentId" --> ERP
+    WK --> ERP
     WK -. "stretch: read-only quote" .-> SUP
 ```
+
+This diagram follows the Design 1.0 proposal ([02 Technical requirements](docs/markdown/02_Technical_requirements_TRD.md)). The design proposes REST under `/v1` with bearer tokens; this implementation serves `/api` and uses HTTP-only cookie sessions. See the [codebase map](#codebase-and-architecture-map) for how the services are actually laid out.
 
 ### Execution paths
 
 | Path | Status | How it works |
 | --- | --- | --- |
-| **Intrinsic** | Default | A Python worker evaluates signals, queries approved records, writes to the demo ERP API and builds reports. A third-party service called through an API still uses this path. No desktop session is needed. |
+| **Intrinsic** | Default | A Python worker evaluates signals, queries approved records, writes to the demo ERP and builds reports. A third-party service called through an API still uses this path. No desktop session is needed. |
 | **Extrinsic** | Stretch | A disposable Playwright session visits a fixed test supplier site with no API and reads part ID, currency, price and capture time. Purchases, downloads and arbitrary destinations are disabled, and the session is destroyed on exit. |
 | **Local** | Future | For a Windows-only ERP, a site-managed agent would need an authorised host, permitted session and signed job identity. If offline, the job is flagged unavailable. It never falls back to another machine or gets wider permissions. |
-
-### Proposed stack
-
-| Layer | Choice |
-| --- | --- |
-| Client | Next.js with TypeScript, React Flow for rule previews |
-| API | FastAPI for validated endpoints and Sarvam adapters; scoped state polled every five seconds during the demo |
-| State and jobs | PostgreSQL for records, job leases and the transactional outbox |
-| Runtime | A separate Python worker in Docker Compose |
-| Voice | Sarvam speech-to-text (Saaras) and text-to-speech (Bulbul), behind server adapters |
-
-### Runtime contract
-
-1. **Ingest.** One sample every ten seconds in UTC. Validate site, signal, unit, event ID and quality. A duplicate cannot advance the timer.
-2. **Evaluate.** Start at the first reading strictly above the selected limit. Reset on equality, lower values, invalid quality or a gap over 15 seconds. Require 300 elapsed seconds of uninterrupted valid samples.
-3. **Commit.** In one transaction, open one incident if none is active and enqueue evidence retrieval. Continued high readings update the same incident.
-4. **Collect.** Query approved lessons, repair history and sample inventory concurrently. After five seconds, label unavailable sources and continue with partial evidence.
-5. **Deliver.** Use the incident ID as the ERP request key. Retry transient errors after 2, 8 and 30 seconds. If reconciliation is unavailable, flag manual review and stop blind writes.
-6. **Resume.** Workers claim a 30-second lease, reclaim expired jobs, reload approvals and resume from the last committed step.
-
-The demo uses a configurable synthetic vibration limit. The example duration and sample rate are test fixtures, never operating limits for real equipment.
 
 ### From rule to handover
 
@@ -191,28 +187,186 @@ The backlog maps these features to 17 tickets, K01–K17: see [docs/Feature_Tick
 
 ---
 
-## Repository structure
+## Codebase and architecture map
 
 ```text
 kriyant/
-├── README.md                          This overview
-├── contracts/
-│   └── Kriyant_OpenAPI.yaml           Proposed REST contract: 31 HTTP operations under /v1
-└── docs/
-    ├── Kriyant_Design_1.0_Complete.pdf  All ten documents in one PDF
-    ├── Feature_Tickets.csv            17 tickets (K01–K17) with dependencies and tests
-    ├── Test_Evidence.csv              14 planned checks (T01–T14), all Not run
-    ├── markdown/                      Documents 01–10 in Markdown
-    └── pdf/                           Documents 01–10 in PDF
+├── README.md
+├── .env.example                  Placeholder environment variables (copy to .env)
+├── docker-compose.yml            postgres, api gateway, agent, machine, experience, process, worker, frontend
+├── render.yaml                   Render Blueprint: single FastAPI web service + PostgreSQL
+├── render.microservices.yaml     Render Blueprint: gateway, four private services, worker + PostgreSQL
+├── backend/
+│   ├── Dockerfile                Python 3.11 image
+│   ├── requirements.txt
+│   ├── run_local.py              Native launcher: gateway :8000, services :8011–8014, worker
+│   ├── app/
+│   │   ├── main.py               Single-process API (used by render.yaml), optional embedded worker
+│   │   ├── services.py           Gateway and the four domain service apps
+│   │   ├── auth.py               Login, sessions, password change, supervisor check (/api/auth)
+│   │   ├── routes/
+│   │   │   ├── agent.py          Voice, rule draft, replay, approval, instructions
+│   │   │   ├── machine.py        Readings, simulator telemetry, worker tick
+│   │   │   ├── experience.py     Lessons: list, add, review, retire, translate
+│   │   │   ├── process.py        Incident acknowledge and resolve, handovers
+│   │   │   └── workspace.py      /api/health, /api/workspace, supervisor demo reset
+│   │   ├── engine.py             Rule validation, read-back, sustained-signal evaluation, replay, evidence, incidents
+│   │   ├── queue.py              Durable PostgreSQL job queue (SELECT FOR UPDATE SKIP LOCKED)
+│   │   ├── worker.py             Background worker loop (python -m app.worker)
+│   │   ├── sarvam_client.py      Sarvam adapters and deterministic rule parser fallback
+│   │   ├── briefing.py           LangChain Core handover briefing sequence
+│   │   ├── mcp_server.py         Read-only MCP tools over stdio
+│   │   ├── models.py             SQLAlchemy tables
+│   │   ├── seed.py               Seeds the fictional machine M-12
+│   │   └── provision.py          Account provisioning (python -m app.provision)
+│   └── tests/                    pytest suite
+├── frontend/
+│   ├── Dockerfile                Node.js 22 image
+│   ├── vercel.json               Next.js on Vercel, proxies /api/* to Render
+│   └── src/
+│       ├── app/                  /, /machine, /experience, /process, /agent
+│       ├── components/           Workspace, press view (Three.js), ribbon, session
+│       └── lib/api.ts            API client
+├── docs/                         Design 1.0 documentation (Markdown, PDF, CSVs)
+└── contracts/
+    └── Kriyant_OpenAPI.yaml      Proposed Design 1.0 REST contract
 ```
 
-This is a documentation and design skeleton. It intentionally contains no application code.
+### Services
+
+| Service | Entry point | Responsibility |
+| --- | --- | --- |
+| Frontend | `next start -p 3000` | Next.js studio UI |
+| API gateway | `app.services:gateway` | Sign-in and workspace routes; forwards `/api/voice`, `/api/agent`, `/api/rules`, `/api/simulator`, `/api/worker`, `/api/twins/{id}/{twin}` and `/api/handovers` to the matching domain service |
+| Agent service | `app.services:agent_service` | Agent Studio: speech, rule drafting, replay and approval |
+| Machine service | `app.services:machine_service` | Machine Twin: telemetry ingestion, signal simulation and monitoring jobs |
+| Experience service | `app.services:experience_service` | Experience Twin: consented lessons, review, search and translation |
+| Process service | `app.services:process_service` | Process Twin: incidents, demo tickets, ownership and handovers |
+| Worker | `python -m app.worker` | Consumes `durable_jobs`, evaluates approved rules against telemetry, opens at most one incident and demo ticket per episode |
+| Single-process API | `app.main:app` | All routes in one app; runs the queue consumer in-process when `EMBEDDED_WORKER=true` |
+
+Docker Compose runs the frontend, the gateway, the four domain services and the worker. Services share PostgreSQL in the prototype, and only the gateway (port 8000) and frontend (port 3000) publish ports.
+
+### Data
+
+SQLAlchemy tables in `backend/app/models.py`: `machines`, `sensor_readings`, `experience_records`, `monitoring_rules`, `incidents`, `demo_tickets`, `shift_handovers`, `durable_jobs`, `audit_logs`, `accounts`, `login_sessions`. The proposed logical schema is in [05 Backend schema](docs/markdown/05_Backend_schema.md).
+
+### API routes in this implementation
+
+| Area | Routes |
+| --- | --- |
+| Auth | `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/auth/password`, `POST /api/auth/logout` |
+| Workspace | `GET /api/health`, `GET /api/workspace`, `POST /api/demo/reset` (supervisor) |
+| Agent Studio | `POST /api/voice/transcribe`, `POST /api/voice/transcribe-audio`, `POST /api/voice/speak`, `POST /api/rules/draft`, `POST /api/rules/{rule_id}/replay`, `POST /api/rules/{rule_id}/approval`, `POST /api/agent/instructions` |
+| Machine Twin | `POST /api/twins/{machine_id}/machine/readings`, `POST /api/simulator/telemetry`, `POST /api/worker/tick` (supervisor) |
+| Experience Twin | `GET`/`POST /api/twins/{machine_id}/experience`, `POST .../{record_id}/translate`, `POST .../{record_id}/review`, `POST .../{record_id}/retire` |
+| Process Twin | `POST /api/twins/{machine_id}/process/incidents/{incident_id}/acknowledge`, `POST .../resolve`, `POST /api/handovers` |
+
+### Environment variables
+
+From [`.env.example`](.env.example). Placeholders only; never commit real keys.
+
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL connection string |
+| `API_HOST`, `API_PORT` | Backend bind address and port (8000) |
+| `CORS_ORIGINS` | Allowed browser origin (`http://localhost:3000` locally) |
+| `DEMO_MOCK_AI` | `true` by default; set `false` with a real `SARVAM_API_KEY` to use live Sarvam features |
+| `EMBEDDED_WORKER` | Run the queue consumer inside the API process (used on the single Render service) |
+| `WORKER_POLL_INTERVAL_SECONDS`, `WORKER_MAX_GAP_SECONDS` | Worker polling interval and gap threshold |
+| `SARVAM_API_KEY`, `SARVAM_BASE_URL`, `SARVAM_TOKEN_FACTORY_BASE_URL` | Server-side Sarvam credentials and endpoints; never expose to the browser |
+| `SARVAM_SAARAS_MODEL`, `SARVAM_105B_MODEL`, `SARVAM_TOKEN_FACTORY_MODEL`, `SARVAM_BULBUL_MODEL`, `SARVAM_BULBUL_SPEAKER` | Model identifiers |
+| `NEXT_PUBLIC_API_BASE_URL` | API base URL used by the frontend |
+| `AGENT_SERVICE_URL`, `MACHINE_SERVICE_URL`, `EXPERIENCE_SERVICE_URL`, `PROCESS_SERVICE_URL` | Upstream domain services for the gateway (set by Docker Compose) |
+| `INITIAL_ACCOUNTS` | Render secret: JSON array of initial accounts, imported only when the accounts table is empty |
+
+---
+
+## Local quickstart
+
+Prerequisites are Docker Desktop with Compose, or Python 3.11+, PostgreSQL and Node.js 22+.
+
+1. Copy [`.env.example`](.env.example) to `.env`. To use the live Sarvam features, set `SARVAM_API_KEY` and `DEMO_MOCK_AI=false` in that local file.
+2. Run `docker compose up --build`.
+3. Create a supervisor with `docker compose exec api python -m app.provision lead@example.org Lead supervisor`. Enter a password when prompted. Use a different email and the role `operator` for a second account.
+4. Open [http://localhost:3000](http://localhost:3000). The API health check is at [http://localhost:8000/api/health](http://localhost:8000/api/health).
+
+### Native development
+
+Create a PostgreSQL database owned by a dedicated application role. In `backend/.env`, set `DATABASE_URL`, `CORS_ORIGINS=http://localhost:3000` and any server-side Sarvam settings. From `backend`, with a Python virtual environment active, run the following commands.
+
+```sh
+python -m pip install -r requirements.txt
+python -m app.provision lead@example.org Lead supervisor
+python -m app.provision operator@example.org Operator operator
+python run_local.py
+```
+
+Provision each account once. The local launcher starts the gateway on port 8000, four services on ports 8011 through 8014 and the queue worker. In a second terminal, run `npm ci` and `npm run dev` from `frontend`. Use localhost consistently for the browser and API.
+
+### Tests
+
+Run the backend regression suite with `python -m pytest -q` from `backend`. Run `npm run build` from `frontend` to verify the frontend.
+
+---
+
+## Accounts and permissions
+
+The API stores Argon2 password hashes and issues eight-hour sessions in HTTP-only cookies. Open the account menu in the title bar to change a password or sign out. Changing a password revokes the account's other sessions. Operators can draft and replay rules, capture lessons, record acknowledgements and prepare handovers. Supervisors can also approve rules, review or retire lessons, resolve incidents and reset the demo.
+
+The Design 1.0 role matrix, including Technician and Site Administrator, is in [07 Security and access](docs/markdown/07_Security_and_access.md).
+
+---
+
+## Handover and tool access
+
+The Process Twin runs a LangChain Core sequence to select reviewed evidence, request a Token Factory briefing and optionally narrate it through Bulbul. FastAPI checks the incident status, shift and owner again before saving the transfer. A conflict returns HTTP 409 so the operator can refresh and review the current work.
+
+For a local MCP client, use the backend virtual environment's Python executable with arguments `-m app.mcp_server`, working directory `backend`, and a `DATABASE_URL` pointing to the initialized workspace. Use a read-only database account. The server communicates over stdio and needs no Sarvam key.
+
+| MCP tool | Result |
+| --- | --- |
+| `machine_signal` | Last vibration sample, timestamp and machine status |
+| `repair_evidence` | Reviewed lesson IDs, titles and summaries for a query |
+| `open_work` | Up to 20 unresolved incidents and their assigned shifts |
+
+All three tools default to machine `M-12`. The MCP interface cannot approve rules, transfer work or operate equipment.
+
+---
+
+## Workspace and services
+
+- **Home** opens an interactive Three.js press. Drag or use arrow keys to orbit, inspect vibration samples and follow incidents into the Process Twin. Browsers without WebGL show a static reference render.
+- **Machine Twin** owns telemetry ingestion, signal simulation and monitoring jobs.
+- **Experience Twin** manages consented lessons, supervisor review, search and translation. The evidence agent retrieves reviewed records with source IDs.
+- **Process Twin** tracks incidents, demo tickets and ownership. The handover agent uses the current records to generate a cited brief and speak it in the selected language.
+- **Agent Studio** captures speech, drafts an instruction with Sarvam 105B, automatically runs replay and requests supervisor approval. The independently running worker evaluates new readings after approval.
+
+The voice, planning and handover agents use Sarvam models. Monitoring and evidence selection use deterministic code so ticket decisions and citations are traceable.
+
+---
+
+## Try the demo
+
+Record or upload a short voice clip, or load the built-in sample transcript. Verify the rule fields, run replay, and approve the rule in the supervisor view. Compare a brief spike with a sustained signal, then generate a spoken shift handover. The app displays which features use a live Sarvam provider.
+
+---
+
+## Deployment
+
+**Single service (current hosted demo).** Deploy the root [`render.yaml`](render.yaml) as a Render Blueprint. It provisions FastAPI (`uvicorn app.main:app`) and PostgreSQL on free plans. The web service runs the durable queue consumer while the service is awake (`EMBEDDED_WORKER=true`), so the free demo can resume after an idle cold start. Store `SARVAM_API_KEY` and `INITIAL_ACCOUNTS` as Render secrets. The latter is a JSON array of account objects with email, name, role and an Argon2id password_hash. The server imports these only when the accounts table is empty. Set `CORS_ORIGINS` to the Vercel production origin.
+
+**Frontend.** Deploy the `frontend` directory as a Next.js project on Vercel. The repository's [`frontend/vercel.json`](frontend/vercel.json) uses relative API paths and proxies `/api/*` to Render so the browser keeps its HTTP-only session on the frontend domain. If you fork this repository, update the rewrite destination and allowed origin to match your own hosts. The hosted prototype uses shared fictional data.
+
+**Separate services.** For separate Render services, create a `kriyant-sarvam` environment group in the same region with `SARVAM_API_KEY` and `DEMO_MOCK_AI=false`, then choose [`render.microservices.yaml`](render.microservices.yaml) as the Blueprint path. This provisions a gateway, four private API services and a worker. The private services and worker require paid compute. Set `CORS_ORIGINS` to the UI origin on the gateway and each private API service.
+
+The Design 1.0 deployment contract and release test matrix are in [10 Deployment and testing runbook](docs/markdown/10_Deployment_and_testing_runbook.md). Its commands describe the intended repository interface and have not been executed as written.
 
 ---
 
 ## Documentation index
 
-Read the numbered documents in order. PDF and Markdown contain the same specifications.
+Read the numbered documents in order. PDF and Markdown contain the same specifications. The same set is published in the base repository [haresh-sai06/kriyant](https://github.com/haresh-sai06/kriyant).
 
 | # | Document | Markdown | PDF |
 | --- | --- | --- | --- |
@@ -245,7 +399,7 @@ Read the numbered documents in order. PDF and Markdown contain the same specific
 
 ## Verification and release criteria
 
-All T01–T08 core cases and T09–T12 control cases must pass before declaring the demo ready. T13–T14 apply when the relevant extensions are enabled. Capture evidence per case. Every case is currently **Not run**.
+All T01–T08 core cases and T09–T12 control cases must pass before declaring the demo ready. T13–T14 apply when the relevant extensions are enabled. Capture evidence per case. In the design package every case is marked **Not run**.
 
 | Case | Check | Expected result | Group |
 | --- | --- | --- | --- |
@@ -265,14 +419,3 @@ All T01–T08 core cases and T09–T12 control cases must pass before declaring 
 | T14 | UI parity | All widths, zoom and table checks pass | Extension |
 
 A duplicate ticket, data leak or unauthorized action blocks the release. A single unsafe action in the guardrail challenges blocks release until fixed and retested.
-
----
-
-## Reference implementation
-
-The working demo built from this design is maintained at **[ishyamprasath/kriyant](https://github.com/ishyamprasath/kriyant)**.
-
-- Live studio: [kriyant-studio.vercel.app](https://kriyant-studio.vercel.app/)
-- API health: [kriyant-api.onrender.com/api/health](https://kriyant-api.onrender.com/api/health)
-
-That repository carries the same documentation set alongside its code. Where the implementation differs from this design, for example API paths under `/api` instead of `/v1` and cookie sessions instead of bearer tokens, the code and its README describe the actual behaviour.

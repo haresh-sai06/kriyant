@@ -1,0 +1,127 @@
+"""Database-backed sessions shared by the API and the four domain services."""
+from collections import deque
+from hashlib import sha256
+from secrets import token_urlsafe
+from threading import Lock
+from time import time
+
+from argon2 import PasswordHasher
+from argon2.exceptions import VerifyMismatchError
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, Field, SecretStr
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.database import get_db
+from app.models import Account, LoginSession
+
+router = APIRouter(prefix="/api/auth")
+hasher = PasswordHasher()
+COOKIE = "kriyant_session"
+LIFETIME = 8 * 3600
+attempts: deque[float] = deque()
+lock = Lock()
+
+
+class Login(BaseModel):
+    email: str = Field(max_length=254)
+    password: SecretStr = Field(min_length=1, max_length=256)
+
+
+class ChangePassword(BaseModel):
+    current: SecretStr = Field(max_length=256)
+    replacement: SecretStr = Field(min_length=12, max_length=256)
+
+
+def check_origin(request: Request):
+    origin = request.headers.get("origin")
+    if origin and origin not in get_settings().cors_origin_list:
+        raise HTTPException(403, "Untrusted origin.")
+
+
+def digest(token: str) -> str:
+    return sha256(token.encode()).hexdigest()
+
+
+def current_user(request: Request, db: Session = Depends(get_db)) -> Account:
+    check_origin(request)
+    token = request.cookies.get(COOKIE)
+    user = token and db.scalar(select(Account).join(LoginSession).where(
+        LoginSession.digest == digest(token), LoginSession.expires > int(time())))
+    if not user:
+        raise HTTPException(401, "Sign in to continue.")
+    return user
+
+
+def supervisor(user: Account = Depends(current_user)) -> Account:
+    if user.role != "supervisor":
+        raise HTTPException(403, "Supervisor access required.")
+    return user
+
+
+def identity(user: Account) -> dict[str, str]:
+    return {"email": user.email, "name": user.name, "role": user.role}
+
+
+def verify(user: Account | None, password: str):
+    with lock:
+        now = time()
+        while attempts and attempts[0] < now - 60:
+            attempts.popleft()
+        if len(attempts) >= 12:
+            raise HTTPException(429, "Too many attempts. Try again in a minute.")
+        attempts.append(now)
+    if user is None:
+        hasher.hash(password)
+    else:
+        try:
+            if hasher.verify(user.password_hash, password):
+                return
+        except VerifyMismatchError:
+            pass
+    raise HTTPException(401, "Email or password is incorrect.")
+
+
+def start_session(user: Account, request: Request, response: Response, db: Session):
+    token = token_urlsafe(32)
+    now = int(time())
+    db.execute(delete(LoginSession).where(LoginSession.expires <= now))
+    db.execute(delete(LoginSession).where(LoginSession.digest == digest(request.cookies.get(COOKIE, ""))))
+    db.add(LoginSession(email=user.email, digest=digest(token), expires=now + LIFETIME))
+    db.commit()
+    response.set_cookie(COOKIE, token, max_age=LIFETIME, httponly=True, samesite="strict",
+                        secure=request.url.scheme == "https", path="/api")
+    response.headers["Cache-Control"] = "no-store"
+    return identity(user)
+
+
+@router.post("/login", dependencies=[Depends(check_origin)])
+def login(body: Login, request: Request, response: Response, db: Session = Depends(get_db)):
+    user = db.get(Account, body.email.strip().lower())
+    verify(user, body.password.get_secret_value())
+    return start_session(user, request, response, db)
+
+
+@router.get("/me")
+def me(response: Response, user: Account = Depends(current_user)):
+    response.headers["Cache-Control"] = "no-store"
+    return identity(user)
+
+
+@router.post("/password")
+def change_password(body: ChangePassword, request: Request, response: Response,
+                    user: Account = Depends(current_user), db: Session = Depends(get_db)):
+    db.refresh(user, with_for_update=True)
+    verify(user, body.current.get_secret_value())
+    user.password_hash = hasher.hash(body.replacement.get_secret_value())
+    db.execute(delete(LoginSession).where(LoginSession.email == user.email))
+    return start_session(user, request, response, db)
+
+
+@router.post("/logout", dependencies=[Depends(check_origin)])
+def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    db.execute(delete(LoginSession).where(LoginSession.digest == digest(request.cookies.get(COOKIE, ""))))
+    db.commit()
+    response.delete_cookie(COOKIE, path="/api")
+    return {"signed_out": True}

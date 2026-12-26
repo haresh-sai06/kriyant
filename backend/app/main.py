@@ -1,0 +1,99 @@
+from asyncio import to_thread
+from collections import deque
+from contextlib import asynccontextmanager
+from threading import Event, Lock, Thread
+from time import monotonic
+
+from app import auth
+from fastapi import Depends, FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.config import get_settings
+from app.database import SessionLocal, init_db
+from app.dependencies import get_sarvam_client as get_sarvam_client
+from app.provision import bootstrap_accounts
+from app.routes import agent, experience, machine, process, workspace
+from app.seed import seed_demo_data
+from app.v1.errors import V1Error, v1_error_response
+from app.v1.routes_access_shifts import router as v1_access_shifts_router
+from app.v1.routes_handovers import router as v1_handovers_router
+from app.v1.routes_incidents import router as v1_incidents_router
+from app.v1.store import init_v1
+from app.worker import run_worker_loop
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    init_db()
+    init_v1()
+    with SessionLocal() as db:
+        seed_demo_data(db)
+        bootstrap_accounts(db)
+    if not get_settings().embedded_worker:
+        yield
+        return
+    stop = Event()
+    worker = Thread(target=run_worker_loop, args=(stop,), daemon=True)
+    worker.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        await to_thread(worker.join, 5)
+
+
+settings = get_settings()
+app = FastAPI(
+    title="Kriyant — Voice-Programmable Factory Memory API",
+    version="0.1.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list or ["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+live_ai_paths = frozenset({"/api/voice/transcribe-audio", "/api/voice/speak", "/api/rules/draft", "/api/agent/instructions", "/api/handovers"})
+live_ai_requests: deque[float] = deque()
+live_ai_lock = Lock()
+
+
+@app.middleware("http")
+async def limit_live_ai_requests(request: Request, call_next):
+    path = request.url.path.rstrip("/")
+    live_request = path in live_ai_paths or (path.startswith("/api/twins/") and path.endswith("/translate"))
+    if settings.has_live_sarvam_key and request.method == "POST" and live_request:
+        now = monotonic()
+        with live_ai_lock:
+            while live_ai_requests and now - live_ai_requests[0] >= 3600:
+                live_ai_requests.popleft()
+            if len(live_ai_requests) >= 60:
+                return JSONResponse({"detail": "The shared demo has reached its hourly voice and AI limit."}, status_code=429)
+            live_ai_requests.append(now)
+    return await call_next(request)
+
+@app.exception_handler(V1Error)
+async def handle_v1_error(request: Request, exc: V1Error):
+    return v1_error_response(request, exc)
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_validation_error(request: Request, exc: RequestValidationError):
+    if request.url.path.startswith("/v1"):
+        return v1_error_response(request, V1Error(422, "invalid", "Invalid fields."))
+    return await request_validation_exception_handler(request, exc)
+
+
+app.include_router(auth.router)
+app.include_router(workspace.router)
+app.include_router(v1_access_shifts_router)
+app.include_router(v1_incidents_router)
+app.include_router(v1_handovers_router)
+for domain in (agent, machine, experience, process):
+    app.include_router(domain.router, dependencies=[Depends(auth.current_user)])

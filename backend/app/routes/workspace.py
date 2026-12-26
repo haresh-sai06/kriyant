@@ -1,0 +1,210 @@
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import delete, func, select, text
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app import auth
+from app.database import get_db
+from app.engine import ensure_utc
+from app.models import AuditLog, DemoTicket, DurableJob, ExperienceRecord, Incident, Machine, MonitoringRule, SensorReading, ShiftHandover
+from app.schemas import HandoverOut, RuleOut
+from app.seed import seed_demo_data
+
+router = APIRouter()
+
+
+@router.get("/api/health")
+def health(db: Session = Depends(get_db)) -> dict[str, Any]:
+    db.execute(text("SELECT 1"))
+    cfg = get_settings()
+    pending_jobs = db.scalar(
+        select(func.count()).select_from(DurableJob).where(DurableJob.status == "pending")
+    )
+    return {
+        "status": "ok",
+        "database": "connected",
+        "database_engine": db.get_bind().dialect.name,
+        "pending_jobs": pending_jobs or 0,
+        "sarvam_mode": "live" if cfg.has_live_sarvam_key else "demo_fallback",
+        "models": {
+            "saaras": cfg.sarvam_saaras_model,
+            "rule_draft": cfg.sarvam_105b_model,
+            "token_factory_handover": cfg.sarvam_token_factory_model,
+            "bulbul": cfg.sarvam_bulbul_model,
+        },
+    }
+
+
+@router.get("/api/workspace", dependencies=[Depends(auth.current_user)])
+def get_workspace(machine_id: str = "M-12", db: Session = Depends(get_db)) -> dict[str, Any]:
+    machine = db.get(Machine, machine_id)
+    if machine is None:
+        raise HTTPException(status_code=404, detail="Machine not found.")
+
+    rules = db.scalars(
+        select(MonitoringRule)
+        .where(MonitoringRule.machine_id == machine_id)
+        .order_by(MonitoringRule.id.desc())
+        .limit(10)
+    ).all()
+    readings = db.scalars(
+        select(SensorReading)
+        .where(SensorReading.machine_id == machine_id)
+        .order_by(SensorReading.recorded_at.desc(), SensorReading.id.desc())
+        .limit(50)
+    ).all()
+    experience = db.scalars(
+        select(ExperienceRecord)
+        .where(ExperienceRecord.machine_id == machine_id, ExperienceRecord.record_type != "retired_lesson")
+        .order_by(ExperienceRecord.id.asc())
+    ).all()
+    incidents = db.scalars(
+        select(Incident)
+        .where(Incident.machine_id == machine_id)
+        .order_by(Incident.id.desc())
+        .limit(10)
+    ).all()
+    tickets = db.scalars(
+        select(DemoTicket)
+        .where(DemoTicket.machine_id == machine_id)
+        .order_by(DemoTicket.id.desc())
+        .limit(10)
+    ).all()
+    handovers = db.scalars(
+        select(ShiftHandover)
+        .where(ShiftHandover.machine_id == machine_id)
+        .order_by(ShiftHandover.id.desc())
+        .limit(5)
+    ).all()
+    jobs = db.scalars(
+        select(DurableJob).order_by(DurableJob.id.desc()).limit(12)
+    ).all()
+    audit_logs = db.scalars(
+        select(AuditLog).order_by(AuditLog.id.desc()).limit(20)
+    ).all()
+    acknowledgements = db.scalars(select(AuditLog).where(
+        AuditLog.entity_type == "incident", AuditLog.action == "incident_acknowledged",
+        AuditLog.entity_id.in_([str(incident.id) for incident in incidents]),
+    )).all()
+    acknowledged_by = {item.entity_id: item.actor for item in acknowledgements}
+
+    cfg = get_settings()
+    return {
+        "sarvam_mode": "live" if cfg.has_live_sarvam_key else "demo_fallback",
+        "machine": {
+            "id": machine.id,
+            "name": machine.name,
+            "line": machine.line,
+            "status": machine.status,
+            "approved_limits": machine.approved_limits_json,
+            "allowed_actions": machine.allowed_actions_json,
+        },
+        "rules": [RuleOut.model_validate(r).model_dump() for r in rules],
+        "readings": [
+            {
+                "id": r.id,
+                "metric": r.metric,
+                "value": r.value,
+                "recorded_at": ensure_utc(r.recorded_at).isoformat(),
+                "source": r.source,
+            }
+            for r in reversed(readings)
+        ],
+        "experience_records": [
+            {
+                "id": e.id,
+                "title": e.title,
+                "summary": e.summary if e.consent_granted else "",
+                "author_name": e.author_name,
+                "language_code": e.language_code,
+                "record_type": e.record_type,
+                "consent_granted": e.consent_granted,
+                "reviewed_by": e.reviewed_by,
+                "tags": e.tags_json,
+            }
+            for e in experience
+        ],
+        "incidents": [
+            {
+                "id": inc.id,
+                "incident_key": inc.incident_key,
+                "rule_id": inc.rule_id,
+                "status": inc.status,
+                "metric": inc.metric,
+                "peak_value": inc.peak_value,
+                "sustained_seconds": inc.sustained_seconds,
+                "window_start": inc.window_start.isoformat(),
+                "window_end": inc.window_end.isoformat(),
+                "evidence_citations": inc.evidence_citations_json,
+                "alert_message": inc.alert_message,
+                "assigned_shift": inc.assigned_shift,
+                "owner_name": inc.owner_name,
+                "acknowledged_by": acknowledged_by.get(str(inc.id)),
+                "created_at": inc.created_at.isoformat(),
+            }
+            for inc in incidents
+        ],
+        "tickets": [
+            {
+                "id": t.id,
+                "ticket_key": t.ticket_key,
+                "ticket_number": t.ticket_number,
+                "incident_id": t.incident_id,
+                "priority": t.priority,
+                "title": t.title,
+                "description": t.description,
+                "evidence": t.evidence_json,
+                "status": t.status,
+                "external_system": t.external_system,
+                "created_at": t.created_at.isoformat(),
+            }
+            for t in tickets
+        ],
+        "handovers": [HandoverOut.model_validate(h).model_dump() for h in handovers],
+        "jobs": [
+            {
+                "id": j.id,
+                "job_type": j.job_type,
+                "status": j.status,
+                "attempts": j.attempts,
+                "locked_by": j.locked_by,
+                "last_error": j.last_error,
+                "result": j.result_json,
+                "created_at": j.created_at.isoformat(),
+            }
+            for j in jobs
+        ],
+        "audit_logs": [
+            {
+                "id": a.id,
+                "actor": a.actor,
+                "role": a.role,
+                "action": a.action,
+                "entity_type": a.entity_type,
+                "entity_id": a.entity_id,
+                "details": a.details_json,
+                "created_at": a.created_at.isoformat(),
+            }
+            for a in audit_logs
+        ],
+    }
+
+
+@router.post("/api/demo/reset", dependencies=[Depends(auth.supervisor)])
+def reset_demo(db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Reset transactional demo state while keeping seeded Machine 12 and Experience Twin."""
+    db.execute(delete(ShiftHandover))
+    db.execute(delete(DemoTicket))
+    db.execute(delete(Incident))
+    db.execute(delete(DurableJob))
+    db.execute(delete(MonitoringRule))
+    db.execute(delete(SensorReading))
+    db.execute(delete(AuditLog))
+    machine = db.get(Machine, "M-12")
+    if machine is not None:
+        machine.status = "nominal"
+    db.commit()
+    seed_demo_data(db)
+    return {"reset": True, "machine_id": "M-12"}
