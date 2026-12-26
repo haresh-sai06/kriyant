@@ -107,6 +107,18 @@ Successful responses set `X-Request-Id` and `X-Data-Provenance`. Bodies include 
 
 Feature flags after Phase 02: `ops.context`, `ops.connections`, `ops.discovery`, and `ops.jobs` are true. Phase 03 sets `ops.ingest` true. `ops.pipelines` and `ops.forecasts` stay false.
 
+### Phase 05
+
+| Method | Path | Role | Result |
+| --- | --- | --- | --- |
+| GET | `/v1/ops/discoveries/{id}` | reader | Grouped devices, exact/suggested/unresolved bands, completion counts. |
+| PATCH | `/v1/ops/candidates/{id}` | curator | Optimistic `expectedRevision`. Unit correction, include, or ignore with reason. |
+| POST | `/v1/ops/discoveries/{id}/confirm` | curator | Confirmed mappings only. Partial results. Production ack is separate from bindings. |
+| GET, PATCH | `/v1/ops/assets/{id}/profile` | reader / curator | Profile revision, untrusted manual excerpts, no external model. |
+| POST | `/v1/ops/assets/analyze` | curator | One `asset.analyze` job per profile revision. Deduplicated. |
+
+Migration `005_ops_discovery.sql` adds review columns and `ops_approvals`. A remap sets pending approvals to `invalidated`. `sim.observe` writes samples for active bindings and does not evaluate rules. Suggested topology stays in `connections.setup_json` with `reviewed: false` until a later review.
+
 ## Phase 03 — intake, readings, jobs
 
 External `POST /v1/ops/telemetry/batches` accepts only a machine-client bearer token, and only when `OPS_MACHINE_INTAKE=enabled`. A persona subject is `403 forbidden` and is never a producer. Until that environment variable is set, the route returns `403 dependency_offline`. The local simulator calls `accept_batch` in process and does not use the HTTP gate.

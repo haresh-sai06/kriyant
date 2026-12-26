@@ -11,7 +11,7 @@ Limits (also enforced in tests):
 - ``MAX_EVENTS`` = 50 events in one batch
 - ``MAX_FUTURE_SKEW_S`` = 120 seconds after server time
 - value must be finite and fit ``Numeric(12, 4)`` after conversion
-- documented unit conversions only: ``in/s`` and ``mm/s`` by factor 25.4
+- documented unit conversions: ``in/s`` and ``mm/s`` by 25.4, ``mA`` and ``A`` by 1000
 
 One accepted sample exists per signal per observation instant. A later event
 at or before that instant is quarantined. An identical namespaced event id is
@@ -51,6 +51,8 @@ QUALITIES = frozenset({"good", "bad", "uncertain"})
 CONVERSIONS: dict[tuple[str, str], Decimal] = {
     ("in/s", "mm/s"): Decimal("25.4"),
     ("mm/s", "in/s"): Decimal(1) / Decimal("25.4"),
+    ("mA", "A"): Decimal("0.001"),
+    ("A", "mA"): Decimal("1000"),
 }
 
 

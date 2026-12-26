@@ -367,6 +367,9 @@ def discover(db: Session, row: Connection) -> dict:
                     )
                 )
         db.flush()
+    from app.v1.ops.discovery import sync_discovery
+
+    sync_discovery(db, row, run)
     candidates = list(
         db.scalars(select(Candidate).where(Candidate.discovery_run_id == run.id, Candidate.site_id == row.site_id))
     )
@@ -643,5 +646,8 @@ def handle_preview(db: Session, job: OpsJob) -> None:
 def register_handlers() -> None:
     from worker.ops_jobs import register
 
+    from app.v1.ops.discovery import register_handlers as register_discovery
+
     register("sim.discover", handle_discover)
     register("sim.preview", handle_preview)
+    register_discovery()

@@ -25,8 +25,12 @@ export const SCENARIO_OPTIONS = [
   "mode_change",
 ] as const;
 
-export function wizardStep(lifecycle: string | null | undefined): 1 | 2 | 3 {
-  if (!lifecycle || lifecycle === "named") return lifecycle ? 2 : 1;
+export function wizardStep(lifecycle: string | null | undefined): 1 | 2 | 3 | 4 | 5 {
+  if (!lifecycle) return 1;
+  if (lifecycle === "named") return 2;
+  if (lifecycle === "tested" || lifecycle === "discovering") return 3;
+  if (lifecycle === "discovered" || lifecycle === "paused") return 4;
+  if (lifecycle === "observing" || lifecycle === "needs_mapping") return 5;
   return 3;
 }
 

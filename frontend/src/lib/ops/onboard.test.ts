@@ -9,7 +9,9 @@ test("wizard step follows the stored lifecycle", () => {
   assert.equal(wizardStep("named"), 2);
   assert.equal(wizardStep("tested"), 3);
   assert.equal(wizardStep("discovering"), 3);
-  assert.equal(wizardStep("discovered"), 3);
+  assert.equal(wizardStep("discovered"), 4);
+  assert.equal(wizardStep("observing"), 5);
+  assert.equal(wizardStep("needs_mapping"), 5);
 });
 
 test("setup links use the connection id and do not store secrets", () => {

@@ -3,7 +3,21 @@
  * A failed request throws. This module does not read or write mock incidents.
  */
 
+import type { DiscoveryReport, ReviewDevice } from "./discovery";
 import type { OpsConnection, OpsContext, OpsErrorBody, OpsPage } from "./types";
+
+export interface OpsDiscovery {
+  discoveryRunId: string;
+  connectionId: string;
+  identity: string;
+  demo: boolean;
+  dictionaryVersion: string;
+  devices: ReviewDevice[];
+  bands: { exact: number; suggested: number; unresolved: number };
+  report: DiscoveryReport;
+  suggestedTopology: { reviewed: boolean; source?: string; edges?: unknown[] } | null;
+  productionConnectionConfirmed: boolean;
+}
 
 export interface OpsResult<T> {
   data: T;
@@ -140,6 +154,64 @@ export function mutateOpsConnection(
 ) {
   return opsRequest<Record<string, unknown>>({
     path: `/v1/ops/connections/${connectionId}/${action}`,
+    method: "POST",
+    subject,
+    body: {},
+    signal,
+  });
+}
+
+export function getOpsDiscovery(subject: string, discoveryId: string, signal?: AbortSignal) {
+  return opsRequest<OpsDiscovery>({ path: `/v1/ops/discoveries/${discoveryId}`, subject, signal });
+}
+
+export function patchOpsCandidate(
+  subject: string,
+  candidateId: string,
+  body: { expectedRevision: number; declaredUnit?: string; include?: boolean; ignoreReason?: string },
+  signal?: AbortSignal,
+) {
+  return opsRequest<OpsDiscovery["devices"][number]["candidates"][number]>({
+    path: `/v1/ops/candidates/${candidateId}`,
+    method: "PATCH",
+    subject,
+    body,
+    signal,
+  });
+}
+
+export function confirmOpsDiscovery(
+  subject: string,
+  discoveryId: string,
+  body: {
+    confirmExact?: boolean;
+    candidateIds?: string[];
+    expectedRevisions?: Record<string, number>;
+    productionConnectionConfirmed?: boolean;
+    acknowledgeRemap?: boolean;
+    manualDevices?: { deviceKey: string; label: string; machineClass: string; tags: { tagKey: string; unit: string; canonical: string }[] }[];
+  },
+  signal?: AbortSignal,
+) {
+  return opsRequest<{
+    partial: boolean;
+    profiles: string[];
+    report: DiscoveryReport;
+    productionConnectionConfirmed: boolean;
+    suggestedTopologyReviewed: boolean;
+    unresolvedDevices: string[];
+  }>({
+    path: `/v1/ops/discoveries/${discoveryId}/confirm`,
+    method: "POST",
+    subject,
+    body,
+    signal,
+  });
+}
+
+export function analyzeOpsFleet(subject: string, signal?: AbortSignal) {
+  return opsRequest<{ queued: number; externalModel: boolean }>({
+    path: "/v1/ops/assets/analyze",
     method: "POST",
     subject,
     body: {},

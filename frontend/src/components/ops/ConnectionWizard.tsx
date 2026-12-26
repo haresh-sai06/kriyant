@@ -7,6 +7,7 @@ import { OpsClientError, createOpsConnection, getOpsConnection, getOpsContext, m
 import { INDUSTRY_OPTIONS, SOURCE_OPTIONS, industryLabel, wizardStep } from "@/lib/ops/onboard";
 import type { OpsConnection, OpsContext } from "@/lib/ops/types";
 import { discardOpsScope, opsGeneration, trackAbort } from "@/lib/ops/scope";
+import { DiscoveryReview } from "./DiscoveryReview";
 import { ErrorState } from "./ErrorState";
 import styles from "./ops.module.css";
 
@@ -123,6 +124,8 @@ export function ConnectionWizard({
         <li aria-current={step === 1 ? "step" : undefined}>1. Site and name</li>
         <li aria-current={step === 2 ? "step" : undefined}>2. Test source</li>
         <li aria-current={step === 3 ? "step" : undefined}>3. Discover devices</li>
+        <li aria-current={step === 4 ? "step" : undefined}>4. Review mappings</li>
+        <li aria-current={step === 5 ? "step" : undefined}>5. Completion</li>
       </ol>
       {pending && !connection && <p className={styles.note}>Loading stored setup.</p>}
       {context && (
@@ -209,7 +212,7 @@ export function ConnectionWizard({
             <p>Preview points {connection.preview.pointCount}. Incidents from preview {connection.preview.incidentsCreated}. Samples written: {connection.preview.writesSamples ? "yes" : "no"}.</p>
           )}
           <div className={styles.row}>
-            {connection.lifecycle !== "discovered" && connection.lifecycle !== "paused" && (
+            {connection.lifecycle !== "discovered" && connection.lifecycle !== "paused" && connection.lifecycle !== "observing" && connection.lifecycle !== "needs_mapping" && (
               <button className={styles.primary} type="button" onClick={() => onAction("discover")} disabled={pending || !canManage}>
                 Start discovery
               </button>
@@ -219,6 +222,14 @@ export function ConnectionWizard({
           </div>
           {error && <p role="alert">{error.message}</p>}
         </section>
+      )}
+      {connection && connection.latestDiscoveryRunId && step >= 4 && (
+        <DiscoveryReview
+          subject={subject}
+          discoveryId={connection.latestDiscoveryRunId}
+          canCurate={context?.capabilities.curateMappings === true}
+          onUpdated={() => setReloadKey((value) => value + 1)}
+        />
       )}
       {!pending && !error && context && context.lines.length === 0 && (
         <p className={styles.note}>No line is assigned to this membership.</p>

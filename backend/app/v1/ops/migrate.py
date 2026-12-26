@@ -19,7 +19,7 @@ from pathlib import Path
 from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
 
-from app.v1.ops.models import FOUNDATIONS_VERSION, INGEST_VERSION, SIMULATOR_VERSION
+from app.v1.ops.models import DISCOVERY_VERSION, FOUNDATIONS_VERSION, INGEST_VERSION, SIMULATOR_VERSION
 from app.v1.store import utcnow
 
 # parents: ops, v1, app, backend, repository root.
@@ -156,6 +156,15 @@ _POSTGRES_GUARDS = (
 )
 
 
+def _column_names(engine, table: str) -> set[str]:
+    inspector = inspect(engine)
+    if engine.dialect.name == "postgresql":
+        columns = inspector.get_columns(table, schema="v1")
+    else:
+        columns = inspector.get_columns(table)
+    return {column["name"] for column in columns}
+
+
 def _table_names(engine) -> set[str]:
     inspector = inspect(engine)
     if engine.dialect.name == "postgresql":
@@ -260,7 +269,7 @@ def _record(engine, version: str) -> str:
 
 
 def ensure_ops_storage(engine) -> str:
-    """Create extension tables when missing, then record versions 002, 003, and 004."""
+    """Create extension tables when missing, then record versions 002 through 005."""
     names = _table_names(engine)
     if "connections" not in names:
         if "sites" not in names:
@@ -271,11 +280,16 @@ def ensure_ops_storage(engine) -> str:
         _execute_script(engine, "003_ops_ingest.sql")
     if "sim_emitters" not in _table_names(engine):
         _execute_script(engine, "004_ops_simulator.sql")
+    if "ops_approvals" not in _table_names(engine):
+        _execute_script(engine, "005_ops_discovery.sql")
+    elif "revision" not in _column_names(engine, "candidates"):
+        _execute_script(engine, "005_ops_discovery.sql")
     if "schema_migrations" not in _table_names(engine):
         raise RuntimeError("schema_migrations is missing after operations setup.")
     _record(engine, FOUNDATIONS_VERSION)
     _record(engine, INGEST_VERSION)
-    return _record(engine, SIMULATOR_VERSION)
+    _record(engine, SIMULATOR_VERSION)
+    return _record(engine, DISCOVERY_VERSION)
 
 
 def disable_ops(engine) -> dict:

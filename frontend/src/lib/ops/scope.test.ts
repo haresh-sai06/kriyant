@@ -6,8 +6,8 @@ import { discardOpsScope, opsGeneration, trackAbort } from "./scope.ts";
 
 test("nav reveals only routes that exist", () => {
   const labels = readyNav().flatMap((group) => group.items.map((item) => item.label));
-  assert.deepEqual(labels, ["Overview", "Connections", "Incidents", "Handover"]);
-  assert.equal(readyNav().some((group) => group.items.some((item) => item.href === "/ops/plant")), false);
+  assert.deepEqual(labels, ["Overview", "Plant", "Connections", "Incidents", "Handover"]);
+  assert.equal(crumbFor("/ops/plant").at(-1)?.href, "/ops/plant");
 });
 
 test("breadcrumbs stay deep-linkable", () => {

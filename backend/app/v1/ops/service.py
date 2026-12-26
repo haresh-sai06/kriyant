@@ -352,10 +352,19 @@ def get_connection(db: Session, actor: Actor, connection_id: str) -> dict:
         unavailable(db, actor)
     from app.v1.ops.simulator import job_progress, preview_summary
 
+    latest = db.scalar(
+        select(DiscoveryRun)
+        .where(DiscoveryRun.site_id == row.site_id, DiscoveryRun.connection_id == row.id)
+        .order_by(DiscoveryRun.created_at.desc())
+    )
     return connection_view(
         row,
         _client_key(db, row),
-        extra={"preview": preview_summary(db, row), "progress": job_progress(db, row)},
+        extra={
+            "preview": preview_summary(db, row),
+            "progress": job_progress(db, row),
+            "latestDiscoveryRunId": latest.id if latest else None,
+        },
     )
 
 

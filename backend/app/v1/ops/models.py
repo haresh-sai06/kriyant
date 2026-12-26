@@ -41,11 +41,13 @@ OPS_TABLE_NAMES = frozenset(
         "ingest_cursors",
         "sim_emitters",
         "sim_preview_points",
+        "ops_approvals",
     }
 )
 FOUNDATIONS_VERSION = "002"
 INGEST_VERSION = "003"
 SIMULATOR_VERSION = "004"
+DISCOVERY_VERSION = "005"
 
 
 class SchemaMigration(Base):
@@ -95,6 +97,8 @@ class Connection(Base):
     manifest_version: Mapped[str | None] = mapped_column(String(40))
     manifest_json: Mapped[dict | None] = mapped_column(json_type())
     lifecycle: Mapped[str | None] = mapped_column(String(32))
+    production_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    setup_json: Mapped[dict | None] = mapped_column(json_type())
     created_by: Mapped[str] = uuid_nn()
     created_at: Mapped[datetime] = created_col()
     updated_at: Mapped[datetime] = created_col()
@@ -280,6 +284,8 @@ class Candidate(Base):
     proposed_signal_id: Mapped[str | None] = uuid_ok()
     confidence: Mapped[Decimal | None] = mapped_column(Numeric(5, 4))
     mapping_state: Mapped[str] = mapped_column(String(32), nullable=False, default="unmatched")
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    detail_json: Mapped[dict | None] = mapped_column(json_type())
     created_at: Mapped[datetime] = created_col()
 
 
@@ -306,6 +312,9 @@ class AssetProfile(Base):
     line_id: Mapped[str] = uuid_nn()
     asset_id: Mapped[str] = uuid_nn()
     label: Mapped[str] = mapped_column(String(160), nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    body_json: Mapped[dict | None] = mapped_column(json_type())
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = created_col()
 
 
@@ -365,6 +374,30 @@ class SignalBinding(Base):
     tag_key: Mapped[str] = mapped_column(String(160), nullable=False)
     unit: Mapped[str] = mapped_column(String(32), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="active")
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = created_col()
+
+
+class OpsApproval(Base):
+    """Pending approval tied to a binding revision. A remap invalidates it."""
+
+    __tablename__ = "ops_approvals"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'invalidated')",
+            name="ck_ops_approvals_status",
+        ),
+        UniqueConstraint("site_id", "id", name="uq_ops_approvals_site_id"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_ops_approvals_site"),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    asset_id: Mapped[str] = uuid_nn()
+    binding_id: Mapped[str | None] = uuid_ok()
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
+    reason: Mapped[str | None] = mapped_column(Text)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     created_at: Mapped[datetime] = created_col()
 
 

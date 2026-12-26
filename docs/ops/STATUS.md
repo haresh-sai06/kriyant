@@ -1,5 +1,52 @@
 # Operations status
 
+## Phase 05 — Discovery, machine profiles and onboarding completion
+
+Status: **complete** for mapping review, confirmation, profiles, and the filtered plant list on isolated SQLite. Postgres was **not** applied. No browser pass. `sim.observe` is the first writer of `samples` from confirmed bindings. Preview points stay non-incident. Rules are not activated by confirmation.
+
+### What shipped
+
+- Versioned dictionary `cap-1`. Exact, suggested, and unresolved bands. Opaque tags stay unresolved. `AX2_I` asks whether the unit is A or mA. Collisions, missing units, wrong dimensions, and unsupported types are explicit.
+- `GET /v1/ops/discoveries/{id}`, `PATCH /v1/ops/candidates/{id}` (`expectedRevision`), `POST /v1/ops/discoveries/{id}/confirm`, `GET`/`PATCH /v1/ops/assets/{id}/profile`, `POST /v1/ops/assets/analyze`.
+- Confirm upserts assets, signals, active bindings, and profiles in one transaction. Unresolved devices stay actionable. A live tag whose declared unit changes needs `acknowledgeRemap`, retires the old binding, and invalidates pending `ops_approvals`. History is not deleted.
+- One `asset.analyze` job per asset and profile revision, plus one `sim.observe` job per connection. The observe handler writes samples only for active bindings and does not call the excursion evaluator. Analyze does not call an external model.
+- `/ops/onboard/[connectionId]` steps 4 and 5: review table, correction panel, confirm exact matches, ignore, manual device, production connection ack, Analyze machines, and a completion report. `/ops/plant?discovery=&bucket=` is the filtered list. Suggested topology is stored with `reviewed: false`.
+
+### Commands and results
+
+| Command | Result |
+| --- | --- |
+| `cd /tmp/kriyant/backend && /tmp/kriyant-venv/bin/pytest -q` | **54 passed** in 5.30s (50 previous + 4 in `test_ops_discovery.py`). SQLAlchemy warned that Python 3.12+ deprecates the default SQLite datetime adapter (141 warnings). |
+| `cd /tmp/kriyant/frontend && node --experimental-strip-types --test src/lib/ops/*.test.ts` | **12 passed**. Node warned that `package.json` has no `"type": "module"`. Manifest was not edited. |
+| `npx tsc --noEmit` | exit 0 |
+| `npm run build` | exit 0. Next.js 15.5.31. New route `/ops/plant`. |
+| `sha256sum -c docs/ops/baseline-protected-sha256.txt` | all listed protected files **OK** |
+| Postgres `005_ops_discovery.sql` | **not run**. Postgres is not listening. |
+| Browser, live uvicorn | **not run**. |
+
+### Files in this phase
+
+New: `backend/app/v1/ops/dictionary.py`, `backend/app/v1/ops/discovery.py`, `backend/tests/test_ops_discovery.py`, `db/migrations/005_ops_discovery.sql`, `db/migrations/005_ops_discovery_rollback.sql`, `frontend/src/lib/ops/discovery.ts`, `frontend/src/lib/ops/discovery.test.ts`, `frontend/src/components/ops/DiscoveryReview.tsx`, `frontend/src/app/ops/plant/page.tsx`.
+
+Edited: `backend/app/v1/ops/{models,schema,router,service,simulator,migrate,ingest}.py`, `frontend/src/lib/ops/{client,types,nav,onboard,scope.test,onboard.test}.ts`, `frontend/src/components/ops/{ConnectionWizard.tsx,ops.module.css}`, `docs/ops/CONTRACTS.md`, this file.
+
+`test_ops_foundations.py` now expects migration versions `002` through `005`.
+
+### Routes
+
+`GET /v1/ops/discoveries/{discovery_id}`. `PATCH /v1/ops/candidates/{candidate_id}`. `POST /v1/ops/discoveries/{discovery_id}/confirm`. `GET` and `PATCH /v1/ops/assets/{asset_id}/profile`. `POST /v1/ops/assets/analyze`. App routes `/ops/plant` and the existing onboard wizard.
+
+### Pending gates
+
+- Apply `002` through `005` on Postgres.
+- Live uvicorn and a browser session at 1440, 1024, and 390.
+- Compose `api` still does not serve `/v1`.
+- Pipeline planning remains Phase 07. `asset.analyze` only records a deferred job.
+
+### Next phase
+
+Phase 06 per the member brief. The plant list can be replaced by the topology graph. Do not treat suggested manifest edges as reviewed topology.
+
 ## Phase 04 — Multi-industry simulator and connections
 
 Status: **complete** for the in-process demo simulator, connection lifecycle, and `/ops/connections` plus `/ops/onboard`. Postgres was **not** applied. No browser pass. Preview rows are not samples and do not create incidents. Durable emission for confirmed bindings stays in Phase 05.

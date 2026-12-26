@@ -115,6 +115,7 @@ export interface OpsConnection {
   progress?: {
     jobs: { jobId: string; kind: string; status: string; lastError: string | null; attempts: number }[];
   };
+  latestDiscoveryRunId?: string | null;
   provenance: OpsProvenance;
 }
 

@@ -17,7 +17,21 @@ from app.v1.ops.ingest import (
     intake_enabled,
     resolve_machine_producer,
 )
-from app.v1.ops.schema import BindingIn, ConnectionIn, DiscoveryIn, JobIn, ReplayIn, ScenarioIn, TelemetryBatchIn, TopologyIn
+from app.v1.ops import discovery as discovery_api
+from app.v1.ops.schema import (
+    AnalyzeIn,
+    BindingIn,
+    CandidatePatch,
+    ConfirmIn,
+    ConnectionIn,
+    DiscoveryIn,
+    JobIn,
+    ProfilePatch,
+    ReplayIn,
+    ScenarioIn,
+    TelemetryBatchIn,
+    TopologyIn,
+)
 from app.v1.ops import telemetry
 from app.v1.store import Actor, IdempotencyKey, User, as_utc, get_v1_db, utcnow
 from sqlalchemy import select
@@ -355,6 +369,87 @@ async def post_telemetry_batch(request: Request, db: Session = Depends(get_v1_db
     payload = accept_batch(db, connection.id, body)
     db.commit()
     return _with_request(request, payload)
+
+
+@router.get("/discoveries/{discovery_id}")
+def get_discovery(
+    discovery_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    payload = discovery_api.get_discovery(db, actor_for(principal, request), discovery_id)
+    return _with_request(request, payload)
+
+
+@router.patch("/candidates/{candidate_id}")
+async def patch_candidate(
+    candidate_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, CandidatePatch)
+    payload = discovery_api.patch_candidate(db, principal, actor_for(principal, request), candidate_id, body)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.post("/discoveries/{discovery_id}/confirm")
+async def post_confirm(
+    discovery_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, ConfirmIn)
+    payload = discovery_api.confirm_discovery(db, principal, actor_for(principal, request), discovery_id, body)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.get("/assets/{asset_id}/profile")
+def get_profile(
+    asset_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    payload = discovery_api.get_profile(db, actor_for(principal, request), asset_id)
+    return _with_request(request, payload)
+
+
+@router.patch("/assets/{asset_id}/profile")
+async def patch_profile(
+    asset_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, ProfilePatch)
+    payload = discovery_api.patch_profile(db, principal, actor_for(principal, request), asset_id, body)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.post("/assets/analyze")
+async def post_analyze(
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, AnalyzeIn)
+    payload = discovery_api.analyze_fleet(db, principal, actor_for(principal, request), body)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
 
 
 @router.get("/assets")

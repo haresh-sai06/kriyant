@@ -756,6 +756,47 @@
   font-weight: 700;
 }
 
+.review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
+  gap: 16px;
+  align-items: start;
+}
+
+.panel {
+  border: 1px solid var(--ops-border);
+  border-radius: 10px;
+  background: var(--ops-surface);
+  padding: 16px;
+  display: grid;
+  gap: 8px;
+}
+
+.spark {
+  width: 120px;
+  height: 28px;
+  display: block;
+}
+
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.counts a {
+  border: 1px solid var(--ops-border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  min-height: 44px;
+}
+
+@media (max-width: 1023px) {
+  .review {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .rail,
   .root :global(*) {
