@@ -9,6 +9,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     CheckConstraint,
+    DateTime,
     ForeignKeyConstraint,
     Index,
     Integer,
@@ -20,6 +21,7 @@ from sqlalchemy import (
 )
 
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import Uuid
 
 from app.v1.store import Base, created_col, json_type, uuid_nn, uuid_ok, uuid_pk
 
@@ -34,9 +36,13 @@ OPS_TABLE_NAMES = frozenset(
         "signal_bindings",
         "topology_edges",
         "ops_jobs",
+        "sample_extensions",
+        "telemetry_quarantine",
+        "ingest_cursors",
     }
 )
 FOUNDATIONS_VERSION = "002"
+INGEST_VERSION = "003"
 
 
 class SchemaMigration(Base):
@@ -77,6 +83,7 @@ class Connection(Base):
     kind: Mapped[str] = mapped_column(String(32), nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
     transport_state: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
+    last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_by: Mapped[str] = uuid_nn()
     created_at: Mapped[datetime] = created_col()
     updated_at: Mapped[datetime] = created_col()
@@ -351,5 +358,133 @@ class OpsJob(Base):
     payload: Mapped[dict] = mapped_column(json_type(), nullable=False)
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     not_before: Mapped[datetime] = created_col()
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    leased_by: Mapped[str | None] = mapped_column(String(160))
     last_error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = created_col()
+
+
+class SampleExtension(Base):
+    """Source identity and fields that ``samples`` does not store.
+
+    ``samples`` keeps the normalized value, unit of the signal, quality and
+    observation time. This row keeps the producer event id, receipt time,
+    original unit and operating mode.
+    """
+
+    __tablename__ = "sample_extensions"
+    __table_args__ = (
+        CheckConstraint(
+            "quality IN ('good', 'bad', 'uncertain')",
+            name="ck_sample_extensions_quality",
+        ),
+        CheckConstraint(
+            "mode IN ('production', 'idle', 'maintenance', 'unknown')",
+            name="ck_sample_extensions_mode",
+        ),
+        UniqueConstraint("site_id", "id", name="uq_sample_extensions_site_id"),
+        UniqueConstraint("site_id", "sample_id", name="uq_sample_extensions_sample"),
+        UniqueConstraint("site_id", "namespaced_event_id", name="uq_sample_extensions_event"),
+        UniqueConstraint(
+            "site_id",
+            "signal_id",
+            "observed_at",
+            name="uq_sample_extensions_instant",
+        ),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_sample_extensions_site"),
+        ForeignKeyConstraint(
+            ["site_id", "sample_id"],
+            ["samples.site_id", "samples.id"],
+            name="fk_sample_extensions_sample",
+        ),
+        ForeignKeyConstraint(
+            ["site_id", "connection_id"],
+            ["connections.site_id", "connections.id"],
+            name="fk_sample_extensions_connection",
+        ),
+        ForeignKeyConstraint(
+            ["site_id", "signal_id"],
+            ["signals.site_id", "signals.id"],
+            name="fk_sample_extensions_signal",
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    sample_id: Mapped[str] = uuid_nn()
+    connection_id: Mapped[str] = uuid_nn()
+    signal_id: Mapped[str] = uuid_nn()
+    source_event_id: Mapped[str] = mapped_column(String(160), nullable=False)
+    namespaced_event_id: Mapped[str] = mapped_column(String(220), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    original_unit: Mapped[str] = mapped_column(String(32), nullable=False)
+    original_value: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False)
+    mode: Mapped[str] = mapped_column(String(32), nullable=False)
+    quality: Mapped[str] = mapped_column(String(16), nullable=False)
+    payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = created_col()
+
+
+class TelemetryQuarantine(Base):
+    """Late or equal-time events that must not move the sample cursor."""
+
+    __tablename__ = "telemetry_quarantine"
+    __table_args__ = (
+        CheckConstraint(
+            "reason IN ('late', 'equal_time')",
+            name="ck_telemetry_quarantine_reason",
+        ),
+        UniqueConstraint("site_id", "id", name="uq_telemetry_quarantine_site_id"),
+        UniqueConstraint("site_id", "namespaced_event_id", name="uq_telemetry_quarantine_event"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_telemetry_quarantine_site"),
+        ForeignKeyConstraint(
+            ["site_id", "connection_id"],
+            ["connections.site_id", "connections.id"],
+            name="fk_telemetry_quarantine_connection",
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    connection_id: Mapped[str] = uuid_nn()
+    signal_id: Mapped[str | None] = uuid_ok()
+    source_event_id: Mapped[str] = mapped_column(String(160), nullable=False)
+    namespaced_event_id: Mapped[str] = mapped_column(String(220), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    reason: Mapped[str] = mapped_column(String(32), nullable=False)
+    payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    detail: Mapped[dict] = mapped_column(json_type(), nullable=False)
+    created_at: Mapped[datetime] = created_col()
+
+
+class IngestCursor(Base):
+    """Newest accepted observation time for one signal.
+
+    Acceptance of a new feed is serialized on this row. The excursion worker
+    still uses ``rule_state.last_event_at``. Late events stay in quarantine
+    so that cursor cannot skip them by comparing timestamps alone.
+    """
+
+    __tablename__ = "ingest_cursors"
+    __table_args__ = (
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_ingest_cursors_site"),
+        ForeignKeyConstraint(
+            ["site_id", "signal_id"],
+            ["signals.site_id", "signals.id"],
+            name="fk_ingest_cursors_signal",
+        ),
+        ForeignKeyConstraint(
+            ["site_id", "connection_id"],
+            ["connections.site_id", "connections.id"],
+            name="fk_ingest_cursors_connection",
+        ),
+    )
+
+    site_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    signal_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    connection_id: Mapped[str] = uuid_nn()
+    last_observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_sample_id: Mapped[str] = uuid_nn()
+    updated_at: Mapped[datetime] = created_col()

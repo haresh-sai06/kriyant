@@ -13,12 +13,13 @@ queues, identities, evidence, and tickets stay.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
 
-from app.v1.ops.models import FOUNDATIONS_VERSION
+from app.v1.ops.models import FOUNDATIONS_VERSION, INGEST_VERSION
 from app.v1.store import utcnow
 
 # parents: ops, v1, app, backend, repository root.
@@ -193,6 +194,12 @@ def _sqlite_statement(statement: str) -> str | None:
     return translated
 
 
+_SQLITE_ADD_COLUMN = re.compile(
+    r"^ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+(\w+)\s+(.+);?$",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
 def _execute_script(engine, filename: str) -> None:
     raw = (MIGRATIONS / filename).read_text(encoding="utf-8")
     statements = _split_sql(raw)
@@ -201,6 +208,14 @@ def _execute_script(engine, filename: str) -> None:
             if engine.dialect.name == "sqlite":
                 statement = _sqlite_statement(statement)
                 if statement is None:
+                    continue
+                added = _SQLITE_ADD_COLUMN.match(statement.strip())
+                if added:
+                    table, column, typedef = added.group(1), added.group(2), added.group(3).strip().rstrip(";")
+                    present = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table})").fetchall()}
+                    if column in present:
+                        continue
+                    conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {typedef}")
                     continue
             elif engine.dialect.name != "postgresql":
                 continue
@@ -228,33 +243,36 @@ def _qualified(engine, name: str) -> str:
     return name
 
 
-def _record(engine) -> str:
+def _record(engine, version: str) -> str:
     table = _qualified(engine, "schema_migrations")
     with engine.begin() as conn:
         existing = conn.execute(
             text(f"SELECT version FROM {table} WHERE version = :version"),
-            {"version": FOUNDATIONS_VERSION},
+            {"version": version},
         ).first()
         if existing:
             return "already"
         conn.execute(
             text(f"INSERT INTO {table} (version, applied_at) VALUES (:version, :applied_at)"),
-            {"version": FOUNDATIONS_VERSION, "applied_at": utcnow()},
+            {"version": version, "applied_at": utcnow()},
         )
     return "applied"
 
 
 def ensure_ops_storage(engine) -> str:
-    """Create extension tables when missing, then record version 002."""
+    """Create extension tables when missing, then record versions 002 and 003."""
     names = _table_names(engine)
     if "connections" not in names:
         if "sites" not in names:
             raise RuntimeError("Refusing to apply 002 before the v1 schema exists.")
         _execute_script(engine, "002_ops_foundations.sql")
     install_ops_guards(engine)
+    if "sample_extensions" not in _table_names(engine):
+        _execute_script(engine, "003_ops_ingest.sql")
     if "schema_migrations" not in _table_names(engine):
         raise RuntimeError("schema_migrations is missing after operations setup.")
-    return _record(engine)
+    _record(engine, FOUNDATIONS_VERSION)
+    return _record(engine, INGEST_VERSION)
 
 
 def disable_ops(engine) -> dict:
@@ -284,6 +302,7 @@ def disable_ops(engine) -> dict:
 
 def rollback_ops_foundations(engine) -> str:
     """Drop operations extension tables. Legacy v1 rows stay."""
+    _execute_script(engine, "003_ops_ingest_rollback.sql")
     _execute_script(engine, "002_ops_foundations_rollback.sql")
     return "rolled_back"
 

@@ -1,5 +1,51 @@
 # Operations status
 
+## Phase 03 — Reliable sample ingestion and worker execution
+
+Status: **complete** for batch intake, asset reads, snapshot, quarantine, and the operations job loop on isolated SQLite. Postgres was **not** applied. No browser pass. No new operations page. External HTTP intake stays disabled unless `OPS_MACHINE_INTAKE=enabled`.
+
+### What shipped
+
+- `POST /v1/ops/telemetry/batches` on the mounted `/v1/ops` router. Persona subjects cannot submit readings. External intake returns `403 dependency_offline` until `OPS_MACHINE_INTAKE=enabled`, then only a machine-client credential is accepted. The simulator calls `accept_batch` in process.
+- Limits: 65536 body bytes, 50 events, 120 seconds of future skew, finite values, `Numeric(12, 4)` after conversion. Documented conversion is `in/s` ↔ `mm/s` by 25.4. Unknown tags and unsupported units are rejected. Per-event results are `accepted`, `duplicate`, `quarantined`, or `rejected`. Identical resend is a duplicate. A conflicting payload for the same identity is `409 conflict`.
+- Normalized values stay in `samples`. Source event id, receipt time, original unit, and mode are on `sample_extensions`. One sample per signal per observation instant. Late and equal-time events go to `telemetry_quarantine` so the excursion cursor cannot skip or rewrite them. Heartbeat is `connections.last_heartbeat_at` (receipt), distinct from `observedAt`. Gaps are not filled with zeros.
+- `GET /v1/ops/assets`, `/assets/{id}`, `/assets/{id}/series`, and `/snapshot`. Series window is at most 7 days. `maxPoints` is 2–1000. Long ranges use extrema-preserving buckets and keep gaps. Snapshot includes at most 50 open incidents and uses a fixed query set.
+- `python -m worker.ops_jobs` leases jobs (30s lease, 5 attempts, backoff, cancel, heartbeat via `OPS_JOB_HEARTBEAT`). It is not started by FastAPI import or a browser request. `worker.main` still runs excursions and the outbox on its own tick. `evaluate_signal` calls `worker.excursion.run_once` once and sets `payload.evaluated`.
+- `db/migrations/003_ops_ingest.sql` and rollback. `ensure_ops_storage` applies it after version `002`.
+
+The fixture event `run7:press1:vib:041` is stored, appears in the snapshot, and advances `rule_state.last_event_at` once. A second excursion pass and a later `evaluate_signal` job do not move that timestamp. SQLite reloads that column as a naive UTC datetime; the test compares it with `as_utc`.
+
+### Commands and results
+
+| Command | Result |
+| --- | --- |
+| `cd /tmp/kriyant/backend && /tmp/kriyant-venv/bin/pytest -q` | **48 passed** in 4.24s (40 previous + 8 in `test_ops_ingest.py`). SQLAlchemy warned that Python 3.12+ deprecates the default SQLite datetime adapter (63 warnings). |
+| `sha256sum -c docs/ops/baseline-protected-sha256.txt` | all listed protected files **OK** |
+| `npx tsc --noEmit` and `npm run build` | **not run**. This phase did not change frontend sources. |
+| Postgres `003_ops_ingest.sql` | **not run**. Postgres is not listening. |
+| Browser, live uvicorn, two-process lease against Postgres | **not run**. Lease expiry, two consumers, dropped connection, and browser closure are covered by the SQLite suite (`test_two_consumers_lease_expiry_retry_and_cancel` and batch tests), not by a live browser. |
+
+### Files in this phase
+
+New: `backend/app/v1/ops/{ingest.py,telemetry.py}`, `backend/tests/test_ops_ingest.py`, `worker/{__init__.py,main.py,excursion.py,ops_jobs.py}`, `db/migrations/003_ops_ingest.sql`, `db/migrations/003_ops_ingest_rollback.sql`.
+
+Edited: `backend/app/v1/ops/{models.py,schema.py,router.py,service.py,migrate.py}`, `docs/ops/CONTRACTS.md`, this file. `backend/app/main.py` and `backend/app/worker.py` were not edited.
+
+### Routes
+
+`POST /v1/ops/telemetry/batches`. `GET /v1/ops/assets`, `/v1/ops/assets/{asset_id}`, `/v1/ops/assets/{asset_id}/series`, `/v1/ops/snapshot`. Phase 02 routes remain. No new Next.js page.
+
+### Pending gates
+
+- Apply `003_ops_ingest.sql` on Postgres and repeat the worker against that server.
+- Live uvicorn and a browser session. Phase 03 has no new screen.
+- External intake remains off until `OPS_MACHINE_INTAKE=enabled` and a machine client exists. Do not treat a persona demo token as a producer.
+- Compose `api` still does not serve `/v1`.
+
+### Next phase
+
+Phase 04 per the member brief. Keep samples as the normalized reading store. Do not edit `backend/app/main.py` or `backend/app/worker.py`.
+
 ## Phase 02 — Data contracts, permissions and storage
 
 Status: **complete** for schema, `/v1/ops` contracts, permissions, idempotency, and the network client. Postgres was **not** applied. No browser pass. No new operations page.

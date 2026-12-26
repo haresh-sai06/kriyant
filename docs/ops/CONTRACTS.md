@@ -105,7 +105,27 @@ Probe is a POST because it is an action, and it does not require an idempotency 
 
 Successful responses set `X-Request-Id` and `X-Data-Provenance`. Bodies include `provenance.source`, `provenance.generatedAt`, and `provenance.demoPersona: true`.
 
-Feature flags in this phase: `ops.context`, `ops.connections`, `ops.discovery`, and `ops.jobs` are true. `ops.ingest`, `ops.pipelines`, and `ops.forecasts` are false.
+Feature flags after Phase 02: `ops.context`, `ops.connections`, `ops.discovery`, and `ops.jobs` are true. Phase 03 sets `ops.ingest` true. `ops.pipelines` and `ops.forecasts` stay false.
+
+## Phase 03 — intake, readings, jobs
+
+External `POST /v1/ops/telemetry/batches` accepts only a machine-client bearer token, and only when `OPS_MACHINE_INTAKE=enabled`. A persona subject is `403 forbidden` and is never a producer. Until that environment variable is set, the route returns `403 dependency_offline`. The local simulator calls `accept_batch` in process and does not use the HTTP gate.
+
+Request limits, tested at the boundary: body at most 65536 bytes, at most 50 events, observation time at most 120 seconds after server time. Values must be finite and fit `Numeric(12, 4)` after conversion. The only documented conversions are `in/s` and `mm/s` with factor 25.4. Unknown tags, unbound devices, unsupported units, and unknown quality or mode are rejected. `bad` and `uncertain` quality can still be stored and stay visible. Missing intervals are not filled with zeros.
+
+Each result is `accepted`, `duplicate`, `quarantined`, or `rejected` with a reason. The sample event id is namespaced by connection (`src:` plus a SHA-256 prefix) because `samples.event_id` is unique per site. The full `connection:event` string is on `sample_extensions`. An identical resend is a duplicate. The same identity with a different payload is `409 conflict`. One accepted sample exists per signal per observation instant. A late or equal-time event is quarantined so the timestamp cursor cannot skip or rewrite it. `observedAt` is event time. `receivedAt` is server receipt. `connections.last_heartbeat_at` is the last authenticated batch receipt, not an observation time.
+
+| Method | Path | Who | Result |
+| --- | --- | --- | --- |
+| POST | `/v1/ops/telemetry/batches` | machine client when intake is enabled | Per-event results. Persona tokens are rejected. |
+| GET | `/v1/ops/assets` | any reader | Line assets with latest value, quality, status, last good time, source, age, and `serverTime`. |
+| GET | `/v1/ops/assets/{asset_id}` | any reader | One asset in the membership site and line. |
+| GET | `/v1/ops/assets/{asset_id}/series` | any reader | Query `signalId`, `from`, `to`, `maxPoints`. Window at most 7 days. `maxPoints` is 2–1000 (default 500). Long ranges return extrema-preserving buckets and mark gaps. |
+| GET | `/v1/ops/snapshot` | any reader | Same asset bundle plus at most 50 open incidents. Query count is fixed: assets, latest samples, last good samples, incidents, heartbeats. |
+
+`db/migrations/003_ops_ingest.sql` adds `sample_extensions`, `telemetry_quarantine`, `ingest_cursors`, `connections.last_heartbeat_at`, and job lease columns. Rollback is `003_ops_ingest_rollback.sql`. Postgres was not applied in this sandbox.
+
+Operations jobs run as `python -m worker.ops_jobs`. That process is not started by a FastAPI import or a browser request. `python -m worker.main` still evaluates excursions and the outbox on its own tick. Claim is a conditional update with a 30 second lease, 5 attempts, backoff `(2, 8, 30, 60, 120)` seconds, cancellation, and a heartbeat file named by `OPS_JOB_HEARTBEAT`. An `evaluate_signal` job calls `worker.excursion.run_once` once per job. A payload with `evaluated: true` is not evaluated again. SQLite returns naive UTC datetimes; comparisons use `as_utc`.
 
 Mounted OpenAPI methods are asserted in `backend/tests/test_ops_foundations.py`. The original `contracts/Kriyant_OpenAPI.yaml` is not modified.
 

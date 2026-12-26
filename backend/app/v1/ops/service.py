@@ -53,7 +53,7 @@ FEATURE_FLAGS = {
     "ops.connections": True,
     "ops.discovery": True,
     "ops.jobs": True,
-    "ops.ingest": False,
+    "ops.ingest": True,
     "ops.pipelines": False,
     "ops.forecasts": False,
 }

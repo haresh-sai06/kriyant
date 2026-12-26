@@ -1,6 +1,6 @@
 """Operations HTTP routes. Mounted from the handovers router at /v1/ops."""
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
@@ -10,8 +10,16 @@ from app.v1.auth import READ_ROLES, Principal, require_roles
 from app.v1.errors import V1Error, trace_id
 from app.v1.idempotency import IdempotencySlot, idempotency_slot
 from app.v1.ops import service
-from app.v1.ops.schema import BindingIn, ConnectionIn, DiscoveryIn, JobIn, TopologyIn
-from app.v1.store import Actor, IdempotencyKey, as_utc, get_v1_db, utcnow
+from app.v1.ops.ingest import (
+    MAX_BODY_BYTES,
+    MAX_EVENTS,
+    accept_batch,
+    intake_enabled,
+    resolve_machine_producer,
+)
+from app.v1.ops.schema import BindingIn, ConnectionIn, DiscoveryIn, JobIn, TelemetryBatchIn, TopologyIn
+from app.v1.ops import telemetry
+from app.v1.store import Actor, IdempotencyKey, User, as_utc, get_v1_db, utcnow
 from sqlalchemy import select
 from hmac import compare_digest
 
@@ -228,3 +236,94 @@ async def post_job(
     body = await _model(request, JobIn)
     payload = service.create_job(db, principal, actor_for(principal, request), body)
     return _finish(request, _commit(db, principal, slot, 201, payload))
+
+
+def _producer(request: Request, db: Session):
+    from app.v1.auth import bearer_token
+
+    token = bearer_token(request)
+    if not token:
+        raise V1Error(401, "unauthorized", "Invalid identity.")
+    persona = db.scalar(select(User).where(User.subject == token))
+    if persona is not None:
+        raise V1Error(403, "forbidden", "Persona tokens cannot submit machine readings.")
+    if not intake_enabled():
+        raise V1Error(403, "dependency_offline", "External intake is disabled.")
+    return resolve_machine_producer(db, token)
+
+
+@router.post("/telemetry/batches")
+async def post_telemetry_batch(request: Request, db: Session = Depends(get_v1_db)):
+    raw = await request.body()
+    if len(raw) > MAX_BODY_BYTES:
+        raise V1Error(422, "validation", "Batch exceeds the byte limit.")
+    connection = _producer(request, db)
+    try:
+        data = await request.json()
+    except Exception as exc:
+        raise V1Error(422, "validation", "Invalid fields.") from exc
+    if not isinstance(data, dict):
+        raise V1Error(422, "validation", "Invalid fields.")
+    events = data.get("events")
+    if isinstance(events, list) and len(events) > MAX_EVENTS:
+        raise V1Error(422, "validation", "Batch exceeds the event limit.")
+    try:
+        body = TelemetryBatchIn.model_validate(data)
+    except ValidationError as exc:
+        raise V1Error(422, "validation", "Invalid fields.") from exc
+    payload = accept_batch(db, connection.id, body)
+    db.commit()
+    return _with_request(request, payload)
+
+
+@router.get("/assets")
+def get_assets(
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(request, telemetry.list_assets(db, principal))
+
+
+@router.get("/assets/{asset_id}")
+def get_asset(
+    asset_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(request, telemetry.get_asset(db, principal, asset_id))
+
+
+@router.get("/assets/{asset_id}/series")
+def get_series(
+    asset_id: str,
+    request: Request,
+    signalId: str | None = None,
+    start: str | None = Query(default=None, alias="from"),
+    end: str | None = Query(default=None, alias="to"),
+    maxPoints: int | None = None,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(
+        request,
+        telemetry.series(
+            db,
+            principal,
+            asset_id,
+            signal_id=signalId,
+            start_raw=start,
+            end_raw=end,
+            max_points=maxPoints,
+        ),
+    )
+
+
+@router.get("/snapshot")
+def get_snapshot(
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(request, telemetry.snapshot(db, principal))

@@ -146,7 +146,7 @@ def test_context_on_mounted_app(v1_client):
     assert body["capabilities"]["manageExternalGateways"] is False
     assert body["capabilities"]["manageSimulatorConnections"] is False
     assert body["featureFlags"]["ops.context"] is True
-    assert body["featureFlags"]["ops.ingest"] is False
+    assert body["featureFlags"]["ops.ingest"] is True
     assert body["provenance"]["demoPersona"] is True
     assert body["serverTime"].endswith("Z")
     assert response.headers["x-request-id"]
@@ -680,7 +680,7 @@ def test_upgrade_repeat_disable_and_rollback():
     assert ensure_ops_storage(engine) == "applied"
     assert ensure_ops_storage(engine) == "already"
     with local() as db:
-        assert migration_versions(db) == ["002"]
+        assert migration_versions(db) == ["002", "003"]
         assert db.scalar(select(func.count()).select_from(Sample)) == 3
         assert db.get(Asset, ASSET_M12_ID) is not None
         db.add(
@@ -794,7 +794,7 @@ def test_upgrade_repeat_disable_and_rollback():
     assert again is fresh
     with session_factory(fresh)() as db:
         seed_demo(db)
-        assert migration_versions(db) == ["002"]
+        assert migration_versions(db) == ["002", "003"]
         assert db.scalar(select(func.count()).select_from(Sample)) == 3
 
 

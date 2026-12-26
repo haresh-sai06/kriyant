@@ -336,6 +336,7 @@ class Sample(Base):
     __tablename__ = "samples"
     __table_args__ = (
         CheckConstraint("quality IN ('good', 'bad', 'uncertain')", name="ck_samples_quality"),
+        UniqueConstraint("site_id", "id", name="uq_samples_site_id"),
         UniqueConstraint("site_id", "event_id", name="uq_samples_site_event"),
         ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_samples_site"),
         ForeignKeyConstraint(

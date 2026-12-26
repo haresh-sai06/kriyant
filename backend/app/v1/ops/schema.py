@@ -62,6 +62,26 @@ class TopologyIn(BaseModel):
     lineId: str | None = None
 
 
+class TelemetryEventIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    eventId: str = Field(min_length=1, max_length=160)
+    deviceKey: str = Field(min_length=1, max_length=160)
+    tag: str = Field(min_length=1, max_length=160)
+    value: str | int | float
+    unit: str = Field(min_length=1, max_length=32)
+    quality: str
+    observedAt: str
+    mode: str
+
+
+class TelemetryBatchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    connectionId: str | None = None
+    events: list[TelemetryEventIn] = Field(min_length=1, max_length=50)
+
+
 class JobIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
