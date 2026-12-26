@@ -32,12 +32,19 @@ def run_once(db, **outbox_kwargs) -> int:
     return opened
 
 
+def _write_heartbeat(path: str) -> None:
+    if path:
+        Path(path).write_text(utcnow().isoformat(), encoding="utf-8")
+
+
 def run_forever(session_factory=None, interval_s: float | None = None) -> None:
     factory = session_factory or init_v1()
     interval = interval_s
     if interval is None:
         interval = float(os.environ.get("WORKER_POLL_SECONDS", "2"))
+    heartbeat = os.environ.get("WORKER_HEARTBEAT", "").strip()
     while True:
+        _write_heartbeat(heartbeat)
         with factory() as db:
             run_once(db)
         time.sleep(interval)
@@ -45,8 +52,7 @@ def run_forever(session_factory=None, interval_s: float | None = None) -> None:
 
 def main() -> None:
     heartbeat = os.environ.get("WORKER_HEARTBEAT", "").strip()
-    if heartbeat:
-        Path(heartbeat).write_text(utcnow().isoformat(), encoding="utf-8")
+    _write_heartbeat(heartbeat)
     run_forever()
 
 

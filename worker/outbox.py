@@ -123,7 +123,13 @@ def _commit_step(
 
 
 def _default_erp(db: Session, incident: Incident, payload: dict) -> Ticket:
-    del payload
+    """Local ticket when no ERP is configured. HTTP delivery when one is."""
+    import os
+
+    from worker.erp_delivery import active_client, deliver_ticket
+
+    if active_client() is not None or os.environ.get("MOCK_ERP_URL", "").strip():
+        return deliver_ticket(db, incident, payload)
     existing = db.scalar(select(Ticket).where(Ticket.incident_id == incident.id))
     if existing is not None:
         return existing
@@ -219,17 +225,25 @@ def execute_leased(
     if not _step_committed(db, run_id, STEP_ERP):
         renew_lease(job, worker_id, now=moment, lease_s=lease_s)
         try:
-            sender(db, incident, payload)
+            delivered = sender(db, incident, payload)
         except TransientDeliveryError:
+            if getattr(incident, "ticket_status", None) != "manual_review":
+                incident.ticket_status = "pending"
+            run = db.get(Run, run_id)
+            if run is not None and incident.ticket_status == "pending":
+                run.status = "Ticket pending"
             schedule_retry(job, now=moment, backoff_s=backoff_s)
             db.commit()
             return "retry"
+        external_id = getattr(delivered, "external_id", None) or incident.id
+        if incident.ticket_status == "pending":
+            incident.ticket_status = "delivered"
         _commit_step(
             db,
             site_id=job.site_id,
             run_id=run_id,
             name=STEP_ERP,
-            evidence_refs=[{"externalId": incident.id, "state": "open"}],
+            evidence_refs=[{"externalId": external_id, "state": "open"}],
             finished_at=moment,
         )
 
