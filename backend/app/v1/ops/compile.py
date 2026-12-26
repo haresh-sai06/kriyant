@@ -18,6 +18,7 @@ NATIVE_KINDS = frozenset({"signal_source", "quality_gate", "sustained_above", "i
 DEFERRED_KINDS = frozenset(
     {"linear_trend", "advisory", "cycle_aggregation", "robust_deviation", "mode_selector", "existing_evidence"}
 )
+ADVISORY_EXECUTABLE = frozenset({"linear_trend", "robust_deviation", "cycle_aggregation"})
 
 
 def _parents(node_id: str, edges: list[dict]) -> list[str]:
@@ -46,6 +47,10 @@ def compile_body(body: dict, *, signals: dict, limits: dict, bindings: dict, dem
     by_id = {str(node.get("id")): node for node in nodes}
     errors: list[dict] = []
     deferred: list[dict] = []
+
+    kinds = {str(node.get("kind") or "") for node in nodes}
+    if "sustained_above" not in kinds and kinds & ADVISORY_EXECUTABLE:
+        return _compile_advisory(body, nodes, edges, by_id, signals, limits, bindings, demo)
 
     for node in nodes:
         kind = str(node.get("kind") or "")
@@ -247,9 +252,108 @@ def compile_body(body: dict, *, signals: dict, limits: dict, bindings: dict, dem
     return _plan(body, demo, [], deferred, target)
 
 
-def _plan(body: dict, demo: bool, errors: list[dict], deferred: list[dict], target: dict | None) -> dict:
+def _compile_advisory(body, nodes, edges, by_id, signals, limits, bindings, demo) -> dict:
+    """A graph with no excursion branch. Tickets and incidents are rejected."""
+    errors: list[dict] = []
+    for node in nodes:
+        kind = str(node.get("kind") or "")
+        if kind in {"incident", "mock_erp", "sustained_above"}:
+            errors.append(
+                {
+                    "nodeId": node.get("id"),
+                    "code": "unsupported",
+                    "message": "An advisory revision cannot open an incident or enqueue a ticket.",
+                }
+            )
+    sources = [node for node in nodes if node.get("kind") == "signal_source" and node.get("role") != "cycle"]
+    cycles = [node for node in nodes if node.get("kind") == "signal_source" and node.get("role") == "cycle"]
+    gates = [node for node in nodes if node.get("kind") == "quality_gate"]
+    modes = [node for node in nodes if node.get("kind") == "mode_selector"]
+    analytics = [node for node in nodes if node.get("kind") in ADVISORY_EXECUTABLE]
+    if len(sources) != 1 or len(gates) != 1:
+        errors.append({"code": "single_signal", "message": "An advisory revision reads one confirmed signal through a quality gate."})
+        return _plan(body, demo, errors, [], None, kind="advisory")
+    if len(modes) > 1:
+        errors.append({"code": "mode", "message": "Use one mode selector. Production and idle are separate revisions."})
+    source = sources[0]
+    gate = gates[0]
+    if _parents(str(gate["id"]), edges) != [str(source["id"])]:
+        errors.append({"nodeId": gate.get("id"), "code": "unsupported_order", "message": "The quality gate must read the signal source."})
+    mode_name = "production"
+    parent_for_analytics = str(gate["id"])
+    if modes:
+        mode_node = modes[0]
+        if _parents(str(mode_node["id"]), edges) != [str(gate["id"])]:
+            errors.append({"nodeId": mode_node.get("id"), "code": "unsupported_order", "message": "The mode selector must follow the quality gate."})
+        mode_name = str(mode_node.get("mode") or "")
+        if mode_name not in {"production", "idle"}:
+            errors.append({"nodeId": mode_node.get("id"), "code": "bad_parameter", "message": "Mode must be production or idle."})
+        parent_for_analytics = str(mode_node["id"])
+    want_cycle = any(node.get("kind") == "cycle_aggregation" for node in analytics)
+    if want_cycle and not cycles:
+        errors.append({"code": "needs_cycle_signal", "message": "Needs cycle signal"})
+    for node in analytics:
+        if node.get("kind") == "cycle_aggregation":
+            parents = _parents(str(node["id"]), edges)
+            if len(parents) < 2 or not any(by_id.get(parent, {}).get("role") == "cycle" for parent in parents):
+                errors.append({"nodeId": node.get("id"), "code": "needs_cycle_signal", "message": "Needs cycle signal"})
+            continue
+        if _parents(str(node["id"]), edges) != [parent_for_analytics]:
+            errors.append(
+                {
+                    "nodeId": node.get("id"),
+                    "code": "unsupported_order",
+                    "message": "Trend and deviation must follow the quality gate or the mode selector.",
+                }
+            )
+    signal_id = str(source.get("signalId") or "")
+    signal = signals.get(signal_id)
+    binding = bindings.get(signal_id)
+    if signal is None:
+        errors.append({"nodeId": source.get("id"), "code": "bad_reference", "message": "The input signal is not on this asset."})
+        return _plan(body, demo, errors, [], None, kind="advisory")
+    if binding is None or (source.get("bindingId") and str(source.get("bindingId")) != binding.id):
+        errors.append({"nodeId": source.get("id"), "code": "stale_binding", "message": "The signal binding does not match the confirmed mapping."})
+        return _plan(body, demo, errors, [], None, kind="advisory")
+    if binding.unit != signal.unit:
+        errors.append({"nodeId": source.get("id"), "code": "invalid_units", "message": "The confirmed unit does not match the signal."})
+    limit = None
+    trend_nodes = [node for node in analytics if node.get("kind") == "linear_trend"]
+    if trend_nodes:
+        limit_id = str(trend_nodes[0].get("limitRef") or "")
+        limit = limits.get(limit_id)
+        if limit is None or limit.signal_id != signal.id:
+            errors.append({"nodeId": trend_nodes[0].get("id"), "code": "unapproved_threshold", "message": "Needs limit review"})
+    if errors:
+        return _plan(body, demo, errors, [], None, kind="advisory")
+    from worker.advisory import DEMO_CONFIG
+
+    target = {
+        "signalId": signal.id,
+        "signalCode": signal.code,
+        "unit": signal.unit,
+        "bindingId": binding.id,
+        "bindingRevision": binding.revision,
+        "limitId": None if limit is None else limit.id,
+        "limitRevision": 0 if limit is None else limit.revision,
+        "limitValue": None if limit is None else format(limit.value, "f"),
+        "mode": mode_name,
+        "blocks": [str(node.get("kind")) for node in analytics],
+        "cycleSignalId": None if not cycles else str(cycles[0].get("signalId") or ""),
+        "configVersion": DEMO_CONFIG["version"],
+        "executes": "worker.advisory",
+        "opensIncident": False,
+        "opensTicket": False,
+        "demoNotice": DEMO_CONFIG["notice"],
+    }
+    return _plan(body, demo, [], [], target, kind="advisory")
+
+
+def _plan(body: dict, demo: bool, errors: list[dict], deferred: list[dict], target: dict | None, kind: str | None = None) -> dict:
+    resolved = kind or ("excursion" if target is not None else "none")
     return {
         "compilerVersion": COMPILER_VERSION,
+        "kind": resolved,
         "acceptable": not errors and target is not None,
         "contentDigest": body.get("contentDigest"),
         "demoReference": demo,

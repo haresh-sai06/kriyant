@@ -282,7 +282,14 @@ def _load_simulator_handlers() -> None:
     register_handlers()
 
 
+def _load_advisory_handlers() -> None:
+    import worker.advisory as advisory
+
+    advisory.register_handlers()
+
+
 _load_simulator_handlers()
+_load_advisory_handlers()
 
 
 if __name__ == "__main__":

@@ -1,5 +1,53 @@
 # Operations status
 
+## Phase 11 — Explainable anomaly detection and forecasting
+
+Status: **complete** for the advisory worker on isolated SQLite. Results are trend-to-limit estimates and robust-deviation advisories. They are not failure probabilities or remaining-life estimates. No ticket is opened from a statistical deviation. Postgres was **not** applied. No browser pass. Playwright was not run. The machine and prediction screens stay in Phase 12.
+
+### What shipped
+
+- `worker.advisory` uses demo configuration `advisory-demo-1`: 60-point baseline at 90% coverage, then a separate 24-point window at a five-second cadence. Gaps over 10 seconds break the window. Production and idle stay separate. Future samples and `origin=replay` rows stay out of live statistics. The rules are in `docs/ops/ADVISORY.md`.
+- Robust score is `0.6745 * (value - median) / MAD`. Zero MAD returns `insufficient_variation`. A demo advisory needs three consecutive absolute scores over 3.5, then hysteresis at 2 and a 60-second cooldown. Evidence, reason, configuration, and clear time are stored. The baseline freezes while that advisory is active.
+- Linear trend uses elapsed seconds. A crossing is returned only when the latest value is below the approved limit, the slope is positive, R² is at least 0.7, and the estimate is inside the observed window. The 24-point fixture ending at 6.5 mm/s and rising at 0.02 mm/s per second toward 7.5 mm/s estimates about 50 seconds. R² is not labelled as confidence. `Already above limit` is a separate reason. Stale samples drop the estimate from the live list.
+- `robust_deviation`, `linear_trend`, and `cycle_aggregation` are executable on the advisory worker. The descriptive `advisory` note, incident, mock ERP, and sustained-above blocks stay unavailable to that worker. Cycle aggregation without a marker returns `Needs cycle signal`.
+- `db/migrations/011_ops_advisory.sql` adds `ops_advisory_deployments`, `ops_predictions`, and `sample_extensions.origin`. `ensure_ops_storage` records version `011`.
+- Advisory revisions use the existing submit and independent-approval flow, with a confirmation that activation does not open an incident, enqueue a ticket, or write to a machine. Disconnect, mapping revision, and profile revision invalidate live estimates.
+- `GET /v1/ops/predictions` and `GET /v1/ops/assets/{id}/predictions` return line-scoped `latest`, `history`, and `live`.
+- Walk-forward evaluation is synthetic. Match tolerance is 15 seconds. `realValidation` is false.
+
+### Commands and results
+
+| Command | Result |
+| --- | --- |
+| `cd /tmp/kriyant/backend && /tmp/kriyant-venv/bin/pytest -q` | **77 passed** in 8.22s (73 previous + 4 in `test_ops_advisory.py`). SQLAlchemy warned that Python 3.12+ deprecates the default SQLite datetime adapter (451 warnings). |
+| `cd /tmp/kriyant/frontend && node --experimental-strip-types --test src/lib/ops/*.test.ts` | **24 passed**. Node warned that `package.json` has no `"type": "module"`. Manifest was not edited. |
+| `npx tsc --noEmit` && `npm run build` | exit 0. Next.js 15.5.31. No new page route. Prediction screens stay in Phase 12. |
+| `sha256sum -c docs/ops/baseline-protected-sha256.txt` | all listed protected files **OK** |
+| Postgres `011_ops_advisory.sql` | **not run**. Postgres is not listening. |
+| Browser, Playwright | **not run**. The orchestrator forbids Playwright. |
+
+### Files in this phase
+
+New: `worker/advisory.py`, `backend/app/v1/ops/forecast.py`, `backend/tests/test_ops_advisory.py`, `db/migrations/011_ops_advisory.sql`, `db/migrations/011_ops_advisory_rollback.sql`, `docs/ops/ADVISORY.md`.
+
+Edited: `backend/app/v1/ops/{models,migrate,registry,compile,activation,editor,router,schema}.py`, `worker/ops_jobs.py`, `backend/tests/test_ops_{foundations,planner}.py`, `frontend/src/lib/ops/client.ts`, this file.
+
+### Routes
+
+`GET /v1/ops/predictions`. `GET /v1/ops/assets/{asset_id}/predictions`. Advisory replay and approval stay on the Phase 09 revision routes. Durable job kind `advisory.evaluate`.
+
+### Pending gates
+
+- Apply `002` through `011` on Postgres.
+- Live uvicorn and a browser session at 1440, 1024, and 390.
+- Phase 12 owns `/ops/machines/[id]` and `/ops/predictions`.
+- Compose `api` still does not serve `/v1`.
+- Walk-forward numbers are synthetic fixtures, not plant validation.
+
+### Next phase
+
+Phase 12 per the member brief. Read predictions from the live list. Do not treat R² as confidence or a deviation as a ticket.
+
 ## Phase 10 — Close the automation loop and remove press assumptions
 
 Status: **complete** for the native excursion path on isolated SQLite, including a newly confirmed conveyor current signal. The mock ERP was an in-process ASGI stub (`mock-erp/main.py` via `ErpClient` and `TestClient`), not a separate local process. Postgres was **not** applied. No browser pass. Playwright was not run.

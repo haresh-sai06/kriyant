@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import func, select, update
@@ -270,6 +270,9 @@ def _samples_for(db: Session, actor: Actor, signal_id: str, body: ReplayRequestI
                     "observedAt": sample.observedAt,
                     "value": sample.value,
                     "quality": sample.quality,
+                    "mode": sample.mode,
+                    "unit": sample.unit,
+                    "origin": "replay",
                 }
             )
         return rows, "Labeled fixture. These points are not live samples."
@@ -289,10 +292,30 @@ def _samples_for(db: Session, actor: Actor, signal_id: str, body: ReplayRequestI
         )
         .order_by(Sample.observed_at.asc(), Sample.id.asc())
     )
-    rows = [
-        {"id": sample.id, "observedAt": as_utc(sample.observed_at), "value": sample.value, "quality": sample.quality}
-        for sample in stored
-    ]
+    from app.v1.ops.models import SampleExtension
+
+    extensions = {
+        item.sample_id: item
+        for item in db.scalars(
+            select(SampleExtension).where(SampleExtension.site_id == actor.site_id, SampleExtension.signal_id == signal_id)
+        )
+    }
+    rows = []
+    for sample in stored:
+        extension = extensions.get(sample.id)
+        if extension is not None and extension.origin == "replay":
+            continue
+        rows.append(
+            {
+                "id": sample.id,
+                "observedAt": as_utc(sample.observed_at),
+                "value": sample.value,
+                "quality": sample.quality,
+                "mode": None if extension is None else extension.mode,
+                "unit": None if extension is None else extension.original_unit,
+                "origin": "live",
+            }
+        )
     return rows, "Historical samples for this signal. Replay does not write them."
 
 
@@ -302,21 +325,26 @@ def replay_revision(db: Session, principal: Principal, actor: Actor, pipeline_id
     row = _revision(db, actor, pipeline, revision)
     plan = _require_plan(db, actor, row)
     target = plan["targets"][0]
-    if body.limitReviewId:
+    if body.limitReviewId and plan.get("kind") != "advisory":
         review = db.get(OpsLimitReview, body.limitReviewId)
         if review is None or review.site_id != actor.site_id or review.limit_id != target["limitId"] or review.status != "approved":
             raise V1Error(409, "conflict", "The limit review does not match the approved limit on this draft.")
         if int(review.duration_s) != int(target["durationS"]):
             raise V1Error(409, "conflict", "The draft duration does not match the approved limit review.")
-    limit = db.get(Limit, target["limitId"])
-    if limit is None or limit.revision != target["limitRevision"]:
+    limit = None if not target.get("limitId") else db.get(Limit, target["limitId"])
+    if target.get("limitId") and (limit is None or limit.revision != target["limitRevision"]):
         raise V1Error(409, "conflict", "The approved limit changed. Replay the draft again.")
     samples, label = _samples_for(db, actor, target["signalId"], body)
     before = _side_effect_counts(db, actor.site_id)
-    result = evaluate_series(samples, Decimal(limit.value), int(target["durationS"]))
+    if plan.get("kind") == "advisory":
+        if limit is None:
+            raise V1Error(422, "validation", "Needs limit review")
+        result = _advisory_replay(target, samples, limit)
+    else:
+        result = evaluate_series(samples, Decimal(limit.value), int(target["durationS"]))
+        result["comparison"] = _compare_active(db, actor, target, samples)
     result["inputLabel"] = label
     result["source"] = body.source
-    result["comparison"] = _compare_active(db, actor, target, samples)
     after = _side_effect_counts(db, actor.site_id)
     if before != after:
         raise V1Error(500, "conflict", "Replay touched live state.")
@@ -329,8 +357,8 @@ def replay_revision(db: Session, principal: Principal, actor: Actor, pipeline_id
         plan_digest=plan["planDigest"],
         compiler_version=COMPILER_VERSION,
         mapping_revision=int(target["bindingRevision"]),
-        limit_id=limit.id,
-        limit_revision=limit.revision,
+        limit_id=limit.id if limit is not None else target["limitId"],
+        limit_revision=0 if limit is None else limit.revision,
         source=body.source,
         result_json=result,
         created_by=actor.user_id,
@@ -339,6 +367,67 @@ def replay_revision(db: Session, principal: Principal, actor: Actor, pipeline_id
     _audit(db, actor, "ops.replay", stored.id, "recorded")
     db.flush()
     return _replay_document(stored, result)
+
+
+def _advisory_replay(target: dict, samples: list[dict], limit: Limit) -> dict:
+    from worker.advisory import evaluate_readings
+
+    as_of = max(sample["observedAt"] for sample in samples) if samples else None
+    if as_of is None:
+        evaluated = {
+            "deviation": {"reason": "invalid_data", "message": "The latest sample is not a finite good reading.", "opensTicket": False},
+            "trend": {"reason": "invalid_data", "message": "The latest sample is not a finite good reading.", "estimateS": None},
+            "stale": False,
+            "excluded": 0,
+        }
+    else:
+        evaluated = evaluate_readings(
+            [{**sample, "origin": "replay", "liveFeed": False, "unit": sample.get("unit") or target["unit"]} for sample in samples],
+            mode=str(target.get("mode") or "production"),
+            unit=str(target["unit"]),
+            limit=float(limit.value),
+            as_of=as_utc(as_of),
+            now=as_utc(as_of),
+            stale_after_s=10**9,
+            want_cycle="cycle_aggregation" in (target.get("blocks") or []),
+            markers=None,
+        )
+    trend = evaluated["trend"]
+    return {
+        "advisory": True,
+        "liveMutations": False,
+        "opensTicket": False,
+        "demoNotice": target.get("demoNotice"),
+        "configVersion": target.get("configVersion"),
+        "modelRevision": "advisory-demo-1",
+        "mode": target.get("mode"),
+        "deviation": _public_numbers(evaluated["deviation"]),
+        "trend": _public_numbers(trend),
+        "estimateS": trend.get("estimateS"),
+        "reason": trend.get("reason"),
+        "message": trend.get("message"),
+        "fitR2": trend.get("fitR2"),
+        "fitR2Meaning": "Coefficient of determination for this line. Not a confidence score.",
+        "samplesRead": len(samples),
+        "samplesExcluded": evaluated.get("excluded"),
+        "samplesExcludedCount": evaluated.get("excluded"),
+        "wouldOpen": [],
+        "notice": "Advisory replay does not write samples, incidents, or tickets. An empty would-open list is not proof.",
+        "comparison": {"activeVersionId": None, "reason": "Advisory replay does not compare excursion openings."},
+        "inputWindow": {"from": None if as_of is None else iso_z(min(sample["observedAt"] for sample in samples)), "to": None if as_of is None else iso_z(as_of)},
+    }
+
+
+def _public_numbers(value):
+    if isinstance(value, datetime):
+        return iso_z(value)
+    if isinstance(value, Decimal):
+        return format(value, "f")
+    if isinstance(value, dict):
+        return {str(key): _public_numbers(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_public_numbers(item) for item in value]
+    return value
 
 
 def _compare_active(db: Session, actor: Actor, target: dict, samples: list[dict]) -> dict:
@@ -409,6 +498,14 @@ def _replay_document(row: OpsReplay, result: dict) -> dict:
         "comparison": result.get("comparison"),
         "timeline": result.get("timeline"),
         "notice": result.get("notice"),
+        "advisory": result.get("advisory"),
+        "deviation": result.get("deviation"),
+        "trend": result.get("trend"),
+        "estimateS": result.get("estimateS"),
+        "reason": result.get("reason"),
+        "message": result.get("message"),
+        "fitR2": result.get("fitR2"),
+        "fitR2Meaning": result.get("fitR2Meaning"),
         "noActivationIsNotProof": True,
         "virtualClock": True,
         "liveMutations": False,
@@ -542,12 +639,21 @@ def _profile_ok(db: Session, actor: Actor, row: PipelineRevision) -> None:
 
 def approve_revision(db: Session, principal: Principal, actor: Actor, pipeline_id: str, revision: int, body: ApproveReviewIn) -> dict:
     require_capability(db, principal, actor, REVIEW_ROLES, "ops.review.approve.denied")
-    if not body.confirmDownstream:
-        raise V1Error(422, "validation", "Confirm that activation can open an incident and enqueue a mock ERP ticket. It does not write to a machine.")
+    advisory = False
     pipeline = _pipeline(db, actor, pipeline_id)
     if pipeline.head_revision != revision or body.expectedRevision != revision:
         raise V1Error(409, "stale_revision", "This draft is not the head revision.")
     row = _revision(db, actor, pipeline, revision)
+    plan_peek = compile_revision(db, actor, row)
+    advisory = plan_peek.get("kind") == "advisory"
+    if not body.confirmDownstream:
+        if advisory:
+            raise V1Error(
+                422,
+                "validation",
+                "Confirm that activation records an advisory revision. It does not open an incident, enqueue a ticket, or write to a machine.",
+            )
+        raise V1Error(422, "validation", "Confirm that activation can open an incident and enqueue a mock ERP ticket. It does not write to a machine.")
     _guard_reviewer(db, actor, pipeline, row)
     plan = _require_plan(db, actor, row)
     replay = _matching_replay(db, actor, row, plan, body.replayId)
@@ -562,14 +668,42 @@ def approve_revision(db: Session, principal: Principal, actor: Actor, pipeline_i
     limit = db.get(Limit, target["limitId"])
     if limit is None or limit.revision != target["limitRevision"] or limit.signal_id != target["signalId"]:
         raise V1Error(409, "conflict", "The approved limit changed.")
-    active = _active_deployment(db, actor, pipeline.id)
-    if active is not None and active.revision == revision and active.status == "active":
+    advisory_plan = plan.get("kind") == "advisory"
+    active = None if advisory_plan else _active_deployment(db, actor, pipeline.id)
+    if not advisory_plan and active is not None and active.revision == revision and active.status == "active":
         raise V1Error(409, "conflict", "This revision is already active.")
-    _conflict_signal(db, actor, target["signalId"], None if active is None else active.agent_id)
+    if advisory_plan:
+        current = _active_advisory(db, actor, pipeline.id)
+        if current is not None and current.revision == revision and current.status == "active":
+            raise V1Error(409, "conflict", "This revision is already active.")
+    else:
+        _conflict_signal(db, actor, target["signalId"], None if active is None else active.agent_id)
     _cas(db, pipeline, body.expectedCas)
     plan_after = _require_plan(db, actor, row)
     if plan_after["planDigest"] != replay.plan_digest:
         raise V1Error(409, "stale_revision", "The draft changed while it was being approved.")
+    if advisory_plan:
+        deployment = _persist_advisory(db, actor, pipeline, row, plan_after, limit, binding)
+        decision = OpsReviewDecision(
+            id=new_id(),
+            site_id=actor.site_id,
+            pipeline_id=pipeline.id,
+            revision=revision,
+            content_digest=row.content_digest,
+            plan_digest=plan_after["planDigest"],
+            replay_id=replay.id,
+            decision="approve",
+            actor_id=actor.user_id,
+            reason=body.reason.strip(),
+            compiler_version=COMPILER_VERSION,
+            mapping_revision=int(target["bindingRevision"]),
+            limit_revision=int(target["limitRevision"]),
+        )
+        db.add(decision)
+        pipeline.activated_revision = revision
+        _audit(db, actor, "ops.review.approve", deployment.id, "activated")
+        db.flush()
+        return _advisory_document(deployment)
     deployment = _persist_activation(db, actor, pipeline, row, plan_after, limit, binding, active)
     decision = OpsReviewDecision(
         id=new_id(),
@@ -591,6 +725,78 @@ def approve_revision(db: Session, principal: Principal, actor: Actor, pipeline_i
     _audit(db, actor, "ops.review.approve", deployment.id, "activated")
     db.flush()
     return _deployment_document(db, deployment, confirmed=True)
+
+
+def _active_advisory(db: Session, actor: Actor, pipeline_id: str):
+    from app.v1.ops.models import OpsAdvisoryDeployment
+
+    return db.scalar(
+        select(OpsAdvisoryDeployment).where(
+            OpsAdvisoryDeployment.site_id == actor.site_id,
+            OpsAdvisoryDeployment.pipeline_id == pipeline_id,
+            OpsAdvisoryDeployment.status == "active",
+        )
+    )
+
+
+def _persist_advisory(db, actor, pipeline, row, plan, limit, binding):
+    from app.v1.ops.models import OpsAdvisoryDeployment
+    from worker.advisory import enqueue
+
+    target = plan["targets"][0]
+    previous = _active_advisory(db, actor, pipeline.id)
+    if previous is not None:
+        previous.status = "superseded"
+        db.flush()
+    deployment = OpsAdvisoryDeployment(
+        id=new_id(),
+        site_id=actor.site_id,
+        line_id=pipeline.line_id,
+        pipeline_id=pipeline.id,
+        asset_id=pipeline.asset_id,
+        signal_id=target["signalId"],
+        cycle_signal_id=target.get("cycleSignalId") or None,
+        binding_id=binding.id,
+        limit_id=limit.id,
+        revision=row.revision,
+        content_digest=row.content_digest,
+        mapping_revision=int(target["bindingRevision"]),
+        profile_revision=row.profile_revision,
+        mode=str(target.get("mode") or "production"),
+        status="active",
+        want_cycle=1 if "cycle_aggregation" in (target.get("blocks") or []) else 0,
+        blocks_json={"blocks": list(target.get("blocks") or [])},
+        anomaly_json={},
+        actor_id=actor.user_id,
+    )
+    db.add(deployment)
+    db.flush()
+    enqueue(db, deployment, once=False)
+    return deployment
+
+
+def _advisory_document(row) -> dict:
+    return {
+        "deploymentId": row.id,
+        "pipelineId": row.pipeline_id,
+        "revision": row.revision,
+        "contentDigest": row.content_digest,
+        "status": row.status,
+        "signalId": row.signal_id,
+        "kind": "advisory",
+        "executes": "worker.advisory",
+        "mode": row.mode,
+        "opensIncident": False,
+        "opensTicket": False,
+        "machineWrite": False,
+        "summary": {
+            "machineWrite": False,
+            "mockErp": "Activation does not enqueue a ticket.",
+            "incident": "A statistical deviation does not open an incident.",
+        },
+        "downstreamConfirmed": True,
+        "provenance": provenance("v1.ops.advisory"),
+    }
 
 
 def _active_deployment(db: Session, actor: Actor, pipeline_id: str) -> OpsDeployment | None:
@@ -777,6 +983,7 @@ def activation_state(db: Session, actor: Actor, pipeline_id: str) -> dict:
         plan = compile_revision(db, actor, head)
         plan["planDigest"] = _plan_digest(plan) if plan["acceptable"] else None
     active = _active_deployment(db, actor, pipeline.id)
+    advisory = _active_advisory(db, actor, pipeline.id)
     reviews = list(
         db.scalars(
             select(OpsLimitReview)
@@ -797,6 +1004,7 @@ def activation_state(db: Session, actor: Actor, pipeline_id: str) -> dict:
         if decision is None
         else {"decision": decision.decision, "replayId": decision.replay_id, "actorId": decision.actor_id, "reason": decision.reason},
         "deployment": None if active is None else _deployment_document(db, active, confirmed=True),
+        "advisoryDeployment": None if advisory is None else _advisory_document(advisory),
         "limitReviews": [
             {
                 "limitReviewId": item.id,
@@ -824,8 +1032,15 @@ def disable_pipeline(db: Session, principal: Principal, actor: Actor, pipeline_i
     if reviewer is None or reviewer.role not in REVIEW_ROLES:
         raise V1Error(403, "forbidden", "Action is not permitted.")
     active = _active_deployment(db, actor, pipeline.id)
-    if active is None:
+    advisory = _active_advisory(db, actor, pipeline.id)
+    if active is None and advisory is None:
         raise V1Error(409, "conflict", "No active deployment.")
+    if active is None:
+        _cas(db, pipeline, body.expectedCas)
+        advisory.status = "disabled"
+        _audit(db, actor, "ops.deployment.disable", advisory.id, "disabled")
+        db.flush()
+        return _advisory_document(advisory)
     _cas(db, pipeline, body.expectedCas)
     active.status = "disabled"
     version = db.get(Version, active.version_id)

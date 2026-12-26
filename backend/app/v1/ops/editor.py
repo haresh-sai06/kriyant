@@ -210,9 +210,12 @@ def execution_preview(nodes: list[dict]) -> list[dict]:
         if kind == "sustained_above":
             support = "worker_candidate"
             reason = "The excursion worker can evaluate one good-quality sustained-above path after a later approval. This editor does not start it."
+        elif kind in {"linear_trend", "robust_deviation", "cycle_aggregation"}:
+            support = "advisory"
+            reason = "The advisory worker evaluates this step after an independent approval. It does not open an incident or a ticket."
         elif kind in ADVISORY_KINDS:
             support = "advisory"
-            reason = "This step is advisory. The worker does not run it."
+            reason = "This note stays descriptive. It does not run."
         elif kind in DESCRIPTIVE_KINDS:
             support = "descriptive"
             reason = "This step only labels evidence. It does not run."
@@ -734,7 +737,7 @@ def pipeline_index(db: Session, actor: Actor, pipeline_id: str) -> dict:
             {
                 "id": spec["id"],
                 "execution": spec["execution"],
-                "executable": False,
+                "executable": bool(spec["executable"]),
                 "parameters": spec["parameters"],
                 "inputs": spec["inputs"],
                 "outputs": spec["outputs"],

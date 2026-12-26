@@ -56,6 +56,8 @@ OPS_TABLE_NAMES = frozenset(
         "ops_eval_claims",
         "ops_worker_heartbeats",
         "ops_ingest_counters",
+        "ops_advisory_deployments",
+        "ops_predictions",
     }
 )
 FOUNDATIONS_VERSION = "002"
@@ -67,6 +69,7 @@ ANALYSIS_VERSION = "007"
 EDITOR_VERSION = "008"
 ACTIVATION_VERSION = "009"
 LOOP_VERSION = "010"
+ADVISORY_VERSION = "011"
 
 
 class SchemaMigration(Base):
@@ -960,6 +963,115 @@ class SampleExtension(Base):
     mode: Mapped[str] = mapped_column(String(32), nullable=False)
     quality: Mapped[str] = mapped_column(String(16), nullable=False)
     payload_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    origin: Mapped[str] = mapped_column(String(16), nullable=False, default="live", server_default=text("'live'"))
+    created_at: Mapped[datetime] = created_col()
+
+
+class OpsAdvisoryDeployment(Base):
+    """Active advisory revision. The excursion worker does not read this table."""
+
+    __tablename__ = "ops_advisory_deployments"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('active', 'disabled', 'superseded', 'invalidated')",
+            name="ck_ops_advisory_deployments_status",
+        ),
+        CheckConstraint("mode IN ('production', 'idle')", name="ck_ops_advisory_deployments_mode"),
+        UniqueConstraint("site_id", "id", name="uq_ops_advisory_deployments_site_id"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_ops_advisory_deployments_site"),
+        ForeignKeyConstraint(
+            ["site_id", "pipeline_id"],
+            ["pipelines.site_id", "pipelines.id"],
+            name="fk_ops_advisory_deployments_pipeline",
+        ),
+        Index(
+            "uq_ops_advisory_one_active",
+            "site_id",
+            "signal_id",
+            "mode",
+            unique=True,
+            sqlite_where=text("status = 'active'"),
+            postgresql_where=text("status = 'active'"),
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    line_id: Mapped[str] = uuid_nn()
+    pipeline_id: Mapped[str] = uuid_nn()
+    asset_id: Mapped[str] = uuid_nn()
+    signal_id: Mapped[str] = uuid_nn()
+    cycle_signal_id: Mapped[str | None] = uuid_ok()
+    binding_id: Mapped[str] = uuid_nn()
+    limit_id: Mapped[str | None] = uuid_ok()
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    content_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    mapping_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    profile_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    mode: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    want_cycle: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    blocks_json: Mapped[dict] = mapped_column(json_type(), nullable=False)
+    anomaly_json: Mapped[dict] = mapped_column(json_type(), nullable=False)
+    actor_id: Mapped[str] = uuid_nn()
+    created_at: Mapped[datetime] = created_col()
+
+
+class OpsPrediction(Base):
+    """One advisory result for a target, version, and input watermark."""
+
+    __tablename__ = "ops_predictions"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('robust_deviation', 'linear_trend', 'cycle_aggregation')",
+            name="ck_ops_predictions_kind",
+        ),
+        CheckConstraint("source IN ('live', 'replay')", name="ck_ops_predictions_source"),
+        CheckConstraint(
+            "validity IN ('valid', 'abstain', 'stale', 'invalidated')",
+            name="ck_ops_predictions_validity",
+        ),
+        UniqueConstraint("site_id", "id", name="uq_ops_predictions_site_id"),
+        UniqueConstraint("site_id", "dedup_key", name="uq_ops_predictions_dedup"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_ops_predictions_site"),
+        Index("ops_predictions_asset_idx", "site_id", "asset_id", "as_of"),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    line_id: Mapped[str] = uuid_nn()
+    asset_id: Mapped[str] = uuid_nn()
+    signal_id: Mapped[str] = uuid_nn()
+    deployment_id: Mapped[str | None] = uuid_ok()
+    pipeline_id: Mapped[str | None] = uuid_ok()
+    revision: Mapped[int | None] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    validity: Mapped[str] = mapped_column(String(16), nullable=False)
+    mode: Mapped[str] = mapped_column(String(32), nullable=False)
+    connection_id: Mapped[str | None] = uuid_ok()
+    binding_id: Mapped[str | None] = uuid_ok()
+    mapping_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    profile_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    model_revision: Mapped[str] = mapped_column(String(64), nullable=False)
+    config_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    watermark: Mapped[str] = mapped_column(String(200), nullable=False)
+    dedup_key: Mapped[str] = mapped_column(String(240), nullable=False)
+    baseline_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    baseline_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    slope: Mapped[Decimal | None] = mapped_column(Numeric(18, 8))
+    fit_r2: Mapped[Decimal | None] = mapped_column(Numeric(10, 6))
+    estimate_seconds: Mapped[Decimal | None] = mapped_column(Numeric(18, 6))
+    estimate_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    limit_value: Mapped[Decimal | None] = mapped_column(Numeric(14, 6))
+    unit: Mapped[str] = mapped_column(String(32), nullable=False)
+    quality_json: Mapped[dict] = mapped_column(json_type(), nullable=False)
+    evidence_json: Mapped[dict] = mapped_column(json_type(), nullable=False)
+    reason_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    reason_text: Mapped[str] = mapped_column(Text, nullable=False)
+    opens_ticket: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = created_col()
 
 

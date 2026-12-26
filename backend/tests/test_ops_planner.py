@@ -81,15 +81,20 @@ def _kinds(proposal: dict) -> list[str]:
 
 def test_registry_has_no_runnable_side_effects():
     document = registry_document()
-    assert document["executionSupported"] == []
+    assert document["executionSupported"] == ["cycle_aggregation", "linear_trend", "robust_deviation"]
     assert document["blockedActions"] == ["activate", "incident", "mock_erp", "parameter_write"]
     for row in document["blocks"]:
-        assert row["execution"] in ("read_only", "unavailable")
-        assert row["executable"] is False
+        assert row["execution"] in ("read_only", "unavailable", "advisory_worker")
+        if row["id"] in document["executionSupported"]:
+            assert row["executable"] is True
+            assert row["sideEffects"] == ["none"]
+        else:
+            assert row["executable"] is False
         assert "sql" not in json.dumps(row).lower()
     assert BLOCKS["incident"]["execution"] == "unavailable"
     assert BLOCKS["mock_erp"]["execution"] == "unavailable"
     assert BLOCKS["sustained_above"]["execution"] == "unavailable"
+    assert BLOCKS["advisory"]["execution"] == "unavailable"
 
 
 def test_press_robot_and_unknown_follow_evidence_not_industry():

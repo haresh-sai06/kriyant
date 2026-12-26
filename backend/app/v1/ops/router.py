@@ -20,6 +20,7 @@ from app.v1.ops.ingest import (
 from app.v1.ops import discovery as discovery_api
 from app.v1.ops import analysis as analysis_api
 from app.v1.ops import activation as activation_api
+from app.v1.ops import forecast as forecast_api
 from app.v1.ops import editor as editor_api
 from app.v1.ops.schema import (
     AnalysisIn,
@@ -678,6 +679,26 @@ async def post_pipeline_replay(
     body = await _model(request, ReplayRequestIn)
     payload = activation_api.replay_revision(db, principal, actor_for(principal, request), pipeline_id, revision, body)
     return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.get("/predictions")
+def get_predictions(
+    request: Request,
+    assetId: str | None = None,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(request, forecast_api.list_predictions(db, actor_for(principal, request), assetId))
+
+
+@router.get("/assets/{asset_id}/predictions")
+def get_asset_predictions(
+    asset_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(request, forecast_api.list_predictions(db, actor_for(principal, request), asset_id))
 
 
 @router.get("/replays/{replay_id}")

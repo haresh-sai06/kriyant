@@ -256,6 +256,8 @@ class ReplaySampleIn(BaseModel):
     observedAt: datetime
     value: str = Field(min_length=1, max_length=40)
     quality: Literal["good", "bad", "uncertain"]
+    mode: Literal["production", "idle", "maintenance", "unknown"] = "production"
+    unit: str | None = None
 
 
 class ReplayRequestIn(BaseModel):

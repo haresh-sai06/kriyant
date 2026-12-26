@@ -471,7 +471,7 @@ export function getOpsPipeline(subject: string, pipelineId: string, signal?: Abo
     activated: false;
     connectionId: string | null;
     revisions: { revision: number; status: string; author: string; contentDigest: string }[];
-    blocks: { id: string; execution: string; executable: false }[];
+    blocks: { id: string; execution: string; executable: boolean }[];
   }>({
     path: `/v1/ops/pipelines/${pipelineId}`,
     subject,

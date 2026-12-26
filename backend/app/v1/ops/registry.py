@@ -7,11 +7,12 @@ executable expressions. A block whose runtime has not landed is unavailable.
 from __future__ import annotations
 
 PLANNER_VERSION = "planner-1"
-REGISTRY_REVISION = 1
+REGISTRY_REVISION = 2
 
-# None of these run in this phase. read_only blocks only describe evidence.
+# read_only blocks only describe evidence. advisory_worker blocks run in worker.advisory.
 EXECUTION_READ_ONLY = "read_only"
 EXECUTION_UNAVAILABLE = "unavailable"
+EXECUTION_ADVISORY = "advisory_worker"
 
 SIDE_EFFECT_FREE = "none"
 SIDE_INCIDENT = "incident"
@@ -35,6 +36,7 @@ def _block(
     evidence: list[str],
     side_effects: list[str],
     execution: str,
+    executable: bool = False,
 ) -> dict:
     return {
         "id": block_id,
@@ -46,7 +48,7 @@ def _block(
         "evidenceNeeds": evidence,
         "sideEffects": side_effects,
         "execution": execution,
-        "executable": False,
+        "executable": executable,
     }
 
 
@@ -105,7 +107,8 @@ BLOCKS: dict[str, dict] = {
             parameters={"window": {"type": "integer", "minimum": 4, "maximum": 500}},
             evidence=["samples"],
             side_effects=[SIDE_EFFECT_FREE],
-            execution=EXECUTION_UNAVAILABLE,
+            execution=EXECUTION_ADVISORY,
+            executable=True,
         ),
         _block(
             "cycle_aggregation",
@@ -118,7 +121,8 @@ BLOCKS: dict[str, dict] = {
             parameters={},
             evidence=["cycle_marker", "samples"],
             side_effects=[SIDE_EFFECT_FREE],
-            execution=EXECUTION_UNAVAILABLE,
+            execution=EXECUTION_ADVISORY,
+            executable=True,
         ),
         _block(
             "linear_trend",
@@ -128,7 +132,8 @@ BLOCKS: dict[str, dict] = {
             parameters={"windowS": {"type": "integer", "minimum": 60, "maximum": 86400}},
             evidence=["samples"],
             side_effects=[SIDE_EFFECT_FREE],
-            execution=EXECUTION_UNAVAILABLE,
+            execution=EXECUTION_ADVISORY,
+            executable=True,
         ),
         _block(
             "advisory",
@@ -193,5 +198,7 @@ def registry_document() -> dict:
         "plannerVersion": PLANNER_VERSION,
         "blocks": [BLOCKS[key] for key in sorted(BLOCKS)],
         "blockedActions": list(BLOCKED_ACTIONS),
-        "executionSupported": [],
+        "executionSupported": sorted(
+            key for key, row in BLOCKS.items() if row["execution"] == EXECUTION_ADVISORY and row["executable"]
+        ),
     }
