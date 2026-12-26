@@ -1,5 +1,52 @@
 # Operations status
 
+## Phase 01 — Operations shell and navigation
+
+Status: **complete** for the shell, navigation, and contrast fix in this checkout. `/v1/ops` is still unmounted. Browser pixel comparison was **not** re-run in this pass (instruction: do not run Playwright). Existing captures under `docs/ops/phase01-ui/` predate the button-contrast CSS change.
+
+### What shipped
+
+- `OpsShell` wraps `/ops`, `/incidents`, `/incidents/[id]`, and `/handover` through `OpsChrome`. One header, one title. Account menu stays in the context bar. Demo persona select is labelled separately from Studio sign-in.
+- Rail shows only routes that exist: Overview, Incidents, Handover. Plant, Machines, Predictions, Connections, and Pipelines stay `ready: false`. Footer link “Open Studio” goes to `/`.
+- Breadcrumbs use `aria-current="page"` and real hrefs. Persona change calls `discardOpsScope()` (abort in-flight controllers, bump generation) before the new subject is stored. Incident lists ignore a response whose subject or generation is stale.
+- `/ops` shows signed-in site, role, source/transport/severity labels, and an empty work queue. No invented counts.
+- Filled actions (module `.primary`, legacy `.ops-button.primary`, primary links) now beat `.root button` and global `.ops a`, so the label stays `--ops-accent-ink` on `--ops-accent` in light (`#FFFFFF` on `#006E65`) and dark (`#10221F` on `#63D7C6`). Secondary and legacy `.ops-button` keep surface background with accent or ink text.
+
+### Commands and results
+
+| Command | Result |
+| --- | --- |
+| `cd /tmp/kriyant/backend && /tmp/kriyant-venv/bin/pytest -q` | **32 passed** in 2.79s |
+| `cd /tmp/kriyant/frontend && node --test src/lib/ops/scope.test.ts` | **3 passed** (nav visibility, breadcrumbs, persona abort). Node warned that `package.json` has no `"type": "module"`; package manifests were not edited. |
+| `export npm_config_cache=/tmp/npm-cache && npx tsc --noEmit` | exit 0 |
+| `npm run build` | exit 0. Next.js 15.5.31. Routes include `/ops` plus existing `/`, `/agent`, `/experience`, `/handover`, `/incidents`, `/incidents/[id]`, `/machine`, `/process`. |
+| `sha256sum -c docs/ops/baseline-protected-sha256.txt` | all listed protected files **OK** |
+| Playwright / live 1440, 1024, 390 light and dark | **not run** this pass |
+| Postgres | **not run**. Not listening. No `002_*` migration in this phase. |
+
+`frontend/tsconfig.json` excludes `**/*.test.ts` in the working tree so the ops node test is not typechecked by `tsc`. That edit was already present; this phase did not touch the manifest.
+
+### Files in this phase
+
+New: `frontend/src/app/ops/page.tsx`, `frontend/src/components/ops/{OpsShell,OpsNav,SiteContext,SourceBadge,StatusLabel,TimeLabel,EmptyState,ErrorState,Inspector,ResponsiveTable,ConfirmDialog}.tsx`, `ops.module.css`, `frontend/src/lib/ops/{nav,scope,scope.test}.ts`, `docs/ops/phase01-ui/*.png`.
+
+Edited: `OpsChrome.tsx` (adapter over `OpsShell`), `frontend/src/app/incidents/page.tsx`, `frontend/src/app/incidents/[id]/page.tsx`, `frontend/src/app/handover/page.tsx` (shell + generation guard; acknowledge, assign, close, and handover actions still call the existing v1 client). Contrast-only edit this pass: `ops.module.css`.
+
+### Routes
+
+App routes above. `/v1/ops` is **not** mounted. Integration remains the Phase 00 proposal in `BOUNDARIES.md`. Mark **pending**. No second app.
+
+### Pending gates
+
+- Authenticated browser pass at 1440×900, 1024×768, and 390×844, light and dark, including Studio pages for layout shift. `docs/ops/phase01-ui/` is earlier capture evidence, not proof of the contrast rule.
+- Legacy acknowledge, assign, close, and handover were not exercised against a live API in this pass. Server role tests remain the Phase 00/v1 suite (32 passed). UI controls are still wired to `v1Api`.
+- Postgres and `/v1/ops` include in `main.py`.
+- Mock fallback in `v1Api.ts` is unchanged.
+
+### Next phase
+
+Phase 02 per the member brief (contracts, membership, durable jobs). Do not mount `/v1/ops` by editing `backend/app/main.py` unless that file is explicitly released. Keep Studio files on the baseline hash list.
+
 ## Phase 00 — baseline and ownership map
 
 Status: **complete** (documentation only). No application code, tests, migrations, or protected files were edited. Stop here. Next implementation phase is **Phase 01 — Operations shell and navigation**.

@@ -1,0 +1,29 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { crumbFor, readyNav } from "./nav.ts";
+import { discardOpsScope, opsGeneration, trackAbort } from "./scope.ts";
+
+
+test("nav reveals only routes that exist", () => {
+  const labels = readyNav().flatMap((group) => group.items.map((item) => item.label));
+  assert.deepEqual(labels, ["Overview", "Incidents", "Handover"]);
+  assert.equal(readyNav().some((group) => group.items.some((item) => item.href === "/ops/plant")), false);
+});
+
+test("breadcrumbs stay deep-linkable", () => {
+  assert.equal(crumbFor("/ops").at(-1)?.href, "/ops");
+  assert.equal(crumbFor("/incidents/abc").at(-1)?.label, "abc");
+  assert.equal(crumbFor("/incidents/abc")[1]?.href, "/incidents");
+  assert.equal(crumbFor("/handover").at(-1)?.href, "/handover");
+});
+
+test("persona discard aborts in-flight work and bumps generation", () => {
+  const before = opsGeneration();
+  const controller = new AbortController();
+  const release = trackAbort(controller);
+  const next = discardOpsScope();
+  assert.equal(next, before + 1);
+  assert.equal(controller.signal.aborted, true);
+  release();
+  assert.equal(opsGeneration(), next);
+});

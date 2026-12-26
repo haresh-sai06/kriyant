@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { OpsChrome, ackBadge, ownerBadge, ticketBadge, usePersona } from "@/components/ops/OpsChrome";
-import { IncidentSummary, listIncidents, ownerLabel } from "@/lib/v1Api";
+import { IncidentSummary, listIncidents, ownerLabel, readStoredPersona } from "@/lib/v1Api";
+import { opsGeneration } from "@/lib/ops/scope";
 
 const POLL_MS = 5000;
 
@@ -11,22 +12,32 @@ export default function IncidentsPage() {
   const { persona } = usePersona();
   const [status, setStatus] = useState("");
   const [unownedOnly, setUnownedOnly] = useState(false);
-  const [items, setItems] = useState<IncidentSummary[]>([]);
+  const [bundle, setBundle] = useState<{ subject: string; items: IncidentSummary[] } | null>(null);
   const [error, setError] = useState("");
   const [updated, setUpdated] = useState<string>("");
+  const items = bundle?.subject === persona.subject ? bundle.items : [];
+
+  useEffect(() => {
+    setError("");
+  }, [persona.subject]);
 
   useEffect(() => {
     let stop = false;
+    const subject = persona.subject;
+    const generation = opsGeneration();
     async function load() {
       try {
         const page = await listIncidents({ status: status || undefined, unownedOnly }, persona);
-        if (stop) return;
+        if (stop || subject !== readStoredPersona().subject || generation !== opsGeneration()) return;
         const ranked = [...page.items].sort((a, b) => Number(b.unowned) - Number(a.unowned));
-        setItems(ranked);
+        setBundle({ subject, items: ranked });
         setError("");
         setUpdated(new Date().toLocaleTimeString());
       } catch (err) {
-        if (!stop) setError(err instanceof Error ? err.message : "Could not load incidents.");
+        if (!stop && subject === readStoredPersona().subject && generation === opsGeneration()) {
+          setError(err instanceof Error ? err.message : "Could not load incidents.");
+          setBundle(null);
+        }
       }
     }
     void load();
