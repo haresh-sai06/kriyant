@@ -1,5 +1,6 @@
 import { AccountMenu } from "./Session";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useState } from "react";
 import {
   Activity, AudioLines, BookOpen, Boxes, ChartSpline, ChevronDown, ChevronUp,
@@ -45,6 +46,7 @@ export function Ribbon({view, status, refresh, exportData}: {
   view: View; status: string; refresh: () => void; exportData?: () => void;
 }) {
   const [collapsed, setCollapsed] = useState(false);
+  const pathname = usePathname();
   function toggleTheme() {
     const root = document.documentElement;
     root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
@@ -63,6 +65,8 @@ export function Ribbon({view, status, refresh, exportData}: {
         const [name, path, Icon] = tabs[key];
         return <Link key={key} href={path} aria-current={view === key ? "page" : undefined}><Icon size={16}/>{name}</Link>;
       })}
+      <Link href="/incidents" aria-current={pathname.startsWith("/incidents") ? "page" : undefined}><ClipboardList size={16}/>Incidents</Link>
+      <Link href="/handover" aria-current={pathname === "/handover" ? "page" : undefined}><Users size={16}/>Handover</Link>
       <button aria-expanded={!collapsed} aria-label="Toggle command ribbon" onClick={() => setCollapsed(!collapsed)}>{collapsed ? <ChevronDown/> : <ChevronUp/>}</button>
     </nav>
     {!collapsed && <div className="ribbon">
