@@ -77,8 +77,13 @@ export function crumbFor(pathname: string): { href: string; label: string }[] {
     crumbs.push({ href: "/ops/machines", label: "Machines" });
     return crumbs;
   }
-  if (pathname === "/ops/pipelines" || pathname.startsWith("/ops/pipelines/")) {
+  if (pathname === "/ops/pipelines") {
     crumbs.push({ href: "/ops/pipelines", label: "Pipelines" });
+    return crumbs;
+  }
+  if (pathname.startsWith("/ops/pipelines/")) {
+    crumbs.push({ href: "/ops/pipelines", label: "Pipelines" });
+    crumbs.push({ href: pathname, label: "Editor" });
     return crumbs;
   }
   if (pathname === "/ops/onboard" || pathname.startsWith("/ops/onboard/")) {

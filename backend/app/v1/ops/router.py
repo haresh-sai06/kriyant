@@ -19,10 +19,13 @@ from app.v1.ops.ingest import (
 )
 from app.v1.ops import discovery as discovery_api
 from app.v1.ops import analysis as analysis_api
+from app.v1.ops import editor as editor_api
 from app.v1.ops.schema import (
     AnalysisIn,
     AnalysisRetryIn,
     AnalyzeIn,
+    RejectRevisionIn,
+    RevisionIn,
     BindingIn,
     CandidatePatch,
     ConfirmIn,
@@ -538,14 +541,48 @@ async def post_analysis_retry(
     return _finish(request, _commit(db, principal, slot, 200, payload))
 
 
+@router.get("/analyses")
+def get_analyses(
+    request: Request,
+    connectionId: str | None = None,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(
+        request,
+        editor_api.list_analyses(db, actor_for(principal, request), connection_id=connectionId),
+    )
+
+
 @router.get("/pipelines")
 def get_pipelines(
     request: Request,
     assetId: str | None = None,
+    status: str | None = None,
+    connectionId: str | None = None,
     principal: Principal = Depends(require_roles(*READ_ROLES)),
     db: Session = Depends(get_v1_db),
 ):
-    return _with_request(request, analysis_api.list_pipelines(db, actor_for(principal, request), asset_id=assetId))
+    return _with_request(
+        request,
+        editor_api.list_pipelines(
+            db,
+            actor_for(principal, request),
+            asset_id=assetId,
+            status=status,
+            connection_id=connectionId,
+        ),
+    )
+
+
+@router.get("/pipelines/{pipeline_id}")
+def get_pipeline(
+    pipeline_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(request, editor_api.pipeline_index(db, actor_for(principal, request), pipeline_id))
 
 
 @router.get("/pipelines/{pipeline_id}/revisions/{revision}")
@@ -553,13 +590,45 @@ def get_pipeline_revision(
     pipeline_id: str,
     revision: int,
     request: Request,
+    compare: int | None = None,
     principal: Principal = Depends(require_roles(*READ_ROLES)),
     db: Session = Depends(get_v1_db),
 ):
-    return _with_request(
-        request,
-        analysis_api.get_revision(db, actor_for(principal, request), pipeline_id, revision),
-    )
+    actor = actor_for(principal, request)
+    pipeline = editor_api._pipeline_for(db, actor, pipeline_id)
+    row = editor_api._revision(db, actor, pipeline, revision)
+    return _with_request(request, editor_api.revision_document(db, actor, pipeline, row, compare=compare))
+
+
+@router.post("/pipelines/{pipeline_id}/revisions")
+async def post_pipeline_revision(
+    pipeline_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, RevisionIn)
+    payload = editor_api.create_revision(db, principal, actor_for(principal, request), pipeline_id, body)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.post("/pipelines/{pipeline_id}/revisions/{revision}/reject")
+async def post_pipeline_reject(
+    pipeline_id: str,
+    revision: int,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, RejectRevisionIn)
+    payload = editor_api.reject_revision(db, principal, actor_for(principal, request), pipeline_id, revision, body)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
 
 
 @router.get("/assets")

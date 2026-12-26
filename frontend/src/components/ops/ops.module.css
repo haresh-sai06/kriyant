@@ -1017,6 +1017,87 @@
   }
 }
 
+.studio {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr) minmax(280px, 360px);
+  grid-template-rows: auto auto minmax(280px, 1fr) auto;
+  gap: 8px;
+  min-width: 0;
+}
+
+.crumbRow {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+}
+
+.library {
+  min-width: 0;
+}
+
+.library ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.canvasColumn {
+  min-width: 0;
+}
+
+.stepConfig,
+.validatePanel {
+  min-width: 0;
+  border: 1px solid var(--ops-border);
+  border-radius: 10px;
+  background: var(--ops-surface);
+  padding: 12px;
+}
+
+.validatePanel {
+  grid-column: 1 / -1;
+}
+
+.studio .viewport {
+  min-height: 360px;
+  overflow: auto;
+}
+
+.fleetPanel,
+.board > .toolbar {
+  flex: 1 0 100%;
+}
+
+@media (max-width: 1279px) {
+  .studio {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stepConfig {
+    position: static;
+  }
+}
+
+@media (max-width: 767px) {
+  .studio .viewport {
+    display: none;
+  }
+
+  .library {
+    display: flex;
+    gap: 8px;
+    overflow: auto;
+  }
+
+  .library ul {
+    display: flex;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .rail,
   .root :global(*) {

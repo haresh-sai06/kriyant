@@ -1,5 +1,51 @@
 # Operations status
 
+## Phase 08 — Agent Studio and visual pipeline editor
+
+Status: **complete** for immutable draft edits, server graph checks, and the pipeline editor on isolated SQLite. No revision is activated. Postgres was **not** applied. No browser pass. Playwright was not run. Editor calls do not write samples, incidents, or rule state.
+
+### What shipped
+
+- `POST /v1/ops/pipelines/{id}/revisions` stores a new immutable draft. `expectedRevision` must match `pipelines.head_revision` or the call is `409 stale_revision`. `reapply` merges a stale edit only when the same step was not changed on both sides. Overlap is `409 conflict`. `duplicate` copies the base revision.
+- `POST .../revisions/{revision}/reject` records a new revision with status `rejected` and a reason. `activated_revision` stays null.
+- Hard failures stay off the row: cycles, duplicate ids, graphs over 40 steps or 80 connections, missing references, inconsistent units, unauthorized fields, impossible order, orphan actions, and unsupported combinations. The `422` body lists `details.fieldErrors`. Drafts may keep a missing quality gate or an unreviewed limit. `deployable` is false.
+- Execution preview marks `sustained_above` as a worker candidate and every other block as advisory, descriptive, or unsupported. Every step has `runs: false`.
+- `GET /v1/ops/analyses` lists fleet jobs. `GET /v1/ops/pipelines` filters by asset, status, and connection and labels draft, active, or rejected. `GET /v1/ops/pipelines/{id}` lists revisions and the block registry.
+- `db/migrations/008_ops_editor.sql` adds `head_revision` and widens the revision status check. `ensure_ops_storage` records version `008`.
+- `/ops/pipelines` shows analysis jobs, connection, machine, and status filters, and Review next. `/ops/pipelines/[id]` is the editor: block rail, left-to-right canvas, step configuration, validation panel, ordered list, undo, redo, zoom, fit, delete confirmation, unsaved warning, compare, reject, and reapply. Operators are read only in the UI. The server still returns 403.
+
+### Commands and results
+
+| Command | Result |
+| --- | --- |
+| `cd /tmp/kriyant/backend && /tmp/kriyant-venv/bin/pytest -q` | **66 passed** in 6.70s (65 previous + 1 in `test_ops_editor.py`). SQLAlchemy warned that Python 3.12+ deprecates the default SQLite datetime adapter (274 warnings). |
+| `cd /tmp/kriyant/frontend && node --experimental-strip-types --test src/lib/ops/*.test.ts` | **19 passed**. Node warned that `package.json` has no `"type": "module"`. Manifest was not edited. |
+| `npx tsc --noEmit` && `npm run build` | exit 0. Next.js 15.5.31. Routes include `/ops/pipelines` and `/ops/pipelines/[id]`. |
+| `sha256sum -c docs/ops/baseline-protected-sha256.txt` | all listed protected files **OK** |
+| Postgres `008_ops_editor.sql` | **not run**. Postgres is not listening. |
+| Browser, Playwright | **not run**. The orchestrator forbids Playwright. |
+
+### Files in this phase
+
+New: `backend/app/v1/ops/editor.py`, `backend/tests/test_ops_editor.py`, `db/migrations/008_ops_editor.sql`, `db/migrations/008_ops_editor_rollback.sql`, `frontend/src/components/ops/PipelineEditor.tsx`, `frontend/src/app/ops/pipelines/[id]/page.tsx`.
+
+Edited: `backend/app/v1/errors.py` (optional `details` on the v1 envelope), `backend/app/v1/ops/{models,schema,router,migrate,analysis}.py`, `backend/tests/test_ops_foundations.py` (migration versions `002` through `008`), `frontend/src/lib/ops/{pipeline,pipeline.test,client,types,nav,scope.test}.ts`, `frontend/src/components/ops/{PipelineBoard.tsx,ops.module.css}`, this file.
+
+### Routes
+
+`GET /v1/ops/analyses`. `GET /v1/ops/pipelines` with `assetId`, `status`, `connectionId`. `GET /v1/ops/pipelines/{pipeline_id}`. `GET /v1/ops/pipelines/{pipeline_id}/revisions/{revision}` with optional `compare`. `POST /v1/ops/pipelines/{pipeline_id}/revisions`. `POST /v1/ops/pipelines/{pipeline_id}/revisions/{revision}/reject`. App routes `/ops/pipelines` and `/ops/pipelines/[id]`.
+
+### Pending gates
+
+- Apply `002` through `008` on Postgres.
+- Live uvicorn and a browser session at 1440, 1024, and 390.
+- No revision is deployable. Phase 09 owns replay, approval, and activation.
+- Compose `api` still does not serve `/v1`.
+
+### Next phase
+
+Phase 09 per the member brief. Do not activate a pipeline from the editor.
+
 ## Phase 07 — Adaptive profiling and pipeline architect
 
 Status: **complete** for the deterministic planner, durable analysis runs, and read-only proposal records on isolated SQLite. No pipeline is activated or executed. Postgres was **not** applied. No browser pass. Playwright was not run. The optional model provider stays off unless `OPS_PLANNER_PROVIDER=enabled`. With no approved provider configured, the deterministic planner is the result and is labelled as such.

@@ -130,4 +130,5 @@ export interface OpsErrorBody {
   code: string;
   message: string;
   traceId?: string;
+  details?: { headRevision?: number; fieldErrors?: { nodeId?: string; field?: string; code?: string; message?: string }[]; fields?: string[] };
 }

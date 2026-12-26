@@ -188,6 +188,38 @@ class AnalysisRetryIn(BaseModel):
     assetIds: list[str] = Field(default_factory=list, max_length=24)
 
 
+class GraphNodeIn(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str = Field(min_length=1, max_length=64)
+    kind: str = Field(min_length=1, max_length=64)
+
+
+class GraphEdgeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    from_: str = Field(alias="from", min_length=1, max_length=64)
+    to: str = Field(min_length=1, max_length=64)
+
+
+class RevisionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    expectedRevision: int = Field(ge=1)
+    baseRevision: int = Field(ge=1)
+    nodes: list[GraphNodeIn] = Field(default_factory=list, max_length=40)
+    edges: list[GraphEdgeIn] = Field(default_factory=list, max_length=80)
+    duplicate: bool = False
+    reapply: bool = False
+
+
+class RejectRevisionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expectedRevision: int = Field(ge=1)
+    reason: str = Field(min_length=3, max_length=500)
+
+
 class JobIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

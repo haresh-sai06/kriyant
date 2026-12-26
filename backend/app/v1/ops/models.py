@@ -57,6 +57,7 @@ SIMULATOR_VERSION = "004"
 DISCOVERY_VERSION = "005"
 TOPOLOGY_VERSION = "006"
 ANALYSIS_VERSION = "007"
+EDITOR_VERSION = "008"
 
 
 class SchemaMigration(Base):
@@ -684,6 +685,7 @@ class Pipeline(Base):
     line_id: Mapped[str] = uuid_nn()
     asset_id: Mapped[str] = uuid_nn()
     activated_revision: Mapped[int | None] = mapped_column(Integer)
+    head_revision: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = created_col()
 
 
@@ -692,7 +694,7 @@ class PipelineRevision(Base):
     __table_args__ = (
         CheckConstraint("revision >= 1", name="ck_pipeline_revisions_revision"),
         CheckConstraint(
-            "status IN ('draft', 'needs_clarification', 'blocked')",
+            "status IN ('draft', 'needs_clarification', 'blocked', 'rejected')",
             name="ck_pipeline_revisions_status",
         ),
         UniqueConstraint("site_id", "id", name="uq_pipeline_revisions_site_id"),

@@ -100,14 +100,23 @@ export class OpsClientError extends Error {
   readonly code: string;
   readonly traceId: string | null;
   readonly requestId: string | null;
+  readonly details: OpsErrorBody["details"] | null;
 
-  constructor(status: number, code: string, message: string, traceId: string | null, requestId: string | null) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    traceId: string | null,
+    requestId: string | null,
+    details: OpsErrorBody["details"] | null = null,
+  ) {
     super(message);
     this.name = "OpsClientError";
     this.status = status;
     this.code = code;
     this.traceId = traceId;
     this.requestId = requestId;
+    this.details = details;
   }
 }
 
@@ -131,7 +140,7 @@ export function opsErrorFromResponse(status: number, payload: unknown, requestId
   const body = payload && typeof payload === "object" ? (payload as OpsErrorBody) : undefined;
   const code = body?.code || (status === 0 ? "network" : "invalid");
   const message = body?.message || "Operations request failed.";
-  return new OpsClientError(status, code, message, body?.traceId ?? null, requestId);
+  return new OpsClientError(status, code, message, body?.traceId ?? null, requestId, body?.details ?? null);
 }
 
 export async function opsRequest<T>(
@@ -316,7 +325,9 @@ export interface OpsPipelineSummary {
   assetId: string;
   assetCode: string | null;
   lineId: string;
+  connectionId?: string | null;
   revision: number | null;
+  headRevision?: number | null;
   status: string | null;
   plannerLabel: string | null;
   reason: string | null;
@@ -324,6 +335,18 @@ export interface OpsPipelineSummary {
   sourceIdentity: string | null;
   activated: false;
   activatedRevision: number | null;
+  recordKind?: "draft" | "active" | "rejected" | "analysis";
+  unresolved?: boolean;
+}
+
+export interface OpsAnalysisSummary {
+  analysisId: string;
+  status: string;
+  connectionId: string | null;
+  counts: Record<string, number>;
+  blocked: { assetId: string; status: string; reason: string | null }[];
+  recordKind: "analysis";
+  activated: false;
 }
 
 export interface OpsPipelineRevision {
@@ -341,13 +364,48 @@ export interface OpsPipelineRevision {
   blockedActions: string[];
   unsupportedRequirements: { code?: string; message?: string }[];
   validationFailures: { code?: string; message?: string; signalId?: string }[];
-  nodes: { id: string; kind: string; execution?: string; limitRef?: string; signalId?: string }[];
+  nodes: FlowNode[];
+  edges?: FlowEdge[];
   inputs: { signalId: string; metric?: string; unit?: string; role?: string }[];
   demo: boolean;
   sourceIdentity: string | null;
   activated: false;
+  activatedRevision: number | null;
+  deployable?: false;
   execution: "none";
+  executionPreview?: { nodeId: string; kind: string; runs: false; support: string; reason: string }[];
+  summary?: string;
+  fieldErrors?: { nodeId?: string; field?: string; code?: string; message?: string }[];
+  headRevision?: number;
+  assetCode?: string | null;
+  recordKind?: string;
+  rejectReason?: string | null;
+  compare?: { nodeId?: string; field?: string; change?: string; before?: unknown; after?: unknown; from?: string; to?: string }[];
   externalModel: boolean;
+  observation?: unknown;
+}
+
+export interface FlowNode {
+  id: string;
+  kind: string;
+  execution?: string;
+  limitRef?: string;
+  signalId?: string;
+  unit?: string;
+  metric?: string;
+  durationS?: number;
+  windowS?: number;
+  window?: number;
+  text?: string;
+  input?: string;
+  dimension?: string;
+  bindingId?: string;
+  revision?: number;
+}
+
+export interface FlowEdge {
+  from: string;
+  to: string;
 }
 
 export function listOpsPipelines(subject: string, signal?: AbortSignal) {
@@ -358,9 +416,80 @@ export function listOpsPipelines(subject: string, signal?: AbortSignal) {
   });
 }
 
-export function getOpsPipelineRevision(subject: string, pipelineId: string, revision: number, signal?: AbortSignal) {
+export function getOpsPipelineRevision(
+  subject: string,
+  pipelineId: string,
+  revision: number,
+  signal?: AbortSignal,
+  compare?: number,
+) {
+  const query = compare == null ? "" : `?compare=${compare}`;
   return opsRequest<OpsPipelineRevision>({
-    path: `/v1/ops/pipelines/${pipelineId}/revisions/${revision}`,
+    path: `/v1/ops/pipelines/${pipelineId}/revisions/${revision}${query}`,
+    subject,
+    signal,
+  });
+}
+
+export function getOpsPipeline(subject: string, pipelineId: string, signal?: AbortSignal) {
+  return opsRequest<{
+    pipelineId: string;
+    assetId: string;
+    assetCode: string | null;
+    headRevision: number;
+    activatedRevision: number | null;
+    activated: false;
+    connectionId: string | null;
+    revisions: { revision: number; status: string; author: string; contentDigest: string }[];
+    blocks: { id: string; execution: string; executable: false }[];
+  }>({
+    path: `/v1/ops/pipelines/${pipelineId}`,
+    subject,
+    signal,
+  });
+}
+
+export function postOpsRevision(
+  subject: string,
+  pipelineId: string,
+  body: {
+    expectedRevision: number;
+    baseRevision: number;
+    nodes: FlowNode[];
+    edges: FlowEdge[];
+    duplicate?: boolean;
+    reapply?: boolean;
+  },
+  signal?: AbortSignal,
+) {
+  return opsRequest<OpsPipelineRevision>({
+    path: `/v1/ops/pipelines/${pipelineId}/revisions`,
+    method: "POST",
+    subject,
+    body,
+    signal,
+  });
+}
+
+export function rejectOpsRevision(
+  subject: string,
+  pipelineId: string,
+  revision: number,
+  body: { expectedRevision: number; reason: string },
+  signal?: AbortSignal,
+) {
+  return opsRequest<OpsPipelineRevision>({
+    path: `/v1/ops/pipelines/${pipelineId}/revisions/${revision}/reject`,
+    method: "POST",
+    subject,
+    body,
+    signal,
+  });
+}
+
+export function listOpsAnalyses(subject: string, signal?: AbortSignal) {
+  return opsRequest<{ items: OpsAnalysisSummary[] }>({
+    path: "/v1/ops/analyses",
     subject,
     signal,
   });

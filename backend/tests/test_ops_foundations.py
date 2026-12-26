@@ -680,7 +680,7 @@ def test_upgrade_repeat_disable_and_rollback():
     assert ensure_ops_storage(engine) == "applied"
     assert ensure_ops_storage(engine) == "already"
     with local() as db:
-        assert migration_versions(db) == ["002", "003", "004", "005", "006", "007"]
+        assert migration_versions(db) == ["002", "003", "004", "005", "006", "007", "008"]
         assert db.scalar(select(func.count()).select_from(Sample)) == 3
         assert db.get(Asset, ASSET_M12_ID) is not None
         db.add(
@@ -794,7 +794,7 @@ def test_upgrade_repeat_disable_and_rollback():
     assert again is fresh
     with session_factory(fresh)() as db:
         seed_demo(db)
-        assert migration_versions(db) == ["002", "003", "004", "005", "006", "007"]
+        assert migration_versions(db) == ["002", "003", "004", "005", "006", "007", "008"]
         assert db.scalar(select(func.count()).select_from(Sample)) == 3
 
 

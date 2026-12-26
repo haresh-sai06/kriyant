@@ -639,6 +639,7 @@ def _store_revision(db: Session, run: AnalysisRun, child: AnalysisChild, proposa
     )
     db.add(row)
     db.flush()
+    pipeline.head_revision = number
     child.pipeline_id = pipeline.id
     child.revision = number
     child.status = status
