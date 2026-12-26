@@ -81,7 +81,7 @@ export default function ConnectionsPage() {
             empty={<p className={styles.note}>No connections in this page.</p>}
             rowKey={(row) => row.connectionId}
             columns={[
-              { key: "name", header: "Name", cell: (row) => row.name },
+              { key: "name", header: "Name", cell: (row) => <Link href={`/ops/connections/${row.connectionId}`}>{row.name}</Link> },
               { key: "code", header: "Code", cell: (row) => <span className={styles.time}>{row.codePrefix ?? "pending"}</span> },
               { key: "industry", header: "Industry hint", cell: (row) => industryLabel(row.industryHint) },
               {

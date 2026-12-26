@@ -14,12 +14,15 @@ reading is at or below the limit.
 
 from __future__ import annotations
 
+import os
 from datetime import datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.v1.ops.models import OpsEvalClaim
 from app.v1.store import (
     Actor,
     Agent,
@@ -42,6 +45,8 @@ from app.v1.store import (
 )
 
 GAP_S = 15
+MAX_SAMPLES_PER_TARGET = 240
+EVAL_LEASE_S = 30
 OUTBOX_KIND = "evidence_erp"
 STEP_COMMIT = "commit"
 STATUS_UNKNOWN = "Unknown"
@@ -167,6 +172,10 @@ def _commit_excursion(
                 "versionId": version.id,
                 "actions": list(version.actions or []),
                 "threshold": str(threshold),
+                "durationS": int(version.duration_s),
+                "metric": signal.metric,
+                "unit": signal.unit,
+                "assetCode": asset.code,
                 "openedAt": opened_at.isoformat(),
             },
             attempts=0,
@@ -265,15 +274,91 @@ def _active_targets(db: Session) -> list[tuple[Version, RuleState, Limit, Signal
     return [(version, state, limit, signal, asset) for version, state, limit, signal, asset in rows]
 
 
-def run_once(db: Session) -> int:
-    """Evaluate samples not yet applied. Commit once. Return incidents opened."""
+def _worker_id(worker_id: str | None) -> str:
+    if worker_id:
+        return worker_id
+    env = os.environ.get("WORKER_ID", "").strip()
+    if env:
+        return env
+    return f"excursion-{os.getpid()}"
+
+
+def _try_claim(db: Session, *, version_id: str, site_id: str, worker_id: str, now: datetime, lease_s: float) -> bool:
+    """Take the version lease, or skip when another worker still holds it."""
+    moment = as_utc(now)
+    expires = moment + timedelta(seconds=lease_s)
+    updated = db.execute(
+        update(OpsEvalClaim)
+        .where(OpsEvalClaim.version_id == version_id)
+        .where(or_(OpsEvalClaim.lease_until <= moment, OpsEvalClaim.worker_id == worker_id))
+        .values(worker_id=worker_id, lease_until=expires, site_id=site_id)
+    )
+    if updated.rowcount:
+        db.commit()
+        return True
+    if db.get(OpsEvalClaim, version_id) is not None:
+        return False
+    db.add(OpsEvalClaim(version_id=version_id, site_id=site_id, worker_id=worker_id, lease_until=expires))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return False
+    return True
+
+
+def run_once(
+    db: Session,
+    *,
+    worker_id: str | None = None,
+    now: datetime | None = None,
+    max_samples: int = MAX_SAMPLES_PER_TARGET,
+    lease_s: float = EVAL_LEASE_S,
+) -> int:
+    """Evaluate samples not yet applied. One commit per claimed target."""
+    worker = _worker_id(worker_id)
+    moment = as_utc(now or utcnow())
     opened = 0
-    for version, state, limit, signal, asset in _active_targets(db):
+    targets = [
+        (version.id, state.id, limit.id, signal.id, asset.id)
+        for version, state, limit, signal, asset in _active_targets(db)
+    ]
+    for version_id, state_id, limit_id, signal_id, asset_id in targets:
+        asset = db.get(Asset, asset_id)
+        if asset is None:
+            continue
+        if not _try_claim(
+            db,
+            version_id=version_id,
+            site_id=asset.site_id,
+            worker_id=worker,
+            now=moment,
+            lease_s=lease_s,
+        ):
+            continue
+        version = db.get(Version, version_id)
+        state = db.get(RuleState, state_id)
+        limit = db.get(Limit, limit_id)
+        signal = db.get(Signal, signal_id)
+        asset = db.get(Asset, asset_id)
+        agent = db.get(Agent, version.agent_id) if version is not None else None
+        if (
+            version is None
+            or state is None
+            or limit is None
+            or signal is None
+            or asset is None
+            or agent is None
+            or version.status != "active"
+            or agent.status != "active"
+            or agent.active_version_id != version.id
+        ):
+            continue
         previous = as_utc(state.last_event_at) if state.last_event_at else None
         stmt = select(Sample).where(Sample.site_id == signal.site_id, Sample.signal_id == signal.id)
         if previous is not None:
             stmt = stmt.where(Sample.observed_at > previous)
-        stmt = stmt.order_by(Sample.observed_at.asc(), Sample.id.asc())
+        stmt = stmt.order_by(Sample.observed_at.asc(), Sample.id.asc()).limit(max(1, int(max_samples)))
         for sample in db.scalars(stmt):
             if _apply_sample(
                 db,
@@ -288,5 +373,5 @@ def run_once(db: Session) -> int:
                 opened += 1
             if state.last_event_at is not None:
                 previous = as_utc(state.last_event_at)
-    db.commit()
+        db.commit()
     return opened

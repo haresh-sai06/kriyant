@@ -67,6 +67,9 @@ export function crumbFor(pathname: string): { href: string; label: string }[] {
   }
   if (pathname === "/ops/connections" || pathname.startsWith("/ops/connections/")) {
     crumbs.push({ href: "/ops/connections", label: "Connections" });
+    if (pathname !== "/ops/connections") {
+      crumbs.push({ href: pathname, label: "Diagnostics" });
+    }
     return crumbs;
   }
   if (pathname === "/ops/plant" || pathname.startsWith("/ops/plant/")) {

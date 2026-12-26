@@ -53,6 +53,9 @@ OPS_TABLE_NAMES = frozenset(
         "ops_replays",
         "ops_review_decisions",
         "ops_deployments",
+        "ops_eval_claims",
+        "ops_worker_heartbeats",
+        "ops_ingest_counters",
     }
 )
 FOUNDATIONS_VERSION = "002"
@@ -63,6 +66,7 @@ TOPOLOGY_VERSION = "006"
 ANALYSIS_VERSION = "007"
 EDITOR_VERSION = "008"
 ACTIVATION_VERSION = "009"
+LOOP_VERSION = "010"
 
 
 class SchemaMigration(Base):
@@ -852,6 +856,49 @@ class OpsDeployment(Base):
     prior_deployment_id: Mapped[str | None] = uuid_ok()
     summary_json: Mapped[dict] = mapped_column(json_type(), nullable=False)
     created_at: Mapped[datetime] = created_col()
+
+
+class OpsEvalClaim(Base):
+    """One worker owns evaluation of an active version until the lease expires."""
+
+    __tablename__ = "ops_eval_claims"
+    __table_args__ = (
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_ops_eval_claims_site"),
+    )
+
+    version_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    site_id: Mapped[str] = uuid_nn()
+    worker_id: Mapped[str] = mapped_column(String(160), nullable=False)
+    lease_until: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class OpsWorkerHeartbeat(Base):
+    __tablename__ = "ops_worker_heartbeats"
+    __table_args__ = (
+        CheckConstraint("kind IN ('excursion', 'ops')", name="ck_ops_worker_heartbeats_kind"),
+    )
+
+    worker_id: Mapped[str] = mapped_column(String(160), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(32), primary_key=True)
+    beat_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class OpsIngestCounter(Base):
+    __tablename__ = "ops_ingest_counters"
+    __table_args__ = (
+        CheckConstraint(
+            "processed >= 0 AND duplicate >= 0 AND quarantined >= 0 AND rejected >= 0",
+            name="ck_ops_ingest_counters_nonneg",
+        ),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_ops_ingest_counters_site"),
+    )
+
+    connection_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    site_id: Mapped[str] = uuid_nn()
+    processed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    duplicate: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    quarantined: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    rejected: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
 
 class SampleExtension(Base):

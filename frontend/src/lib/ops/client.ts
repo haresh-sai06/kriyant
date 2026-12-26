@@ -216,6 +216,36 @@ export function getOpsConnection(subject: string, connectionId: string, signal?:
   return opsRequest<OpsConnection>({ path: `/v1/ops/connections/${connectionId}`, subject, signal });
 }
 
+export interface OpsDiagnostics {
+  connectionId: string;
+  identity: string;
+  simulator: boolean;
+  transportState: string;
+  lastContactAt: string | null;
+  lastHeartbeatAt: string | null;
+  events: { processed: number; duplicate: number; quarantined: number; rejected: number };
+  activeMappings: number;
+  mappings: { bindingId: string; assetId: string; signalId: string; tag: string; unit: string }[];
+  workerHeartbeat: { workerId: string; kind: string; beatAt: string } | null;
+  latestAnalysis: { analysisId: string; assetId: string; status: string; pipelineId: string | null; revision: number | null; updatedAt: string } | null;
+  errors: { source: string; jobId?: string; message: string }[];
+  asset: {
+    assetId: string;
+    code: string | null;
+    incidentId: string | null;
+    incidentState: string | null;
+    deploymentId: string | null;
+    deploymentStatus: string | null;
+    href: { asset: string; incident: string | null; pipeline: string | null };
+  } | null;
+  freshness: { display: string; excursionGapS: number; customGap: boolean };
+}
+
+export function getOpsDiagnostics(subject: string, connectionId: string, assetId?: string, signal?: AbortSignal) {
+  const query = assetId ? `?assetId=${encodeURIComponent(assetId)}` : "";
+  return opsRequest<OpsDiagnostics>({ path: `/v1/ops/connections/${connectionId}/diagnostics${query}`, subject, signal });
+}
+
 export function createOpsConnection(
   subject: string,
   body: { name: string; kind: "simulator"; lineId: string; industryHint: string; transportState: "unknown" },

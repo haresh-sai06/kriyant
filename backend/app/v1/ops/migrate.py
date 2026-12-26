@@ -27,6 +27,7 @@ from app.v1.ops.models import (
     ANALYSIS_VERSION,
     ACTIVATION_VERSION,
     EDITOR_VERSION,
+    LOOP_VERSION,
     TOPOLOGY_VERSION,
 )
 from app.v1.store import utcnow
@@ -307,6 +308,8 @@ def ensure_ops_storage(engine) -> str:
         _execute_script(engine, "009_ops_activation.sql")
     elif "pipelines" in _table_names(engine) and "activation_cas" not in _column_names(engine, "pipelines"):
         _execute_script(engine, "009_ops_activation.sql")
+    if "ops_eval_claims" not in _table_names(engine):
+        _execute_script(engine, "010_ops_loop.sql")
     _record(engine, FOUNDATIONS_VERSION)
     _record(engine, INGEST_VERSION)
     _record(engine, SIMULATOR_VERSION)
@@ -314,7 +317,8 @@ def ensure_ops_storage(engine) -> str:
     _record(engine, TOPOLOGY_VERSION)
     _record(engine, ANALYSIS_VERSION)
     _record(engine, EDITOR_VERSION)
-    return _record(engine, ACTIVATION_VERSION)
+    _record(engine, ACTIVATION_VERSION)
+    return _record(engine, LOOP_VERSION)
 
 
 def disable_ops(engine) -> dict:

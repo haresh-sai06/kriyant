@@ -171,6 +171,20 @@ async def post_connection(
     return _finish(request, _commit(db, principal, slot, 201, payload))
 
 
+@router.get("/connections/{connection_id}/diagnostics")
+def get_connection_diagnostics(
+    connection_id: str,
+    request: Request,
+    assetId: str | None = None,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    from app.v1.ops.diagnostics import connection_diagnostics
+
+    payload = connection_diagnostics(db, actor_for(principal, request), connection_id, asset_id=assetId)
+    return _with_request(request, payload)
+
+
 @router.get("/connections/{connection_id}")
 def get_connection(
     connection_id: str,

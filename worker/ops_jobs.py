@@ -226,6 +226,9 @@ def _write_heartbeat(path: str) -> None:
 
 
 def run_once(db: Session, worker_id: str = "ops-worker", **kwargs) -> int:
+    from app.v1.ops.diagnostics import record_heartbeat
+
+    record_heartbeat(db, worker_id=worker_id, kind="ops", now=utcnow())
     _write_heartbeat(os.environ.get(HEARTBEAT_ENV, "").strip())
     return process_available(db, worker_id, **kwargs)
 

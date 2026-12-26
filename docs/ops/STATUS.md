@@ -1,5 +1,53 @@
 # Operations status
 
+## Phase 10 — Close the automation loop and remove press assumptions
+
+Status: **complete** for the native excursion path on isolated SQLite, including a newly confirmed conveyor current signal. The mock ERP was an in-process ASGI stub (`mock-erp/main.py` via `ErpClient` and `TestClient`), not a separate local process. Postgres was **not** applied. No browser pass. Playwright was not run.
+
+### What shipped
+
+- Evidence text uses the signal metric, unit, duration, site, line, asset, and observation time. Seeded vibration (`metric=vibration`, `unit=mm/s`) keeps the existing English and Tamil vibration sentences. The drive-end locknut is returned only for that seeded press relationship. Other assets get an empty spare list.
+- The 15-second excursion gap is unchanged and is not a display setting. Snapshot status becomes `stale` when a good reading is older than `signals.stale_after_s`. A non-good sample still clears `high_since`. Custom gap handling is not offered (`customGap: false`).
+- `worker.main.run_once` records an excursion heartbeat, claims each active version for 30 seconds in `ops_eval_claims`, reads at most 240 samples per target, and skips inactive agents and versions. A second worker does not take a live lease. Outbox idempotency is unchanged. Advisory jobs stay on `worker.ops_jobs`.
+- `GET /v1/ops/connections/{id}/diagnostics` returns last contact, processed/duplicate/quarantined/rejected totals, active mappings, the latest worker heartbeat, the latest analysis child, actionable errors, and an authorized asset trace. Credentials and stack traces are withheld.
+- `/ops/connections/[id]` shows those diagnostics. Connection names link there.
+- `db/migrations/010_ops_loop.sql` and rollback. `ensure_ops_storage` records version `010`.
+
+### Commands and results
+
+| Command | Result |
+| --- | --- |
+| `cd /tmp/kriyant/backend && /tmp/kriyant-venv/bin/pytest -q` | **73 passed** in 8.77s (69 previous + 4 in `test_ops_loop.py`). SQLAlchemy warned that Python 3.12+ deprecates the default SQLite datetime adapter (397 warnings). |
+| `cd /tmp/kriyant/frontend && node --experimental-strip-types --test src/lib/ops/*.test.ts` | **24 passed**. Node warned that `package.json` has no `"type": "module"`. Manifest was not edited. |
+| `npx tsc --noEmit` && `npm run build` | exit 0. Next.js 15.5.31. Route `/ops/connections/[id]` is present. |
+| `sha256sum -c docs/ops/baseline-protected-sha256.txt` | all listed protected files **OK** |
+| Postgres `010_ops_loop.sql` | **not run**. Postgres is not listening. |
+| Browser, Playwright | **not run**. The orchestrator forbids Playwright. |
+| Mock ERP | **HTTP stub inside the test process**. No standalone mock-erp process. |
+
+The integration test links one incident, one outbox job, one mock ticket, and the live handover snapshot for conveyor tag `CNV_I` (current, A). A paused pipeline does not open another incident or delete the ticket.
+
+### Files in this phase
+
+New: `backend/app/v1/ops/diagnostics.py`, `backend/tests/test_ops_loop.py`, `db/migrations/010_ops_loop.sql`, `db/migrations/010_ops_loop_rollback.sql`, `frontend/src/lib/ops/diagnostics.ts`, `frontend/src/lib/ops/diagnostics.test.ts`, `frontend/src/app/ops/connections/[id]/page.tsx`.
+
+Edited: `worker/{main,excursion,evidence,outbox,ops_jobs}.py`, `backend/app/v1/ops/{models,migrate,ingest,router}.py`, `backend/tests/test_ops_foundations.py` (migration versions `002` through `010`), `frontend/src/lib/ops/{client,nav}.ts`, `frontend/src/app/ops/connections/page.tsx`, this file.
+
+### Routes
+
+`GET /v1/ops/connections/{connection_id}/diagnostics` with optional `assetId`. App route `/ops/connections/[id]`.
+
+### Pending gates
+
+- Apply `002` through `010` on Postgres.
+- Live uvicorn and a browser session at 1440, 1024, and 390.
+- A separately started mock ERP process was not exercised.
+- Compose `api` still does not serve `/v1`.
+
+### Next phase
+
+Phase 11 per the member brief. Keep advisory outputs off the excursion and ERP path.
+
 ## Phase 09 — Replay, independent approval and activation
 
 Status: **complete** for the native excursion path on isolated SQLite. Replay does not write samples, incidents, rule state, or the outbox. Advisory steps are not executed. Postgres was **not** applied. No browser pass. Playwright was not run.
