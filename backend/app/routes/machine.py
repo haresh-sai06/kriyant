@@ -33,14 +33,17 @@ def ingest_reading(machine_id: str, event: TelemetryEvent, db: Session = Depends
         return {"job_id": existing.id, "duplicate": True}
     if event.recorded_at > utcnow() + timedelta(seconds=5):
         raise HTTPException(status_code=422, detail="Reading time is in the future.")
-    db.add(SensorReading(machine_id=machine_id, metric=event.metric, value=event.value,
-                         recorded_at=event.recorded_at, source=f"sensor:{event.sensor_id}"))
+    reading = SensorReading(machine_id=machine_id, metric=event.metric, value=event.value,
+                         recorded_at=event.recorded_at, source=f"sensor:{event.sensor_id}" if event.quality == "good" else event.quality)
+    db.add(reading)
+    db.flush()
     active = db.scalar(select(MonitoringRule).where(
         MonitoringRule.machine_id == machine_id, MonitoringRule.metric == event.metric,
         MonitoringRule.status == "active",
     ))
     job = enqueue_job(db, job_type="evaluate_rule", dedupe_key=key, payload={
         "machine_id": machine_id, "rule_id": active.id if active else None,
+        "events": [{"id": key, "at": event.recorded_at.isoformat(), "value": event.value, "quality": event.quality}],
         "metric": event.metric, "recorded_at": event.recorded_at.isoformat(), "live_reading": True,
     })
     db.commit()
@@ -91,6 +94,8 @@ def simulate_telemetry(
             "machine_id": req.machine_id,
             "rule_id": active_rule.id if active_rule else None,
             "scenario": req.scenario,
+            "events": [{"id": "sim:" + item.recorded_at.isoformat(), "at": item.recorded_at.isoformat(),
+                        "value": item.value, "quality": "good"} for item in readings],
         },
     )
     record_audit(
@@ -105,7 +110,7 @@ def simulate_telemetry(
     db.commit()
 
     worker_result: dict[str, Any] | None = None
-    if req.process_immediately:
+    if req.process_immediately and not auth.INTEGRATED:
         worker_result = process_one_job(db, worker_id="api-inline-tick")
 
     return SimulateTelemetryResponse(
@@ -119,6 +124,8 @@ def simulate_telemetry(
 
 @router.post("/api/worker/tick", dependencies=[Depends(auth.supervisor)])
 def worker_tick(db: Session = Depends(get_db)) -> dict[str, Any]:
+    if auth.INTEGRATED:
+        raise HTTPException(409, "The independent runtime owns this queue.")
     result = process_one_job(db, worker_id="manual-worker-tick")
     if result is None:
         return {"processed": False, "message": "No pending durable jobs in queue."}

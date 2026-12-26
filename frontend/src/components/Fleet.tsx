@@ -1,4 +1,5 @@
 "use client";
+import { useAccount } from "./Session";
 import { useState } from "react";
 import { apiRequest, ApprovedLimitSpec } from "@/lib/api";
 
@@ -14,6 +15,7 @@ export function openAsset(id:string) {
 }
 
 export function Registration({first=false}:{first?:boolean}) {
+  const user=useAccount();
   const [error,setError]=useState("");
   const [pending,setPending]=useState(false);
   return <form className="stack" onSubmit={async e=>{
@@ -33,9 +35,9 @@ export function Registration({first=false}:{first?:boolean}) {
   }}>
     <h1>{first?"Add your first machine":"Register machine"}</h1>
     <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:12}}>
-      <label>Site<input required name="site" maxLength={100} placeholder="Plant or facility"/></label>
+      <label>Site<input required name="site" defaultValue={user.site} readOnly={!!user.site} maxLength={100} placeholder="Plant or facility"/></label>
       <label>Industry<input required name="industry" maxLength={80} placeholder="Industry or process"/></label>
-      <label>Production line<input required name="line" maxLength={120}/></label>
+      <label>Production line<input required name="line" defaultValue={user.line} readOnly={!!user.line} maxLength={120}/></label>
       <label>Machine ID<input required name="id" maxLength={24} pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,23}"/></label>
       <label>Machine name<input required name="name" maxLength={160}/></label>
       <label>ERP equipment ID (optional)<input name="equipment_ref" maxLength={80}/></label>
@@ -54,6 +56,7 @@ export function Registration({first=false}:{first?:boolean}) {
 }
 
 export function Fleet({assets}:{assets:Asset[]}) {
+  const user=useAccount();
   const [query,setQuery]=useState("");
   const rows=assets.filter(a=>[a.site,a.line,a.industry,a.id,a.name,a.equipment_ref].join(" ").toLowerCase().includes(query.toLowerCase())).map(a=>{
     const point=a.latest;
@@ -65,7 +68,7 @@ export function Fleet({assets}:{assets:Asset[]}) {
     <div className="panel-head"><h2>Equipment registry · {rows.length}</h2>
       <input aria-label="Filter equipment" placeholder="Site, line, machine or ERP ID" value={query} onChange={e=>setQuery(e.target.value)}/>
     </div>
-    <details><summary>+ Register machine</summary><Registration/></details>
+    {(!user.subject || user.role==="supervisor") && <details><summary>+ Register machine</summary><Registration/></details>}
     <div style={{overflowX:"auto",marginTop:16}}><table style={{width:"100%",textAlign:"left"}}>
       <thead><tr>{["Site / line","Machine","Source","Signal","Latest","Limit","State"].map(h=><th key={h}>{h}</th>)}</tr></thead>
       <tbody>{rows.map(({a,point,signal,status})=><tr key={a.id}>

@@ -1,4 +1,5 @@
 "use client";
+import { AlertPlayback } from "@/components/AlertPlayback";
 
 import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
@@ -13,7 +14,7 @@ import {
   getIncident,
   getRun,
   ownerLabel,
-  speakAlert,
+
   stopSpeech,
 } from "@/lib/v1Api";
 
@@ -124,14 +125,6 @@ export default function IncidentDetailPage() {
     }
   }
 
-  async function play(language: "ta" | "en") {
-    const text = language === "ta" ? primary?.summary.ta : primary?.summary.en;
-    if (!text) return;
-    setVoiceNote("Playing alert.");
-    const mode = await speakAlert(text, language === "ta" ? "ta-IN" : "en-IN");
-    setVoiceNote(mode === "unavailable" ? "Voice playback is unavailable. The written alert remains on screen." : `Playing ${language === "ta" ? "Tamil" : "English"} (${mode}).`);
-  }
-
   const firstAt = facts[0]?.observedAt;
   const lastAt = facts[facts.length - 1]?.observedAt;
   const duration = facts.find((row) => row.excursionSeconds)?.excursionSeconds;
@@ -208,8 +201,7 @@ export default function IncidentDetailPage() {
             <p className="ops-lang" lang="ta">{primary?.summary.ta || "தமிழ் எச்சரிக்கை இன்னும் இல்லை."}</p>
             <p className="ops-lang" lang="en">{primary?.summary.en || "English summary is not available yet."}</p>
             <div className="ops-actions">
-              <button type="button" className="ops-button" onClick={() => void play("ta")}>Play Tamil audio</button>
-              <button type="button" className="ops-button" onClick={() => void play("en")}>Play English audio</button>
+              {primary?.summary.en && <AlertPlayback message={primary.summary.en}/>}
               <button type="button" className="ops-button" onClick={stopSpeech}>Pause speech</button>
             </div>
             {voiceNote && <p className="ops-meta">{voiceNote}</p>}

@@ -39,7 +39,7 @@ export function Factory({data}:{data:WorkspacePayload}) {
     const reading=data.readings.filter(r=>r.metric===metric).at(-1);
     const active=data.rules.find(r=>r.status==="active" && r.metric===metric);
     const limit=active?.threshold ?? spec.default_approved;
-    const unknown=!reading || Date.now()-time(reading)>15000;
+    const unknown=!reading || ["bad","uncertain"].includes(reading.source) || Date.now()-time(reading)>15000;
     const above=reading && (active?.operator===">="?reading.value>=limit:reading.value>limit);
     const state=unknown?"Unknown":above?"Above limit":"Normal";
     const owners=data.incidents.filter(i=>i.status==="open" && i.metric===metric).map(i=>i.owner_name || "Unassigned");
@@ -74,13 +74,13 @@ export function History({data}:{data:WorkspacePayload}) {
       <svg viewBox="0 0 600 120" role="img" aria-label="Signal history with breaks for missing readings">
         <path d={"M5 "+y(limit)+" h590"} stroke="currentColor" strokeDasharray="5 5" opacity=".5"/>
         {points.map((p,i)=><g key={p.id}>
-          {i>0 && gap(i)<=15 && <line x1={x(points[i-1])} y1={y(points[i-1].value)} x2={x(p)} y2={y(p.value)} stroke="currentColor"/>}
+          {i>0 && gap(i)<=15 && ![p.source,points[i-1].source].some(s=>["bad","uncertain"].includes(s)) && <line x1={x(points[i-1])} y1={y(points[i-1].value)} x2={x(p)} y2={y(p.value)} stroke="currentColor"/>}
           <circle cx={x(p)} cy={y(p.value)} r="2.6" fill="currentColor"><title>{new Date(time(p)).toLocaleString()} · {p.value} {spec.unit}</title></circle>
         </g>)}
       </svg>
       <details><summary>Readings table · {points.filter((_,i)=>gap(i)>15).length} gaps</summary>
         <div className="scrollGrid"><table><thead><tr><th>Local time</th><th>{spec.unit}</th><th>Interval</th></tr></thead><tbody>
-          {points.map((p,i)=><tr key={p.id}><td>{new Date(time(p)).toLocaleString()}</td><td>{p.value}</td><td>{gap(i)>15?"Unknown · gap ":""}{i?gap(i)+" s":"Start"}</td></tr>)}
+          {points.map((p,i)=><tr key={p.id}><td>{new Date(time(p)).toLocaleString()}</td><td>{p.value}</td><td>{["bad","uncertain"].includes(p.source)?"Unknown · "+p.source+" ":gap(i)>15?"Unknown · gap ":""}{i?gap(i)+" s":"Start"}</td></tr>)}
         </tbody></table></div></details></>}
     </div>
   })}</>

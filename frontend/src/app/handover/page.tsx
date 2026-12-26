@@ -1,4 +1,5 @@
 "use client";
+import { AlertPlayback } from "@/components/AlertPlayback";
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -115,7 +116,7 @@ export default function HandoverPage() {
                     <Link href={`/incidents/${incidentId}`}>{row?.assetCode || frozen?.assetId || incidentId}</Link>
                     <span className="ops-meta"> {incidentId}</span>
                     <span className="ops-meta"> · owner {frozen?.ownerId || "none"} · {frozen?.state || row?.state}</span>
-                    {row?.alerts[0]?.summary.en && <p>{row.alerts[0].summary.en}</p>}
+                    {row?.alerts[0]?.summary.en && <><p>{row.alerts[0].summary.en}</p><AlertPlayback message={row.alerts[0].summary.en}/></>}
                   </li>
                 );
               })}

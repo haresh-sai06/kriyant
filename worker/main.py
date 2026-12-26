@@ -27,7 +27,8 @@ def run_once(db, **outbox_kwargs) -> int:
 
     The return value is the number of incidents opened in this pass.
     """
-    opened = evaluate_excursions(db)
+    # Studio jobs apply the exact approved version and ordered samples.
+    opened = 0 if os.environ.get("KRIYANT_SUBJECTS") else evaluate_excursions(db)
     process_available(db, **outbox_kwargs)
     return opened
 

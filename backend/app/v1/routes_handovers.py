@@ -133,13 +133,14 @@ def list_handovers(db: Session, actor: Actor) -> dict:
     )
     live = snapshot_for(db, actor)
     live["shiftEnd"] = None
-    return {"items": [_item(row) for row in rows], "nextCursor": None, "live": live}
+    return {"items": [_item(row) for row in rows if not actor.line_id or row.snapshot.get("lineId") == actor.line_id], "nextCursor": None, "live": live}
 
 
 def create_handover(db: Session, actor: Actor, shift_end: datetime) -> dict:
     from app.v1.store import as_utc
 
     frozen = snapshot_for(db, actor)
+    frozen.update(lineId=actor.line_id, createdBy=actor.user_id)
     row = Handover(
         id=new_id(),
         site_id=actor.site_id,
@@ -162,12 +163,14 @@ def create_handover(db: Session, actor: Actor, shift_end: datetime) -> dict:
 
 def load_handover(db: Session, actor: Actor, handover_id: str) -> Handover:
     row = db.scalar(select(Handover).where(Handover.site_id == actor.site_id, Handover.id == handover_id))
-    if row is None:
+    if row is None or (actor.line_id and row.snapshot.get("lineId") != actor.line_id):
         unavailable(db, actor)
     return row
 
 
 def accept_handover(db: Session, actor: Actor, row: Handover) -> dict:
+    if row.snapshot.get("createdBy") == actor.user_id:
+        raise V1Error(403, "forbidden", "An incoming supervisor must accept this handover.")
     if row.accepted_at is not None and row.accepted_by != actor.user_id:
         raise V1Error(409, "conflict", "Handover was already accepted.")
     if row.accepted_at is None:

@@ -1,6 +1,6 @@
 from typing import Any, Literal
 from sqlalchemy.exc import IntegrityError
-from app.models import AssetProfile
+from app.models import AssetProfile, MachineScope
 from pydantic import BaseModel, Field, ConfigDict
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -100,7 +100,7 @@ def get_workspace(machine_id: str | None = None, db: Session = Depends(get_db)) 
     acknowledged_by = {item.entity_id: item.actor for item in acknowledgements}
 
     cfg = get_settings()
-    return {
+    result = {
         "sarvam_mode": "live" if cfg.has_live_sarvam_key else "demo_fallback",
         "machine": {
             "id": machine.id,
@@ -196,15 +196,22 @@ def get_workspace(machine_id: str | None = None, db: Session = Depends(get_db)) 
                 "details": {k: v for k, v in a.details_json.items() if k not in {"author_key", "version_digest"}},
                 "created_at": a.created_at.isoformat(),
             }
-            for a in audit_logs
+            for a in audit_logs if not auth.INTEGRATED or a.details_json.get("machine_id") == machine_id
         ],
     }
+    if auth.INTEGRATED:
+        from app.integration import workspace_incidents
+        result["incidents"] = workspace_incidents(machine_id)
+        result["integrated"] = True
+        result["machine"]["status"] = "alerting" if any(
+            item["status"] == "open" for item in result["incidents"]) else "watching"
+    return result
 
 
 @router.post("/api/demo/reset", dependencies=[Depends(auth.supervisor)])
 def reset_demo(db: Session = Depends(get_db)) -> dict[str, Any]:
     """Reset transactional demo state while keeping seeded Machine 12 and Experience Twin."""
-    if auth.LOCAL_OPEN:
+    if auth.LOCAL_OPEN or auth.INTEGRATED:
         raise HTTPException(404, "Demo reset is disabled in the local workspace.")
     db.execute(delete(ShiftHandover))
     db.execute(delete(DemoTicket))
@@ -257,6 +264,11 @@ def register_machine(body: Registration, db: Session = Depends(get_db)):
         allowed_actions_json=["notify_maintenance", "open_demo_erp_ticket", "escalate_shift_handover"]))
     try:
         db.flush()
+        if auth.INTEGRATED:
+            site, line, site_code, line_code = db.info["scope"]
+            if body.site != site_code or body.line != line_code:
+                raise HTTPException(403, "Register equipment within your assigned site and line.")
+            db.add(MachineScope(machine_id=body.id, site_id=site, line_id=line))
         db.add(AssetProfile(machine_id=body.id, site=body.site, industry=body.industry,
                             equipment_ref=body.equipment_ref or None, source=body.source))
         db.commit()
@@ -276,7 +288,7 @@ def fleet(db: Session = Depends(get_db)):
                       .outerjoin(SensorReading, SensorReading.id == latest)
                       .order_by(AssetProfile.site, Machine.line, Machine.id))
     return [{"id": m.id, "name": m.name, "line": m.line,
-             "site": profile.site if profile else "Local",
+             "site": profile.site if profile else "site-1",
              "industry": profile.industry if profile else "General",
              "equipment_ref": profile.equipment_ref if profile else None,
              "source": profile.source if profile else "legacy",

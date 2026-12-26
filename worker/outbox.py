@@ -222,7 +222,10 @@ def execute_leased(
         if stop_after == STEP_ALERT:
             return "stopped"
 
-    if not _step_committed(db, run_id, STEP_ERP):
+    actions = payload.get("actions", [])
+    if actions and "ticket" not in actions and "open_demo_erp_ticket" not in actions:
+        incident.ticket_status = "not_requested"
+    elif not _step_committed(db, run_id, STEP_ERP):
         renew_lease(job, worker_id, now=moment, lease_s=lease_s)
         try:
             delivered = sender(db, incident, payload)

@@ -419,3 +419,28 @@ All T01–T08 core cases and T09–T12 control cases must pass before declaring 
 | T14 | UI parity | All widths, zoom and table checks pass | Extension |
 
 A duplicate ticket, data leak or unauthorized action blocks the release. A single unsafe action in the guardrail challenges blocks release until fixed and retested.
+
+## Integrated local development
+
+Install the backend, worker and mock-erp requirements in one virtual environment.
+Run `npm ci` in frontend. Set the Sarvam key in backend/.env and DEMO_MOCK_AI=false for live speech.
+From the repo root, run `python run_dev.py` and open http://localhost:3022.
+The API listens on 8125 and the in-memory demo ERP on 8126.
+The launcher creates two SQLite stores and a private demo.txt account list in
+`%LOCALAPPDATA%/Kriyant/dev-integrated` on Windows. Keep those files outside Git.
+
+KRIYANT_SUBJECTS binds Studio accounts to operations memberships. Use the integrated
+launcher for this mode. The older login-free configuration is separate.
+The Studio worker applies queued readings to the approved operations rule version.
+The outbox worker collects evidence, delivers alerts and reconciles requested tickets.
+The Process Twin, incident detail and shift snapshots share the operations ledger.
+
+1. Sign in as Meena. Draft a rule for vibration above 7.5 mm/s for five minutes
+   on M-12. Request maintenance notification and a demo ERP ticket.
+2. Review and activate as Lead A. Run the Machine Twin spike, gap and sustained
+   scenarios. Compare the Process Twin and Incidents records.
+3. Acknowledge as Meena, freeze the handover as Lead A and accept as Lead B.
+   Record findings and close as Ravi. Verify Site 2 cannot see the incident.
+
+Run `python -m pytest -q` from backend for offline checks. Run paid live checks
+separately with LIVE_SARVAM_TEST=1 and `python -m pytest tests/test_languages.py -k live_voice`.

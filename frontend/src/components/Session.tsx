@@ -5,7 +5,7 @@ import { AudioLines, ArrowRight, CircleUserRound, LogOut, X } from "lucide-react
 import { apiRequest } from "@/lib/api";
 
 export const localOpen = process.env.NEXT_PUBLIC_LOCAL_OPEN === "1";
-type User = { email:string; name:string; role:"operator" | "supervisor" | "local" };
+type User = { subject?:string; site?:string; line?:string; email:string; name:string; role:"operator" | "supervisor" | "technician" | "local" };
 const Session = createContext<User | null>(null);
 export function useAccount() {
   const user = useContext(Session);

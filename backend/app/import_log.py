@@ -17,7 +17,8 @@ def import_log(client, path: Path, machine_id: str):
     accepted = duplicates = 0
     with path.open(encoding="utf-8-sig", newline="") as stream:
         rows = csv.DictReader(stream)
-        if set(rows.fieldnames or []) != set(TelemetryEvent.model_fields) | {"machine_id"}:
+        columns = set(TelemetryEvent.model_fields) | {"machine_id"}
+        if set(rows.fieldnames or []) not in (columns, columns - {"quality"}):
             raise ValueError("Unexpected CSV columns.")
         for row in rows:
             if row.pop("machine_id") != machine_id:
@@ -38,5 +39,10 @@ if __name__ == "__main__":
     parser.add_argument("machine_id")
     parser.add_argument("csv", type=Path)
     args = parser.parse_args()
-    with httpx.Client(base_url="http://127.0.0.1:8000", trust_env=False, timeout=20) as api:
+    import os
+    from getpass import getpass
+    port = int(os.environ.get("KRIYANT_API_PORT", "8000"))
+    with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False, timeout=20) as api:
+        if email := os.environ.get("KRIYANT_IMPORT_EMAIL"):
+            api.post("/api/auth/login", json={"email": email, "password": getpass()}).raise_for_status()
         print(import_log(api, args.csv, args.machine_id))

@@ -45,6 +45,13 @@ class AssetProfile(Base):
     source: Mapped[str] = mapped_column(String(16))
 
 
+class MachineScope(Base):
+    __tablename__ = "machine_scopes"
+    machine_id: Mapped[str] = mapped_column(ForeignKey("machines.id"), primary_key=True)
+    site_id: Mapped[str] = mapped_column(String(36))
+    line_id: Mapped[str] = mapped_column(String(36))
+
+
 class SensorReading(Base):
     """Machine Twin time-series telemetry (simulated for demo)."""
 

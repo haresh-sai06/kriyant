@@ -17,10 +17,19 @@ from app.config import get_settings
 from app.database import get_db
 from app.models import Account, LoginSession
 
-LOCAL_OPEN = environ.get("KRIYANT_LOCAL_OPEN") == "1"
+import json
+
+SUBJECTS = json.loads(environ.get("KRIYANT_SUBJECTS", "{}"))
+INTEGRATED = bool(SUBJECTS)
+LOCAL_OPEN = not INTEGRATED and environ.get("KRIYANT_LOCAL_OPEN") == "1"
+COOKIE_PATH = "/" if INTEGRATED else "/api"
+
+
+def subject(user):
+    return SUBJECTS.get(user.email, "")
 router = APIRouter(prefix="/api/auth")
 hasher = PasswordHasher()
-COOKIE = "kriyant_session"
+COOKIE = "kriyant_dev_session" if INTEGRATED else "kriyant_session"
 LIFETIME = 8 * 3600
 attempts: deque[float] = deque()
 lock = Lock()
@@ -57,6 +66,9 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> Account:
         LoginSession.digest == digest(token), LoginSession.expires > int(time())))
     if not user:
         raise HTTPException(401, "Sign in to continue.")
+    if INTEGRATED:
+        from app.scope import bind_scope
+        bind_scope(db, user, subject(user))
     return user
 
 
@@ -67,7 +79,14 @@ def supervisor(user: Account = Depends(current_user)) -> Account:
 
 
 def identity(user: Account) -> dict[str, str]:
-    return {"email": user.email, "name": user.name, "role": user.role}
+    extra = {}
+    if INTEGRATED:
+        from app.database import SessionLocal
+        from app.scope import bind_scope
+        with SessionLocal() as db:
+            bind_scope(db, user, subject(user))
+            extra = {"subject": subject(user), "site": db.info["scope"][2], "line": db.info["scope"][3]}
+    return {**extra, "email": user.email, "name": user.name, "role": user.role}
 
 
 def verify(user: Account | None, password: str):
@@ -97,7 +116,7 @@ def start_session(user: Account, request: Request, response: Response, db: Sessi
     db.add(LoginSession(email=user.email, digest=digest(token), expires=now + LIFETIME))
     db.commit()
     response.set_cookie(COOKIE, token, max_age=LIFETIME, httponly=True, samesite="strict",
-                        secure=request.url.scheme == "https", path="/api")
+                        secure=request.url.scheme == "https", path=COOKIE_PATH)
     response.headers["Cache-Control"] = "no-store"
     return identity(user)
 
@@ -129,5 +148,5 @@ def change_password(body: ChangePassword, request: Request, response: Response,
 def logout(request: Request, response: Response, db: Session = Depends(get_db)):
     db.execute(delete(LoginSession).where(LoginSession.digest == digest(request.cookies.get(COOKIE, ""))))
     db.commit()
-    response.delete_cookie(COOKIE, path="/api")
+    response.delete_cookie(COOKIE, path=COOKIE_PATH)
     return {"signed_out": True}

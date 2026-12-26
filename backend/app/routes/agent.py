@@ -207,7 +207,7 @@ def draft_rule(
         entity_id=str(rule.id),
         details={
             "rule_code": rule.rule_code,
-            "author_key": author_key(user),
+            "subject": auth.subject(user), "author_key": author_key(user),
             "version_digest": version_digest(rule, machine) if is_valid else None,
             "status": rule.status,
             "validation_errors": errors,
@@ -356,7 +356,7 @@ def approve_or_reject_rule(
         action="rule_approved_and_activated",
         entity_type="monitoring_rule",
         entity_id=str(rule.id),
-        details={"rule_code": rule.rule_code, "notes": req.notes or ""},
+        details={"subject": auth.subject(user), "rule_code": rule.rule_code, "notes": req.notes or ""},
     )
     db.commit()
     db.refresh(rule)

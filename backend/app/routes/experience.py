@@ -74,7 +74,7 @@ def capture_experience(machine_id: str, req: ExperienceDraft, user=Depends(auth.
         tags_json=[f"Reference: {req.reference}"] if req.reference else [],
     ))
     record_audit(db, actor=user.name, role=user.role, action="lesson_captured",
-                 entity_type="experience_record", entity_id=record_id, details={"machine_id": machine_id, "author_key": author_key(user)})
+                 entity_type="experience_record", entity_id=record_id, details={"subject": auth.subject(user), "machine_id": machine_id, "author_key": author_key(user)})
     db.commit()
     return {"id": record_id, "status": "pending_review"}
 
@@ -93,7 +93,7 @@ def review_experience(
         record.reviewed_by = user.name
         record.reviewed_at = utcnow()
         record_audit(db, actor=user.name, role=user.role, action="lesson_reviewed",
-                     entity_type="experience_record", entity_id=record_id, details={"machine_id": machine_id})
+                     entity_type="experience_record", entity_id=record_id, details={"subject": auth.subject(user), "machine_id": machine_id})
         db.commit()
     return {"id": record_id, "status": "reviewed"}
 
@@ -110,8 +110,14 @@ def retire_experience(
     if record is None or record.record_type not in {"operator_lesson", "retired_lesson"}:
         raise HTTPException(status_code=404, detail="Operator lesson not found.")
     if record.record_type != "retired_lesson":
+        if auth.INTEGRATED:
+            from app.integration import key, ops
+            with ops.init_v1()() as ledger, ledger.begin():
+                lesson = ledger.get(ops.Lesson, key("experience", record_id))
+                if lesson:
+                    lesson.status, lesson.retired_at = "retired", ops.utcnow()
         record.record_type = "retired_lesson"
         record_audit(db, actor=user.name, role=user.role, action="lesson_retired",
-                     entity_type="experience_record", entity_id=record_id, details={"machine_id": machine_id})
+                     entity_type="experience_record", entity_id=record_id, details={"subject": auth.subject(user), "machine_id": machine_id})
         db.commit()
     return {"id": record_id, "status": "retired"}

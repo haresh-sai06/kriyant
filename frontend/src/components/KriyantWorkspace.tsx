@@ -1,6 +1,7 @@
 "use client";
 
 import { Asset, Fleet, Registration, openAsset } from "./Fleet";
+import { AlertPlayback, languages } from "./AlertPlayback";
 import { useAccount } from "./Session";
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
@@ -18,56 +19,10 @@ const roles = [
   { name: "Evidence agent", detail: "Reviewed lessons · source retrieval" },
   { name: "Handover agent", detail: "Token Factory + Bulbul · cited brief" },
 ];
-const languages = {
-  "ta-IN": "Tamil",
-  "hi-IN": "Hindi",
-  "kn-IN": "Kannada",
-  "te-IN": "Telugu",
-  "ml-IN": "Malayalam",
-  "mr-IN": "Marathi",
-  "bn-IN": "Bengali",
-  "gu-IN": "Gujarati",
-  "pa-IN": "Punjabi",
-  "od-IN": "Odia",
-  "en-IN": "English"
-};
 const post = <T,>(path: string, body: unknown) => apiRequest<T>(path, { method: "POST", body: JSON.stringify(body) });
 const date = (value: string) => new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const label = (value: string) => value.replaceAll("_", " ");
 
-
-function AlertPlayback({ message }: { message: string }) {
-  const [language, setLanguage] = useState("ta-IN");
-  const [pending, setPending] = useState(false);
-  const [result, setResult] = useState<{text: string; audio_base64: string | null}>();
-  async function listen() {
-    setPending(true);
-    setResult(undefined);
-    try {
-      setResult(await post<{text: string; audio_base64: string | null}>("/api/voice/speak", {
-        text: message, translate_from_english: true, language_code: language,
-      }));
-    } catch {
-      setResult({ text: "Translation unavailable. Review the original alert above.", audio_base64: null });
-    } finally {
-      setPending(false);
-    }
-  }
-  return <div className="stack">
-    <div className="inline wrap">
-      <select aria-label="Alert language" value={language} disabled={pending}
-        onChange={(event) => { setLanguage(event.target.value); setResult(undefined); }}>
-        {Object.entries(languages).map(([id, name]) => <option value={id} key={id}>{name}</option>)}
-      </select>
-      <button type="button" className="button compact" disabled={pending} onClick={listen}>
-        {pending ? "Preparing audio…" : "Listen to alert"}
-      </button>
-    </div>
-    {result && <p lang={language}>{result.text}</p>}
-    {result?.audio_base64 && <audio controls src={"data:audio/wav;base64," + result.audio_base64} />}
-    {result && !result.audio_base64 && <small>Audio unavailable.</small>}
-  </div>;
-}
 
 function LessonTranslation({ record, twinPath }: { record: ExperienceRecord; twinPath: string }) {
   const [target, setTarget] = useState(record.language_code === "ta-IN" ? "en-IN" : "ta-IN");
@@ -244,7 +199,7 @@ export default function KriyantWorkspace({ view = "overview", factory=false }: {
   }
 
   const metric = <><span className="metric-value">{latest?.value.toFixed(1) ?? "—"}</span><span className="metric-unit">{signal?.unit}</span></>;
-  const stale = !latest || Date.now() - new Date(latest.recorded_at).getTime() > 15_000;
+  const stale = !latest || ["bad","uncertain"].includes(latest.source) || Date.now() - new Date(latest.recorded_at).getTime() > 15_000;
   const status = data && stale ? "Unknown" : (data?.machine.status === "alerting" && open.length) ? "Attention needed" : activeRule ? "Monitoring" : data ? "Standby" : "Connecting";
 
   if(!data) return <main className="workspace" style={{maxWidth:560,margin:"8vh auto",padding:20}}>
@@ -300,7 +255,7 @@ export default function KriyantWorkspace({ view = "overview", factory=false }: {
             <section id="activity" tabIndex={-1} className="panel"><div className="panel-head"><div><h2>Agent activity</h2><p>Latest recorded events</p></div></div><div className="activity">{data?.audit_logs.slice(0, 4).map((event) => <div key={event.id}><i /><div><b>{label(event.action)}</b><small>{event.actor} · {date(event.created_at)}</small></div></div>)}{data && !data.audit_logs.length && <p className="muted">No activity recorded yet.</p>}</div></section>
             </aside>
           </div>
-          <Samples readings={data?.readings ?? []} limit={limit}/>
+          <Samples readings={data.readings.filter(r=>r.metric===signalKey)} limit={limit} unit={signal?.unit??""}/>
         </>}
 
         {factory && <><Fleet assets={assets}/><Factory data={data}/></>}
@@ -337,7 +292,19 @@ export default function KriyantWorkspace({ view = "overview", factory=false }: {
           </form></section>
         </div>}
 
-        {view === "process" && <div className="split">
+        {view === "process" && user.subject && <section id="incidents" className="panel">
+          <div className="panel-head"><h2>Maintenance work · {data.machine.id}</h2>
+            <div className="inline wrap"><Link className="button" href="/incidents">All incidents</Link>
+            <Link id="handover" className="button primary" href="/handover">Shift handover</Link></div>
+          </div>
+          {data.incidents.map(item=><article key={item.id} className="record">
+            <div className="inline record-head"><Link href={"/incidents/"+item.id}>{item.alert_message} ↗</Link>
+              <span className="badge">{item.owner_name}</span></div>
+            <p>ERP · {item.ticket} · {new Date(item.created_at).toLocaleString()}</p>
+          </article>)}
+          {!data.incidents.length && <p>No incidents for this asset.</p>}
+        </section>}
+        {view === "process" && !user.subject && <div className="split">
           <section id="incidents" tabIndex={-1} className="panel"><div className="panel-head"><div><h2>Maintenance work</h2><p>Incidents, evidence, and shift ownership.</p></div><span className="badge">{open.length} open</span></div><div className="stack">{data?.incidents.map((incident) => {
             const ticket = data.tickets.find((item) => item.incident_id === incident.id);
             return <article className="record" key={incident.id}><div className="inline record-head"><small>{ticket?.ticket_number ?? `Incident #${incident.id}`}</small><span className="badge">{incident.status}</span></div><h3>{ticket?.title ?? "Sustained signal"}</h3><p>{incident.alert_message}</p><AlertPlayback key={incident.alert_message} message={incident.alert_message} /><p><strong>{incident.owner_name}</strong> · {incident.assigned_shift}</p><div className="chips">{incident.evidence_citations.map((item) => <Link href="/experience" key={item.record_id} title={item.title}>{item.record_id}</Link>)}</div>{incident.status === "open" && <div className="stack result">

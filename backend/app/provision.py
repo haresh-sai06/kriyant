@@ -12,7 +12,7 @@ from app.models import Account
 
 
 def provision(email: str, name: str, role: str, password: str):
-    if role not in {"operator", "supervisor"} or not 12 <= len(password) <= 256:
+    if role not in {"operator", "supervisor", "technician"} or not 12 <= len(password) <= 256:
         raise ValueError("Choose a valid role and a password of 12 to 256 characters.")
     with SessionLocal() as db:
         db.add(Account(email=email.strip().lower(), name=name, role=role, password_hash=hasher.hash(password)))

@@ -101,5 +101,5 @@ register_v1(app)
 if not auth.LOCAL_OPEN:
     app.include_router(auth.router)
 app.include_router(workspace.router)
-for domain in (agent, machine, experience, process):
+for domain in (agent, machine, experience, *(() if auth.INTEGRATED else (process,))):
     app.include_router(domain.router, dependencies=[Depends(auth.current_user)])

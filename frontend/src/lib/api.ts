@@ -104,6 +104,7 @@ export interface Incident {
   window_start: string;
   window_end: string;
   evidence_citations: Citation[];
+  ticket?: string;
   alert_message: string;
   assigned_shift: string;
   owner_name: string;

@@ -672,6 +672,7 @@ async function v1Request<T>(path: string, init: { method?: string; body?: unknow
   try {
     const response = await fetch(`${API_BASE_URL}${path}`, {
       method,
+      credentials: "include",
       headers,
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
       cache: "no-store",
@@ -692,6 +693,7 @@ async function v1Request<T>(path: string, init: { method?: string; body?: unknow
     return (await response.json()) as T;
   } catch (error) {
     if (error instanceof V1Error) throw error;
+    if (!mocksForced()) throw new V1Error(503, "Cannot reach operations. No changes were saved.");
     setOrigin({
       origin: "mock",
       message: "Backend is unreachable. Showing the offline demo queue. Actions stay on this browser until the API returns.",

@@ -48,7 +48,13 @@ def bearer_token(request: Request) -> str | None:
 
 
 def get_principal(request: Request, db: Session = Depends(get_v1_db)) -> Principal:
-    token = bearer_token(request)
+    from app import auth
+    if auth.INTEGRATED:
+        from app.database import SessionLocal
+        with SessionLocal() as session:
+            token = auth.subject(auth.current_user(request, session))
+    else:
+        token = bearer_token(request)
     if not token:
         raise V1Error(401, "unauthorized", "Invalid identity.")
     rows = db.execute(

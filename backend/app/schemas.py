@@ -178,6 +178,7 @@ class ExperienceReview(BaseModel):
 
 
 class TelemetryEvent(BaseModel):
+    quality: Literal["good", "bad", "uncertain"] = "good"
     event_id: str = Field(min_length=1, max_length=80, pattern=r"^[a-zA-Z0-9_-]+$")
     sensor_id: str = Field(min_length=1, max_length=20, pattern=r"^[a-zA-Z0-9_-]+$")
     metric: str = Field(max_length=64)

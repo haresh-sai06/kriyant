@@ -1,5 +1,6 @@
 "use client";
 
+import { useAccount, AccountMenu } from "../Session";
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import {
@@ -29,7 +30,9 @@ export function usePersona() {
     storePersona(subject);
     setPersona(readStoredPersona());
   }
-  return { persona, select };
+  const user = useAccount();
+  const signedIn = PERSONAS.find(item => item.subject === user.subject);
+  return { persona: signedIn ?? persona, select, signedIn };
 }
 
 export function useOrigin() {
@@ -47,7 +50,7 @@ export function OpsChrome({
   lede: string;
   children: ReactNode;
 }) {
-  const { persona, select } = usePersona();
+  const { persona, select, signedIn } = usePersona();
   const origin = useOrigin();
   return (
     <div className="ops">
@@ -58,7 +61,7 @@ export function OpsChrome({
           <Link href="/handover">Handover</Link>
           <Link href="/">Studio</Link>
         </nav>
-        <label className="ops-persona">
+        {signedIn ? <AccountMenu/> : <label className="ops-persona">
           Persona
           <select
             aria-label="Demo persona"
@@ -72,7 +75,7 @@ export function OpsChrome({
               </option>
             ))}
           </select>
-        </label>
+        </label>}
       </header>
       {origin.origin === "mock" && origin.message && (
         <p className="ops-banner" role="status">{origin.message}</p>
