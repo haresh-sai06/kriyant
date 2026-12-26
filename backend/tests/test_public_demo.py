@@ -2,7 +2,7 @@
 from fastapi.testclient import TestClient
 
 
-def test_public_demo(monkeypatch, tmp_path):
+def test_public_demo(monkeypatch):
     from app import auth, public_demo
     from app.main import app
     from app.database import get_db, build_engine, init_db
@@ -10,6 +10,7 @@ def test_public_demo(monkeypatch, tmp_path):
 
     monkeypatch.setattr(auth, "PUBLIC_DEMO", True)
     monkeypatch.setattr(auth, "INTEGRATED", True)
+    monkeypatch.setattr(auth, "COOKIE_PATH", "/")
     private = build_engine("sqlite://")
     init_db(private)
     factory = sessionmaker(bind=private)
