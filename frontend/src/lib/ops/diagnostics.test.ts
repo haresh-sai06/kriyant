@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { EXCURSION_GAP_S, eventSummary, readingIsStale } from "./diagnostics.ts";
+import { EXCURSION_GAP_S, eventSummary, readingIsStale, recoverySummary } from "./diagnostics.ts";
 import { crumbFor } from "./nav.ts";
 
 test("a silent reading becomes stale without changing the excursion gap", () => {
@@ -16,4 +16,6 @@ test("diagnostics copy counts events and keeps the connection crumb", () => {
   const crumbs = crumbFor("/ops/connections/conn-1");
   assert.equal(crumbs[1]?.href, "/ops/connections");
   assert.equal(crumbs.at(-1)?.label, "Diagnostics");
+  assert.equal(recoverySummary(null), "No gateway report yet.");
+  assert.match(recoverySummary({ reported: true, live: 2, delayed: 1, gaps: 1, overflow: 0, deadLetters: 1, state: "reconnecting", fixture: true }), /delayed 1/);
 });

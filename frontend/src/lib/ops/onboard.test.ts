@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { needsResume, setupHref, wizardStep } from "./onboard.ts";
+import { needsResume, selectableSources, setupHref, validateMappingText, wizardStep } from "./onboard.ts";
 
 test("wizard step follows the stored lifecycle", () => {
   assert.equal(wizardStep(undefined), 1);
@@ -22,4 +22,19 @@ test("setup links use the connection id and do not store secrets", () => {
   assert.equal(wizard.includes("localStorage"), false);
   assert.equal(wizard.includes("sessionStorage"), false);
   assert.equal(wizard.includes("password"), false);
+  assert.equal(wizard.includes("Test again"), true);
+});
+
+test("only installed fixture adapters are selectable", () => {
+  const sources = selectableSources([
+    { id: "mqtt-press-fixture", adapter: "mqtt", label: "MQTT fixture", sourceRef: "fixture:mqtt-press", note: "Local.", installed: true },
+    { id: "hidden", adapter: "mqtt", label: "Hidden", sourceRef: "fixture:hidden", note: "Off.", installed: false },
+  ]);
+  assert.deepEqual(sources.map((item) => item.id), ["simulator", "mqtt-press-fixture"]);
+  const missing = validateMappingText("[{\"deviceKey\":\"press-1\",\"tag\":\"vibration_rms\"}]");
+  assert.equal(missing.points.length, 0);
+  assert.match(missing.errors[0], /unit/);
+  const good = validateMappingText("[{\"deviceKey\":\"press-1\",\"tag\":\"vibration_rms\",\"unit\":\"mm/s\",\"scale\":0.1,\"quality\":\"bad\"}]");
+  assert.equal(good.errors.length, 0);
+  assert.equal(good.points[0]?.quality, "bad");
 });

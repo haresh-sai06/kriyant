@@ -1,5 +1,53 @@
 # Operations status
 
+## Phase 14 — Read-only gateway adapters and offline recovery
+
+Status: **fixture-tested** for the isolated `edge/ops` package, gateway identity, mapping import, and recovery counts on SQLite. **Not hardware-validated.** MQTT, OPC UA, and Modbus TCP were exercised only against loopback fixture servers in this repository. `paho-mqtt`, `asyncua`, and `pymodbus` are not installed. RS-485 is disabled. The simulator still runs without the edge package. Postgres was **not** applied. No browser pass. Playwright was not run.
+
+### What shipped
+
+- `edge/ops` has its own `requirements.txt` and `requirements.lock` (no third-party pins), `config/gateway.env.example` placeholders, and `config/registry.local.example.json`.
+- Adapter surface: `test_connection`, `list_declared_devices`, `list_tags`, `subscribe_or_poll`, `health`, `close`. Envelopes carry source identity, timestamps when the fixture supplied them, quality, units, and stable event ids. Missing quality or scale is left unset.
+- MQTT fixture: configured topic filters, JSON mapping, duplicate PUBLISH suppression, unauthorized login, refused port. OPC UA fixture session: certificate pin, allowlisted browse, no write method, good and bad quality, scale. Modbus TCP fixture: function 3, float32 big-endian, scale, declared quality, no source clock, poll interval under 5 seconds refused, function 6 rejected. Documented in `docs/ops/GATEWAY.md`.
+- Spool: capacity, stable event id, overflow counter, dead letters for missing time or quality, exponential backoff, reboot reload, stop on expired credential. Delayed samples keep `observedAt`.
+- `db/migrations/013_ops_gateway.sql` stores argon2 gateway identities and the latest recovery report. `ensure_ops_storage` records version `013`.
+- `GET /v1/ops/adapters` lists installed loopback registry rows only when `OPS_EDGE_ENV=local`. `POST /v1/ops/connections` accepts `adapterId` and `sourceRef` for `external_gateway` and rejects an `endpoint` field. Mapping import creates discovery candidates. Test again does not open a socket. `POST /v1/ops/gateway/reports` requires a gateway token. Issue, rotate, and revoke are admin routes. The secret is returned once and is absent from connection reads.
+- `/ops/onboard` shows the simulator plus installed fixtures, mapping import, validation errors, and Test again. `/ops/connections/[id]` shows live, delayed, gaps, overflow, dead letters, and connection recovery when a report exists.
+
+### Commands and results
+
+| Command | Result |
+| --- | --- |
+| `cd /tmp/kriyant/edge/ops && OPS_EDGE_ENV=local PYTHONPATH=. /tmp/kriyant-venv/bin/pytest -q tests/test_adapters.py` | **7 passed** in 0.07s. Python 3.13.5. `argon2-cffi` 25.1.0 in the API venv. `paho-mqtt`, `asyncua`, and `pymodbus` are not installed. |
+| `cd /tmp/kriyant/backend && /tmp/kriyant-venv/bin/pytest -q` | **83 passed** in 9.63s (80 previous + 3 in `test_ops_gateway.py`). SQLAlchemy warned that Python 3.12+ deprecates the default SQLite datetime adapter (613 warnings). |
+| `cd /tmp/kriyant/frontend && node --test src/lib/ops/*.test.ts` | **33 passed**. Node warned that `package.json` has no `"type": "module"`. Manifest was not edited. |
+| `npx tsc --noEmit` && `npm run build` | exit 0. Next.js 15.5.31. Existing operations routes stay. No new page route. |
+| `sha256sum -c docs/ops/baseline-protected-sha256.txt` | all listed protected files **OK** |
+| Postgres `013_ops_gateway.sql` | **not run**. |
+| Browser, Playwright, hardware | **not run**. Fixture results are not hardware validation. |
+
+### Files in this phase
+
+New: `edge/ops/**`, `backend/app/v1/ops/gateway.py`, `backend/tests/test_ops_gateway.py`, `db/migrations/013_ops_gateway.sql`, `db/migrations/013_ops_gateway_rollback.sql`, `docs/ops/GATEWAY.md`.
+
+Edited: `backend/app/v1/ops/{models,schema,service,router,diagnostics,migrate}.py`, `backend/tests/test_ops_foundations.py`, `frontend/src/lib/ops/{onboard,onboard.test,client,types,diagnostics,diagnostics.test}.ts`, `frontend/src/components/ops/ConnectionWizard.tsx`, `frontend/src/app/ops/connections/page.tsx`, `frontend/src/app/ops/connections/[id]/page.tsx`, `docs/ops/CONTRACTS.md`, this file.
+
+### Routes
+
+`GET /v1/ops/adapters`. `POST /v1/ops/connections/{id}/mapping`. `POST /v1/ops/connections/{id}/gateway-identity`. `POST .../rotate`. `POST .../revoke`. `POST /v1/ops/gateway/reports`. Simulator test, discover, pause, and resume are unchanged.
+
+### Pending gates
+
+- Apply `002` through `013` on Postgres.
+- Live uvicorn and a browser session at 1440, 1024, and 390.
+- A real MQTT, OPC UA, or Modbus test server was not used. Serial hardware was not used.
+- Compose `api` still does not serve `/v1`.
+- Gateway batch intake still requires `OPS_MACHINE_INTAKE=enabled`. Reports use that same gate.
+
+### Next phase
+
+Phase 15 per the member brief. Keep the Studio bridge off by default. Do not treat a gateway fixture as plant data.
+
 ## Phase 13 — Incidents, handover, and the operations overview
 
 Status: **complete** for `/incidents`, `/incidents/[id]`, `/handover`, `/ops`, `GET /v1/ops/attention`, and advisory feedback on isolated SQLite. Public incident and handover response shapes are unchanged. Feedback does not edit lessons or retrain a model. Postgres was **not** applied. No browser pass. Playwright was not run. Screenshots were not compared with Phase 00.

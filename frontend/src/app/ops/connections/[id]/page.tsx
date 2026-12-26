@@ -8,7 +8,7 @@ import { ErrorState } from "@/components/ops/ErrorState";
 import { SourceBadge } from "@/components/ops/SourceBadge";
 import styles from "@/components/ops/ops.module.css";
 import { OpsClientError, getOpsDiagnostics, type OpsDiagnostics } from "@/lib/ops/client";
-import { eventSummary } from "@/lib/ops/diagnostics";
+import { eventSummary, recoverySummary } from "@/lib/ops/diagnostics";
 import { opsGeneration, trackAbort } from "@/lib/ops/scope";
 
 export default function ConnectionDiagnosticsRoute() {
@@ -80,6 +80,7 @@ function ConnectionDiagnosticsPage() {
                 <dd>{body.latestAnalysis ? `${body.latestAnalysis.status} · revision ${body.latestAnalysis.revision ?? "none"}` : "No completed analysis yet"}</dd>
               </div>
               <div><dt>Transport</dt><dd>{body.transportState}</dd></div>
+              <div><dt>Gateway recovery</dt><dd>{recoverySummary(body.recovery)}</dd></div>
             </dl>
             {body.errors.length > 0 && (
               <ul>

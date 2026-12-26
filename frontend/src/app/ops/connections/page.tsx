@@ -55,7 +55,7 @@ export default function ConnectionsPage() {
   }
 
   return (
-    <OpsChrome title="Connections" lede="Demo sources for this site and line. Simulation is the only selectable transport.">
+    <OpsChrome title="Connections" lede="Demo sources for this site and line. Simulation stays available. Gateway adapters appear only when a local fixture registry is configured.">
       <div className={styles.stack}>
         <div className={styles.row}>
           <Link className={styles.primary} href="/ops/onboard">Connect another source</Link>

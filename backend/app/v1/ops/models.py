@@ -59,6 +59,8 @@ OPS_TABLE_NAMES = frozenset(
         "ops_advisory_deployments",
         "ops_predictions",
         "ops_advisory_feedback",
+        "ops_gateway_identities",
+        "ops_gateway_reports",
     }
 )
 FOUNDATIONS_VERSION = "002"
@@ -72,6 +74,7 @@ ACTIVATION_VERSION = "009"
 LOOP_VERSION = "010"
 ADVISORY_VERSION = "011"
 FEEDBACK_VERSION = "012"
+GATEWAY_VERSION = "013"
 
 
 class SchemaMigration(Base):
@@ -904,6 +907,62 @@ class OpsIngestCounter(Base):
     duplicate: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     quarantined: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     rejected: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class GatewayIdentity(Base):
+    """One connection's gateway credential. The secret hash is not a persona."""
+
+    __tablename__ = "ops_gateway_identities"
+    __table_args__ = (
+        UniqueConstraint("site_id", "id", name="uq_ops_gateway_identities_site_id"),
+        UniqueConstraint("key_id", name="uq_ops_gateway_identities_key"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_ops_gateway_identities_site"),
+        ForeignKeyConstraint(
+            ["site_id", "connection_id"],
+            ["connections.site_id", "connections.id"],
+            name="fk_ops_gateway_identities_connection",
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    connection_id: Mapped[str] = uuid_nn()
+    key_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    secret_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rotated_from_id: Mapped[str | None] = uuid_ok()
+    created_at: Mapped[datetime] = created_col()
+
+
+class GatewayReport(Base):
+    """Latest recovery counts posted by the gateway process."""
+
+    __tablename__ = "ops_gateway_reports"
+    __table_args__ = (
+        CheckConstraint(
+            "state IN ('unknown', 'up', 'reconnecting', 'offline')",
+            name="ck_ops_gateway_reports_state",
+        ),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_ops_gateway_reports_site"),
+        ForeignKeyConstraint(
+            ["site_id", "connection_id"],
+            ["connections.site_id", "connections.id"],
+            name="fk_ops_gateway_reports_connection",
+        ),
+    )
+
+    connection_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True)
+    site_id: Mapped[str] = uuid_nn()
+    live_count: Mapped[int | None] = mapped_column(Integer)
+    delayed_count: Mapped[int | None] = mapped_column(Integer)
+    gap_count: Mapped[int | None] = mapped_column(Integer)
+    overflow_count: Mapped[int | None] = mapped_column(Integer)
+    dead_letter_count: Mapped[int | None] = mapped_column(Integer)
+    state: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
+    preview_json: Mapped[list | None] = mapped_column(json_type())
+    reported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    fixture: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
 
 class SampleExtension(Base):

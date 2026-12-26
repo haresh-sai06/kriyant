@@ -23,6 +23,42 @@ class ConnectionIn(BaseModel):
     transportState: str = "unknown"
     industryHint: str | None = None
     machineClient: MachineClientIn | None = None
+    adapterId: str | None = Field(default=None, max_length=80)
+    sourceRef: str | None = Field(default=None, max_length=80)
+
+
+class MappingPointIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    deviceKey: str = Field(min_length=1, max_length=160)
+    tag: str = Field(min_length=1, max_length=160)
+    unit: str | None = Field(default=None, max_length=32)
+    scale: float | None = None
+    quality: str | None = Field(default=None, max_length=32)
+
+
+class MappingImportIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    points: list[MappingPointIn] = Field(max_length=100)
+
+
+class GatewayReportIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    state: str
+    live: int | None = None
+    delayed: int | None = None
+    gaps: int | None = None
+    overflow: int | None = None
+    deadLetters: int | None = None
+    preview: list[dict] = Field(default_factory=list, max_length=8)
+
+
+class GatewayIdentityIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expiresInSeconds: int = Field(ge=60, le=86400)
 
 
 class ScenarioIn(BaseModel):

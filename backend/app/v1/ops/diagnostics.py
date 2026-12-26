@@ -11,6 +11,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.v1.ops.gateway import recovery_view
 from app.v1.ops.models import (
     AnalysisChild,
     Connection,
@@ -157,6 +158,7 @@ def connection_diagnostics(
             "updatedAt": iso_z(latest_analysis.updated_at or latest_analysis.created_at),
         },
         "errors": errors,
+        "recovery": recovery_view(db, connection),
         "asset": selected,
         "freshness": {
             "display": "A reading older than the signal stale-after interval is stale. A missing sample is not fresh.",

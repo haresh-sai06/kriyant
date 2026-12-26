@@ -229,6 +229,18 @@ export interface OpsDiagnostics {
   workerHeartbeat: { workerId: string; kind: string; beatAt: string } | null;
   latestAnalysis: { analysisId: string; assetId: string; status: string; pipelineId: string | null; revision: number | null; updatedAt: string } | null;
   errors: { source: string; jobId?: string; message: string }[];
+  recovery?: {
+    reported: boolean;
+    live: number | null;
+    delayed: number | null;
+    gaps: number | null;
+    overflow: number | null;
+    deadLetters: number | null;
+    state: string;
+    lastRecoveryAt: string | null;
+    fixture?: boolean | null;
+    preview?: { deviceKey: string | null; tag: string | null; value: unknown; unit: string | null; quality: string | null; observedAt: string | null; fixture?: boolean }[];
+  };
   asset: {
     assetId: string;
     code: string | null;
@@ -246,9 +258,32 @@ export function getOpsDiagnostics(subject: string, connectionId: string, assetId
   return opsRequest<OpsDiagnostics>({ path: `/v1/ops/connections/${connectionId}/diagnostics${query}`, subject, signal });
 }
 
+export function listOpsAdapters(subject: string, signal?: AbortSignal) {
+  return opsRequest<{ items: { id: string; adapter: string; label: string; sourceRef: string; note: string; installed: boolean; fixture?: boolean }[]; serial: { enabled: boolean; reason: string } }>({
+    path: "/v1/ops/adapters",
+    subject,
+    signal,
+  });
+}
+
+export function importOpsMapping(
+  subject: string,
+  connectionId: string,
+  body: { points: { deviceKey: string; tag: string; unit: string; scale?: number; quality?: string }[] },
+  signal?: AbortSignal,
+) {
+  return opsRequest<{ stored: boolean; validationErrors: string[]; discoveryRunId: string | null }>({
+    path: `/v1/ops/connections/${connectionId}/mapping`,
+    method: "POST",
+    subject,
+    body,
+    signal,
+  });
+}
+
 export function createOpsConnection(
   subject: string,
-  body: { name: string; kind: "simulator"; lineId: string; industryHint: string; transportState: "unknown" },
+  body: { name: string; kind: "simulator" | "external_gateway"; lineId: string; industryHint: string; transportState: "unknown"; adapterId?: string; sourceRef?: string },
   signal?: AbortSignal,
 ) {
   return opsRequest<OpsConnection>({ path: "/v1/ops/connections", method: "POST", subject, body, signal });

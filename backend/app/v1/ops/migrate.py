@@ -30,6 +30,7 @@ from app.v1.ops.models import (
     LOOP_VERSION,
     ADVISORY_VERSION,
     FEEDBACK_VERSION,
+    GATEWAY_VERSION,
     TOPOLOGY_VERSION,
 )
 from app.v1.store import utcnow
@@ -318,6 +319,8 @@ def ensure_ops_storage(engine) -> str:
         _execute_script(engine, "011_ops_advisory.sql")
     if "ops_advisory_feedback" not in _table_names(engine):
         _execute_script(engine, "012_ops_feedback.sql")
+    if "ops_gateway_identities" not in _table_names(engine):
+        _execute_script(engine, "013_ops_gateway.sql")
     _record(engine, FOUNDATIONS_VERSION)
     _record(engine, INGEST_VERSION)
     _record(engine, SIMULATOR_VERSION)
@@ -328,7 +331,8 @@ def ensure_ops_storage(engine) -> str:
     _record(engine, ACTIVATION_VERSION)
     _record(engine, LOOP_VERSION)
     _record(engine, ADVISORY_VERSION)
-    return _record(engine, FEEDBACK_VERSION)
+    _record(engine, FEEDBACK_VERSION)
+    return _record(engine, GATEWAY_VERSION)
 
 
 def disable_ops(engine) -> dict:
@@ -358,6 +362,7 @@ def disable_ops(engine) -> dict:
 
 def rollback_ops_foundations(engine) -> str:
     """Drop operations extension tables. Legacy v1 rows stay."""
+    _execute_script(engine, "013_ops_gateway_rollback.sql")
     _execute_script(engine, "012_ops_feedback_rollback.sql")
     _execute_script(engine, "011_ops_advisory_rollback.sql")
     _execute_script(engine, "007_ops_analysis_rollback.sql")

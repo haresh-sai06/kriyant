@@ -93,6 +93,10 @@ export interface OpsConnection {
   lineId: string;
   siteId: string;
   machineClientKey: string | null;
+  adapterId?: string | null;
+  sourceRef?: string | null;
+  mappingErrors?: string[];
+  gatewayIdentity?: { status: string; keyId: string | null; expiresAt: string | null; revoked: boolean };
   lastContactAt?: string | null;
   lastSampleAt?: string | null;
   lastError?: string | null;

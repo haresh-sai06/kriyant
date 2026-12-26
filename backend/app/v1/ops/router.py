@@ -40,6 +40,9 @@ from app.v1.ops.schema import (
     CandidatePatch,
     ConfirmIn,
     ConnectionIn,
+    GatewayIdentityIn,
+    GatewayReportIn,
+    MappingImportIn,
     DiscoveryIn,
     JobIn,
     ProfilePatch,
@@ -172,6 +175,110 @@ async def post_connection(
     body = await _model(request, ConnectionIn)
     payload = service.create_connection(db, principal, actor_for(principal, request), body)
     return _finish(request, _commit(db, principal, slot, 201, payload))
+
+
+@router.get("/adapters")
+def get_adapters(request: Request, principal: Principal = Depends(require_roles(*READ_ROLES))):
+    from app.v1.ops.gateway import public_catalog
+
+    del principal
+    return _with_request(request, public_catalog())
+
+
+@router.post("/connections/{connection_id}/mapping")
+async def post_mapping(
+    connection_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, MappingImportIn)
+    from app.v1.ops.gateway import store_mapping
+    from app.v1.ops.service import GATEWAY_ROLES, _owned_connection, require_capability
+
+    actor = actor_for(principal, request)
+    row = _owned_connection(db, actor, connection_id)
+    require_capability(db, principal, actor, GATEWAY_ROLES, "ops.connection.denied")
+    if row.kind != "external_gateway":
+        raise V1Error(422, "validation", "Mapping import applies to a gateway connection.")
+    payload = store_mapping(db, row, [point.model_dump() for point in body.points])
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.post("/connections/{connection_id}/gateway-identity")
+async def post_gateway_identity(
+    connection_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, GatewayIdentityIn)
+    from app.v1.ops.gateway import issue_identity
+    from app.v1.ops.service import GATEWAY_ROLES, _owned_connection, require_capability
+
+    actor = actor_for(principal, request)
+    row = _owned_connection(db, actor, connection_id)
+    require_capability(db, principal, actor, GATEWAY_ROLES, "ops.connection.denied")
+    payload = issue_identity(db, row, expires_in_s=body.expiresInSeconds)
+    return _finish(request, _commit(db, principal, slot, 201, payload))
+
+
+@router.post("/connections/{connection_id}/gateway-identity/rotate")
+async def post_gateway_rotate(
+    connection_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, GatewayIdentityIn)
+    from app.v1.ops.gateway import rotate_identity
+    from app.v1.ops.service import GATEWAY_ROLES, _owned_connection, require_capability
+
+    actor = actor_for(principal, request)
+    row = _owned_connection(db, actor, connection_id)
+    require_capability(db, principal, actor, GATEWAY_ROLES, "ops.connection.denied")
+    payload = rotate_identity(db, row, expires_in_s=body.expiresInSeconds)
+    return _finish(request, _commit(db, principal, slot, 201, payload))
+
+
+@router.post("/connections/{connection_id}/gateway-identity/revoke")
+async def post_gateway_revoke(
+    connection_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    from app.v1.ops.gateway import revoke_identity
+    from app.v1.ops.service import GATEWAY_ROLES, _owned_connection, require_capability
+
+    actor = actor_for(principal, request)
+    row = _owned_connection(db, actor, connection_id)
+    require_capability(db, principal, actor, GATEWAY_ROLES, "ops.connection.denied")
+    payload = revoke_identity(db, row)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.post("/gateway/reports")
+async def post_gateway_report(request: Request, db: Session = Depends(get_v1_db)):
+    connection = _producer(request, db)
+    body = await _model(request, GatewayReportIn)
+    from app.v1.ops.gateway import record_report
+
+    payload = record_report(db, connection, body.model_dump())
+    db.commit()
+    return _with_request(request, payload)
 
 
 @router.get("/connections/{connection_id}/diagnostics")
@@ -406,6 +513,10 @@ def _producer(request: Request, db: Session):
         raise V1Error(403, "forbidden", "Persona tokens cannot submit machine readings.")
     if not intake_enabled():
         raise V1Error(403, "dependency_offline", "External intake is disabled.")
+    if token.startswith("gw1."):
+        from app.v1.ops.gateway import resolve_gateway_producer
+
+        return resolve_gateway_producer(db, token)
     return resolve_machine_producer(db, token)
 
 
