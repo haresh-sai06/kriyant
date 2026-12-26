@@ -1,5 +1,56 @@
 # Operations status
 
+## Phase 02 — Data contracts, permissions and storage
+
+Status: **complete** for schema, `/v1/ops` contracts, permissions, idempotency, and the network client. Postgres was **not** applied. No browser pass. No new operations page.
+
+### What shipped
+
+- Extension tables: `connections`, `machine_clients`, `discovery_runs`, `candidates`, `asset_profiles`, `signal_bindings`, `topology_edges`, `ops_jobs`, plus `schema_migrations`. Normalized readings stay in `samples`. Models register before `create_all` via `init_schema`.
+- `db/migrations/002_ops_foundations.sql` and `002_ops_foundations_rollback.sql`. `ensure_ops_storage` upgrades a populated SQLite copy, records version `002` once, and is a no-op on repeat. `disable_ops` disables connections and cancels queued jobs without deleting legacy rows. Rollback drops only the extension tables.
+- `GET /v1/ops/context` and the connection, discovery, binding, topology, and job routes. Cursor pages use limit 1–100 (default 50). Error codes: `validation`, `forbidden`, `stale_revision`, `conflict`, `dependency_offline`, `insufficient_evidence`.
+- Router prefix `/ops` is included from `backend/app/v1/routes_handovers.py` (already mounted at `/v1`). `backend/app/main.py` was not edited. The same router answers an isolated FastAPI harness.
+- No seeded admin. Tests insert subject `ops-admin`. Machine clients store a secret hash and are not users. Audit rows and idempotent responses do not contain the secret.
+- `frontend/src/lib/ops/client.ts` is network-only. It does not import `v1Api`.
+
+### Commands and results
+
+| Command | Result |
+| --- | --- |
+| `cd /tmp/kriyant/backend && /tmp/kriyant-venv/bin/pytest -q` | **40 passed** in 3.81s (32 previous + 8 in `test_ops_foundations.py`) |
+| `cd /tmp/kriyant/frontend && node --experimental-strip-types --test src/lib/ops/scope.test.ts src/lib/ops/client.test.ts` | **7 passed**. Node warned that `package.json` has no `"type": "module"`. Manifest was not edited. |
+| `export npm_config_cache=/tmp/npm-cache && npx tsc --noEmit` | exit 0 |
+| `npm run build` | exit 0. Next.js 15.5.31. Routes unchanged from Phase 01, including `/ops`. |
+| `sha256sum -c docs/ops/baseline-protected-sha256.txt` | all listed protected files **OK** |
+| Authenticated `GET /v1/ops/context` as `meena` through `TestClient(app.main:app)` | **200**. Site `site-1`, line `L1`, role `operator`, `readOperations` true, gateway and simulator capabilities false, `demoPersona` true. |
+| Postgres `002_ops_foundations.sql` | **not run**. Postgres is not listening. |
+| Browser | **not run**. This phase did not change a page. |
+
+`/v1/ops` integration is **mounted** through the handovers router. A second app was not started. The compose gateway still does not serve `/v1`.
+
+### Files in this phase
+
+New: `backend/app/v1/ops/{__init__.py,models.py,schema.py,service.py,router.py,migrate.py}`, `backend/tests/test_ops_foundations.py`, `db/migrations/002_ops_foundations.sql`, `db/migrations/002_ops_foundations_rollback.sql`, `frontend/src/lib/ops/{types.ts,client.ts,client.test.ts}`, `docs/ops/CONTRACTS.md`.
+
+Edited: `backend/app/v1/store.py` (`init_schema` imports ops models and calls `ensure_ops_storage`), `backend/app/v1/routes_handovers.py` (include only), `docs/ops/BOUNDARIES.md` (mount note), this file.
+
+### Routes
+
+`GET /v1/ops/context`. `GET` and `POST /v1/ops/connections`. `GET /v1/ops/connections/{connection_id}`. `POST .../probe` and `.../discovery-runs`. `POST /v1/ops/bindings`. `POST /v1/ops/topology-edges`. `GET` and `POST /v1/ops/jobs`. OpenAPI on the mounted app exposes those methods only. Existing `/v1/health`, incidents, and handovers remain.
+
+### Pending gates
+
+- Apply `002_ops_foundations.sql` on Postgres and repeat startup against that server.
+- Live uvicorn (not `TestClient`) and a browser session. Phase 02 has no new screen.
+- Compose `api` (`app.services:gateway`) still does not expose `/v1`.
+- `v1Api.ts` mock fallback is unchanged and is not used by the ops client.
+- Job rows are durable records. No worker leases them yet.
+- Review of another author's revision is a capability flag only. There is no revision table in this phase.
+
+### Next phase
+
+Phase 03 per the member brief (batch ingest and snapshot). Keep `samples` as the normalized reading store. Do not edit `backend/app/main.py` unless the handovers include is removed.
+
 ## Phase 01 — Operations shell and navigation
 
 Status: **complete** for the shell, navigation, and contrast fix in this checkout. `/v1/ops` is still unmounted. Browser pixel comparison was **not** re-run in this pass (instruction: do not run Playwright). Existing captures under `docs/ops/phase01-ui/` predate the button-contrast CSS change.

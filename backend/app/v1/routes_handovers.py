@@ -229,3 +229,10 @@ def post_accept(
     slot.save(db, principal, 200, payload)
     db.commit()
     return payload
+
+
+# /v1/ops is included on this already-mounted router so app.main stays unchanged.
+# The ops package must not import this module.
+from app.v1.ops.router import router as ops_router
+
+router.include_router(ops_router)

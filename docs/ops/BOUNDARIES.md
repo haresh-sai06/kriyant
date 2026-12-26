@@ -63,24 +63,17 @@ Next.js App Router maps a folder to a URL. These files already exist and must ke
 
 Startup (`lifespan`) calls `init_db()`, `init_v1()`, Member 1 seed, account bootstrap, then optionally the embedded Member 1 worker (`EMBEDDED_WORKER`, default off).
 
-The dedicated operations router should be an `APIRouter` with `prefix="/v1/ops"` registered with one `include_router` **after** the three existing `/v1` routers and **before** the domain loop. The include stays outside handlers. The router module must not import `app.main`.
+The dedicated operations router is an `APIRouter` with `prefix="/ops"` included from `backend/app/v1/routes_handovers.py`, which is already mounted at `/v1`. The include is outside handlers. `app.v1.ops` does not import `app.main`. `backend/app/main.py` was not edited. Phase 02 verified `GET /v1/ops/context` on the mounted app and on an isolated harness.
 
-That include is a protected-file edit, so it is **not applied** in Phase 00. Until an approved one-line integration lands, ship the router unmounted, test it on an isolated FastAPI app, and keep the proposed diff here:
+The Phase 00 `main.py` diff is not required while that include stays in place. The live include is the bottom of `routes_handovers.py`:
 
-```diff
---- a/backend/app/main.py
-+++ b/backend/app/main.py
-@@
- from app.v1.routes_incidents import router as v1_incidents_router
- from app.v1.store import init_v1
-+from app.v1.ops.router import router as v1_ops_router
-@@
- app.include_router(v1_handovers_router)
-+app.include_router(v1_ops_router)
- for domain in (agent, machine, experience, process):
+```python
+from app.v1.ops.router import router as ops_router
+
+router.include_router(ops_router)
 ```
 
-Integration status: **pending**. Do not start a second FastAPI process as a silent substitute. `app.services:gateway` proxies only `/api/*` and does not mount `/v1`. Compose service `api` runs that gateway. `uvicorn app.main:app` is the process that serves both `/api` and `/v1`.
+Integration status: **mounted** through `routes_handovers.py` (Phase 02). `main.py` remains unchanged. Do not start a second FastAPI process as a silent substitute. `app.services:gateway` proxies only `/api/*` and does not mount `/v1`. Compose service `api` runs that gateway. `uvicorn app.main:app` is the process that serves both `/api` and `/v1`.
 
 `contracts/Kriyant_OpenAPI.yaml` has no `/v1` paths. It is the original Studio contract and stays unchanged. Operations OpenAPI is whatever FastAPI generates from the mounted router, checked in tests when the router exists.
 
