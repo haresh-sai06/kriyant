@@ -6,7 +6,7 @@ import { discardOpsScope, opsGeneration, trackAbort } from "./scope.ts";
 
 test("nav reveals only routes that exist", () => {
   const labels = readyNav().flatMap((group) => group.items.map((item) => item.label));
-  assert.deepEqual(labels, ["Overview", "Plant", "Machines", "Connections", "Incidents", "Handover"]);
+  assert.deepEqual(labels, ["Overview", "Plant", "Machines", "Connections", "Pipelines", "Incidents", "Handover"]);
   assert.equal(crumbFor("/ops/plant").at(-1)?.href, "/ops/plant");
   assert.equal(crumbFor("/ops/machines").at(-1)?.href, "/ops/machines");
 });

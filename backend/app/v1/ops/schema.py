@@ -173,6 +173,21 @@ class AnalyzeIn(BaseModel):
     lineId: str | None = None
 
 
+class AnalysisIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    lineId: str | None = None
+    connectionId: str | None = None
+    assetIds: list[str] = Field(default_factory=list, max_length=24)
+    siteId: str | None = None
+
+
+class AnalysisRetryIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    assetIds: list[str] = Field(default_factory=list, max_length=24)
+
+
 class JobIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

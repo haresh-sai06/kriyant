@@ -24,6 +24,7 @@ from app.v1.ops.models import (
     FOUNDATIONS_VERSION,
     INGEST_VERSION,
     SIMULATOR_VERSION,
+    ANALYSIS_VERSION,
     TOPOLOGY_VERSION,
 )
 from app.v1.store import utcnow
@@ -275,7 +276,7 @@ def _record(engine, version: str) -> str:
 
 
 def ensure_ops_storage(engine) -> str:
-    """Create extension tables when missing, then record versions 002 through 006."""
+    """Create extension tables when missing, then record versions 002 through 007."""
     names = _table_names(engine)
     if "connections" not in names:
         if "sites" not in names:
@@ -294,11 +295,14 @@ def ensure_ops_storage(engine) -> str:
         raise RuntimeError("schema_migrations is missing after operations setup.")
     if "topology_heads" not in _table_names(engine):
         _execute_script(engine, "006_ops_topology.sql")
+    if "analysis_runs" not in _table_names(engine):
+        _execute_script(engine, "007_ops_analysis.sql")
     _record(engine, FOUNDATIONS_VERSION)
     _record(engine, INGEST_VERSION)
     _record(engine, SIMULATOR_VERSION)
     _record(engine, DISCOVERY_VERSION)
-    return _record(engine, TOPOLOGY_VERSION)
+    _record(engine, TOPOLOGY_VERSION)
+    return _record(engine, ANALYSIS_VERSION)
 
 
 def disable_ops(engine) -> dict:
@@ -328,6 +332,7 @@ def disable_ops(engine) -> dict:
 
 def rollback_ops_foundations(engine) -> str:
     """Drop operations extension tables. Legacy v1 rows stay."""
+    _execute_script(engine, "007_ops_analysis_rollback.sql")
     _execute_script(engine, "006_ops_topology_rollback.sql")
     _execute_script(engine, "004_ops_simulator_rollback.sql")
     _execute_script(engine, "003_ops_ingest_rollback.sql")

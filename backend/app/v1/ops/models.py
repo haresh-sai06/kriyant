@@ -44,6 +44,11 @@ OPS_TABLE_NAMES = frozenset(
         "ops_approvals",
         "topology_heads",
         "topology_placements",
+        "analysis_runs",
+        "analysis_children",
+        "analysis_links",
+        "pipelines",
+        "pipeline_revisions",
     }
 )
 FOUNDATIONS_VERSION = "002"
@@ -51,6 +56,7 @@ INGEST_VERSION = "003"
 SIMULATOR_VERSION = "004"
 DISCOVERY_VERSION = "005"
 TOPOLOGY_VERSION = "006"
+ANALYSIS_VERSION = "007"
 
 
 class SchemaMigration(Base):
@@ -546,6 +552,176 @@ class OpsJob(Base):
     lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     leased_by: Mapped[str | None] = mapped_column(String(160))
     last_error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = created_col()
+
+
+class AnalysisRun(Base):
+    """One fleet analysis. Children are separate rows so one asset can fail alone."""
+
+    __tablename__ = "analysis_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'running', 'completed', 'partial', 'cancelled')",
+            name="ck_analysis_runs_status",
+        ),
+        UniqueConstraint("site_id", "id", name="uq_analysis_runs_site_id"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_analysis_runs_site"),
+        ForeignKeyConstraint(
+            ["site_id", "line_id"],
+            ["lines.site_id", "lines.id"],
+            name="fk_analysis_runs_line",
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    line_id: Mapped[str] = uuid_nn()
+    connection_id: Mapped[str | None] = uuid_ok()
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued")
+    requested_by: Mapped[str] = mapped_column(String(64), nullable=False)
+    planner_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    cancel_requested: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cost_units: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    checkpoint_json: Mapped[dict | None] = mapped_column(json_type())
+    created_at: Mapped[datetime] = created_col()
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AnalysisChild(Base):
+    """Result key: asset, profile revision, evidence cutoff, planner version."""
+
+    __tablename__ = "analysis_children"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('queued', 'running', 'waiting_baseline', 'draft', 'needs_clarification', 'blocked', 'failed', 'cancelled', 'reused')",
+            name="ck_analysis_children_status",
+        ),
+        UniqueConstraint("site_id", "id", name="uq_analysis_children_site_id"),
+        UniqueConstraint(
+            "site_id",
+            "asset_id",
+            "profile_revision",
+            "evidence_cutoff",
+            "planner_version",
+            name="uq_analysis_children_key",
+        ),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_analysis_children_site"),
+        ForeignKeyConstraint(
+            ["site_id", "origin_run_id"],
+            ["analysis_runs.site_id", "analysis_runs.id"],
+            name="fk_analysis_children_run",
+        ),
+        ForeignKeyConstraint(
+            ["site_id", "asset_id"],
+            ["assets.site_id", "assets.id"],
+            name="fk_analysis_children_asset",
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    line_id: Mapped[str] = uuid_nn()
+    origin_run_id: Mapped[str] = uuid_nn()
+    asset_id: Mapped[str] = uuid_nn()
+    profile_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    evidence_cutoff: Mapped[str] = mapped_column(String(64), nullable=False)
+    planner_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued")
+    reason: Mapped[str | None] = mapped_column(Text)
+    pipeline_id: Mapped[str | None] = uuid_ok()
+    revision: Mapped[int | None] = mapped_column(Integer)
+    checkpoint_json: Mapped[dict | None] = mapped_column(json_type())
+    created_at: Mapped[datetime] = created_col()
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AnalysisLink(Base):
+    __tablename__ = "analysis_links"
+    __table_args__ = (
+        UniqueConstraint("run_id", "child_id", name="uq_analysis_links_pair"),
+        ForeignKeyConstraint(
+            ["site_id", "run_id"],
+            ["analysis_runs.site_id", "analysis_runs.id"],
+            name="fk_analysis_links_run",
+        ),
+        ForeignKeyConstraint(
+            ["site_id", "child_id"],
+            ["analysis_children.site_id", "analysis_children.id"],
+            name="fk_analysis_links_child",
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    run_id: Mapped[str] = uuid_nn()
+    child_id: Mapped[str] = uuid_nn()
+    reused: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = created_col()
+
+
+class Pipeline(Base):
+    """One proposal stream per asset. Activation is not stored in this phase."""
+
+    __tablename__ = "pipelines"
+    __table_args__ = (
+        UniqueConstraint("site_id", "id", name="uq_pipelines_site_id"),
+        UniqueConstraint("site_id", "asset_id", name="uq_pipelines_asset"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_pipelines_site"),
+        ForeignKeyConstraint(
+            ["site_id", "line_id"],
+            ["lines.site_id", "lines.id"],
+            name="fk_pipelines_line",
+        ),
+        ForeignKeyConstraint(
+            ["site_id", "asset_id"],
+            ["assets.site_id", "assets.id"],
+            name="fk_pipelines_asset",
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    line_id: Mapped[str] = uuid_nn()
+    asset_id: Mapped[str] = uuid_nn()
+    activated_revision: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = created_col()
+
+
+class PipelineRevision(Base):
+    __tablename__ = "pipeline_revisions"
+    __table_args__ = (
+        CheckConstraint("revision >= 1", name="ck_pipeline_revisions_revision"),
+        CheckConstraint(
+            "status IN ('draft', 'needs_clarification', 'blocked')",
+            name="ck_pipeline_revisions_status",
+        ),
+        UniqueConstraint("site_id", "id", name="uq_pipeline_revisions_site_id"),
+        UniqueConstraint("site_id", "pipeline_id", "revision", name="uq_pipeline_revisions_number"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_pipeline_revisions_site"),
+        ForeignKeyConstraint(
+            ["site_id", "pipeline_id"],
+            ["pipelines.site_id", "pipelines.id"],
+            name="fk_pipeline_revisions_pipeline",
+        ),
+        ForeignKeyConstraint(
+            ["site_id", "asset_id"],
+            ["assets.site_id", "assets.id"],
+            name="fk_pipeline_revisions_asset",
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    pipeline_id: Mapped[str] = uuid_nn()
+    asset_id: Mapped[str] = uuid_nn()
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    profile_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    evidence_cutoff: Mapped[str] = mapped_column(String(64), nullable=False)
+    planner_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    author: Mapped[str] = mapped_column(String(64), nullable=False)
+    content_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    body_json: Mapped[dict] = mapped_column(json_type(), nullable=False)
     created_at: Mapped[datetime] = created_col()
 
 

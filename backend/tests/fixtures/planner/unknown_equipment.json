@@ -1,0 +1,6 @@
+{
+  "kinds": ["signal_source", "quality_gate", "mode_selector", "existing_evidence"],
+  "absentKinds": ["sustained_above", "linear_trend", "cycle_aggregation", "incident", "mock_erp"],
+  "blockedActions": ["activate", "incident", "mock_erp", "parameter_write"],
+  "code": "unknown_equipment"
+}

@@ -311,6 +311,61 @@ export function placeOpsTopology(
   });
 }
 
+export interface OpsPipelineSummary {
+  pipelineId: string;
+  assetId: string;
+  assetCode: string | null;
+  lineId: string;
+  revision: number | null;
+  status: string | null;
+  plannerLabel: string | null;
+  reason: string | null;
+  demo: boolean;
+  sourceIdentity: string | null;
+  activated: false;
+  activatedRevision: number | null;
+}
+
+export interface OpsPipelineRevision {
+  pipelineId: string;
+  revision: number;
+  assetId: string;
+  status: string;
+  plannerLabel: string | null;
+  plannerVersion: string;
+  author: string;
+  contentDigest: string;
+  explanations: string[];
+  questions: string[];
+  nextSteps: string[];
+  blockedActions: string[];
+  unsupportedRequirements: { code?: string; message?: string }[];
+  validationFailures: { code?: string; message?: string; signalId?: string }[];
+  nodes: { id: string; kind: string; execution?: string; limitRef?: string; signalId?: string }[];
+  inputs: { signalId: string; metric?: string; unit?: string; role?: string }[];
+  demo: boolean;
+  sourceIdentity: string | null;
+  activated: false;
+  execution: "none";
+  externalModel: boolean;
+}
+
+export function listOpsPipelines(subject: string, signal?: AbortSignal) {
+  return opsRequest<{ items: OpsPipelineSummary[]; activated: false }>({
+    path: "/v1/ops/pipelines",
+    subject,
+    signal,
+  });
+}
+
+export function getOpsPipelineRevision(subject: string, pipelineId: string, revision: number, signal?: AbortSignal) {
+  return opsRequest<OpsPipelineRevision>({
+    path: `/v1/ops/pipelines/${pipelineId}/revisions/${revision}`,
+    subject,
+    signal,
+  });
+}
+
 export function setOpsScenario(subject: string, connectionId: string, scenario: string, signal?: AbortSignal) {
   return opsRequest<Record<string, unknown>>({
     path: `/v1/ops/connections/${connectionId}/scenario`,

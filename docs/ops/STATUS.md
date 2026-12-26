@@ -1,5 +1,53 @@
 # Operations status
 
+## Phase 07 — Adaptive profiling and pipeline architect
+
+Status: **complete** for the deterministic planner, durable analysis runs, and read-only proposal records on isolated SQLite. No pipeline is activated or executed. Postgres was **not** applied. No browser pass. Playwright was not run. The optional model provider stays off unless `OPS_PLANNER_PROVIDER=enabled`. With no approved provider configured, the deterministic planner is the result and is labelled as such.
+
+### What shipped
+
+- `POST /v1/ops/analyses`, `GET /v1/ops/analyses/{id}`, `POST .../cancel`, `POST .../retry`, `GET /v1/ops/pipelines`, `GET /v1/ops/pipelines/{id}/revisions/{revision}` on the mounted `/v1/ops` router. Operators can read. Curators start, cancel, and retry. A caller cannot read another site’s revision.
+- Parent `analysis_runs` and children keyed by asset, profile revision, evidence cutoff, and `planner-1`. A repeated run against the same key reuses the stored revision. `fleet.analyze` plans two assets at a time, checkpoints, and continues. One asset exception is `failed` and the run is `partial`. Cancel stops queued work. Cost is capped at 24 planned assets.
+- Discovery confirmation, a material profile revision, and the first usable baseline after `waiting_baseline` enqueue analysis. Sample ticks do not replan. `asset.analyze` no longer stops at `planner: deferred`.
+- Observation report by mode: duration, expected versus actual, missing fraction, median, dispersion, extrema, cycle coverage, quality counts, and evidence ids. `failureProbability` is null and `limitsCertified` is false. An observed maximum is not stored as a limit.
+- Block registry revision 1. Side-effect blocks (`sustained_above`, `incident`, `mock_erp`, and the other runtime blocks) are `execution: unavailable`. No code, shell, URL, or SQL parameters.
+- Press evidence with an approved `limits` row proposes `vibHigh` (`sustained_above`, `input: vibGood`, `durationS: 300`) plus `linear_trend`. Without that row the status is `needs_clarification` and the message is “Needs limit review”. A robot with two good production cycle samples gets `cycle_aggregation`. Otherwise it gets a mode advisory and “Request more data”. Unknown equipment gets quality checks and a question. Industry and equipment class are hints only. Technician notes are not executed.
+- `db/migrations/007_ops_analysis.sql` and rollback. `ensure_ops_storage` records version `007`. `activated_revision` stays null.
+- `/ops/pipelines` lists stored proposals and the selected revision. It does not edit or activate.
+
+### Commands and results
+
+| Command | Result |
+| --- | --- |
+| `cd /tmp/kriyant/backend && /tmp/kriyant-venv/bin/pytest -q` | **65 passed** in 7.16s (57 previous + 8 in `test_ops_planner.py`). SQLAlchemy warned that Python 3.12+ deprecates the default SQLite datetime adapter (229 warnings). |
+| `cd /tmp/kriyant/frontend && node --experimental-strip-types --test src/lib/ops/*.test.ts` | **17 passed**. Node warned that `package.json` has no `"type": "module"`. Manifest was not edited. |
+| `npx tsc --noEmit` && `npm run build` | exit 0. Next.js 15.5.31. Route `/ops/pipelines` is present. |
+| `sha256sum -c docs/ops/baseline-protected-sha256.txt` | all listed protected files **OK** |
+| Postgres `007_ops_analysis.sql` | **not run**. Postgres is not listening. |
+| Browser, Playwright | **not run**. The orchestrator forbids Playwright. |
+
+### Files in this phase
+
+New: `backend/app/v1/ops/{registry,planner,analysis}.py`, `backend/tests/test_ops_planner.py`, `backend/tests/fixtures/planner/*.json`, `db/migrations/007_ops_analysis.sql`, `db/migrations/007_ops_analysis_rollback.sql`, `frontend/src/lib/ops/pipeline.ts`, `frontend/src/lib/ops/pipeline.test.ts`, `frontend/src/components/ops/PipelineBoard.tsx`, `frontend/src/app/ops/pipelines/page.tsx`.
+
+Edited: `backend/app/v1/ops/{models,schema,router,migrate,service,discovery}.py`, `backend/tests/test_ops_foundations.py` (migration versions `002` through `007`), `frontend/src/lib/ops/{nav,client}.ts`, `frontend/src/lib/ops/scope.test.ts`, `frontend/src/components/ops/ops.module.css`, this file.
+
+### Routes
+
+`POST /v1/ops/analyses`. `GET /v1/ops/analyses/{analysis_id}`. `POST /v1/ops/analyses/{analysis_id}/cancel`. `POST /v1/ops/analyses/{analysis_id}/retry`. `GET /v1/ops/pipelines`. `GET /v1/ops/pipelines/{pipeline_id}/revisions/{revision}`. App route `/ops/pipelines`.
+
+### Pending gates
+
+- Apply `002` through `007` on Postgres.
+- Live uvicorn and a browser session at 1440, 1024, and 390.
+- `OPS_PLANNER_PROVIDER` is unset. There is no approved external model in this checkout.
+- No revision is deployable. Phase 08 owns the editor and server-side graph edits.
+- Compose `api` still does not serve `/v1`.
+
+### Next phase
+
+Phase 08 per the member brief. Proposals are drafts. Do not activate a pipeline from the editor.
+
 ## Phase 06 — Live plant graph, fleet and overview
 
 Status: **complete** for topology reads, version-checked placement, the plant graph, the machine list, and the overview on isolated SQLite. Postgres was **not** applied. No browser pass and no screenshots. Playwright was not run. `monitor` on the snapshot is derived from readings and open incidents. It does not join `rule_state`.

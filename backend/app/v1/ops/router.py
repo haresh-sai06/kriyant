@@ -18,7 +18,10 @@ from app.v1.ops.ingest import (
     resolve_machine_producer,
 )
 from app.v1.ops import discovery as discovery_api
+from app.v1.ops import analysis as analysis_api
 from app.v1.ops.schema import (
+    AnalysisIn,
+    AnalysisRetryIn,
     AnalyzeIn,
     BindingIn,
     CandidatePatch,
@@ -480,6 +483,83 @@ async def post_analyze(
     body = await _model(request, AnalyzeIn)
     payload = discovery_api.analyze_fleet(db, principal, actor_for(principal, request), body)
     return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.post("/analyses")
+async def post_analysis(
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, AnalysisIn)
+    payload = analysis_api.start_analysis(db, principal, actor_for(principal, request), body)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.get("/analyses/{analysis_id}")
+def get_analysis(
+    analysis_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(request, analysis_api.get_analysis(db, actor_for(principal, request), analysis_id))
+
+
+@router.post("/analyses/{analysis_id}/cancel")
+async def post_analysis_cancel(
+    analysis_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    payload = analysis_api.cancel_analysis(db, principal, actor_for(principal, request), analysis_id)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.post("/analyses/{analysis_id}/retry")
+async def post_analysis_retry(
+    analysis_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, AnalysisRetryIn)
+    payload = analysis_api.retry_analysis(db, principal, actor_for(principal, request), analysis_id, body)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.get("/pipelines")
+def get_pipelines(
+    request: Request,
+    assetId: str | None = None,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(request, analysis_api.list_pipelines(db, actor_for(principal, request), asset_id=assetId))
+
+
+@router.get("/pipelines/{pipeline_id}/revisions/{revision}")
+def get_pipeline_revision(
+    pipeline_id: str,
+    revision: int,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(
+        request,
+        analysis_api.get_revision(db, actor_for(principal, request), pipeline_id, revision),
+    )
 
 
 @router.get("/assets")
