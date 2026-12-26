@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app import auth
 from app.database import get_db
 from app.engine import build_simulated_telemetry, record_audit
-from app.models import DurableJob, Machine, MonitoringRule, SensorReading, utcnow
+from app.models import AssetProfile, DurableJob, Machine, MonitoringRule, SensorReading, utcnow
 from app.queue import enqueue_job, process_one_job
 from app.schemas import SimulateTelemetryRequest, SimulateTelemetryResponse, TelemetryEvent
 
@@ -21,6 +21,9 @@ def ingest_reading(machine_id: str, event: TelemetryEvent, db: Session = Depends
     machine = db.scalar(select(Machine).where(Machine.id == machine_id).with_for_update())
     if machine is None:
         raise HTTPException(status_code=404, detail="Machine not found.")
+    profile = db.get(AssetProfile, machine_id)
+    if profile and profile.source != "gateway":
+        raise HTTPException(409, "Simulation assets cannot ingest gateway readings.")
     metric = machine.approved_limits_json.get(event.metric)
     if not metric or event.unit != metric.get("unit"):
         raise HTTPException(status_code=422, detail="Unknown metric or incorrect unit for this machine.")
@@ -53,13 +56,16 @@ def simulate_telemetry(
     if machine is None:
         raise HTTPException(status_code=404, detail=f"Machine '{req.machine_id}' not found.")
 
+    profile = db.get(AssetProfile, req.machine_id)
+    if profile and profile.source != "simulation":
+        raise HTTPException(409, "Simulation is disabled for gateway assets.")
     active_rule = db.scalar(
         select(MonitoringRule)
         .where(MonitoringRule.machine_id == req.machine_id, MonitoringRule.status == "active")
         .order_by(MonitoringRule.version.desc())
     )
-    metric = (active_rule.metric if active_rule and active_rule.metric else "vibration_mm_s")
-    threshold = float(active_rule.threshold if active_rule and active_rule.threshold is not None else 7.5)
+    metric = (active_rule.metric if active_rule and active_rule.metric else next(iter(machine.approved_limits_json)))
+    threshold = float(active_rule.threshold if active_rule and active_rule.threshold is not None else machine.approved_limits_json[metric]["default_approved"])
 
     if req.clear_previous_readings and req.scenario != "recovery_repeat":
         db.execute(

@@ -272,7 +272,7 @@ def _points_to_samples(points: list[tuple[int, float]], base_time: datetime) -> 
 def build_replay_traces(threshold: float, duration_seconds: int, max_gap_seconds: int) -> dict[str, tuple[list[tuple[int, float]], bool]]:
     """Build deterministic acceptance replay scenarios relative to the rule's threshold and duration."""
     above = round(threshold + 1.1, 2)
-    normal = round(max(1.2, threshold - 3.8), 2)
+    normal = max(0.0, threshold - 3.8)
     step = min(10, max_gap_seconds)
 
     # 1. Brief spike: rises above threshold briefly then recovers before duration_seconds
@@ -561,7 +561,7 @@ def build_simulated_telemetry(
     """Generate simulated sensor readings for demo acceptance scenarios."""
     now = ensure_utc(base_time or utcnow())
     above = round(threshold + 1.0, 2)
-    normal = round(max(1.5, threshold - 4.0), 2)
+    normal = max(0.0, threshold - 4.0)
 
     points = []
     for offset in range(-600 if scenario == "data_gap_reset" else -360, 1, 10):

@@ -233,6 +233,13 @@ class SarvamClient:
                     "ta-IN": "Tamil in Tamil script (தமிழில் மட்டும் எழுதவும்)",
                     "hi-IN": "Hindi in Devanagari script",
                     "kn-IN": "Kannada in Kannada script",
+                    "te-IN": "Telugu in Telugu script",
+                    "ml-IN": "Malayalam in Malayalam script",
+                    "mr-IN": "Marathi in Devanagari script",
+                    "bn-IN": "Bengali in Bengali script",
+                    "gu-IN": "Gujarati in Gujarati script",
+                    "pa-IN": "Punjabi in Gurmukhi script",
+                    "od-IN": "Odia in Odia script",
                     "en-IN": "English",
                 }.get(language_code, "English")
                 prompt = (
@@ -418,6 +425,15 @@ def _deterministic_rule_parse(transcript: str) -> dict[str, Any]:
         metric = "vibration_mm_s"
     elif any(k in lower for k in ("temp", "temperature", "heat", "garam", "வெப்பநிலை")):
         metric = "temperature_c"
+
+    elif "pressure" in lower:
+        metric = "pressure_bar"
+    elif "speed" in lower:
+        metric = "speed_rpm"
+    elif "current" in lower:
+        metric = "current_a"
+    elif "flow" in lower:
+        metric = "flow_l_min"
 
     # Threshold detection (must be explicitly present; never invent one!)
     threshold: float | None = None

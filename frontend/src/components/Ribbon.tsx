@@ -41,7 +41,8 @@ function Group({title, commands}: {title: string; commands: Command[]}) {
   </div>;
 }
 
-export function Ribbon({view, status, refresh, exportData}: {
+export function Ribbon({view, status, refresh, exportData, plant}: {
+  plant?: string;
   view: View; status: string; refresh: () => void; exportData?: () => void;
 }) {
   const [collapsed, setCollapsed] = useState(false);
@@ -53,7 +54,7 @@ export function Ribbon({view, status, refresh, exportData}: {
   return <header className="studio">
     <div className="titlebar">
       <Link href="/" className="brand"><AudioLines size={24}/>Kriyant</Link>
-      <span className="plant"><Factory size={15}/> Line B / Machine 12</span>
+      <span className="plant"><Factory size={15}/> {plant || "Workspace"}</span>
       <span className="connection"><i/>{status}</span>
       <button onClick={toggleTheme} aria-label="Switch light or dark theme" title="Switch theme"><Sun className="sun"/><Moon className="moon"/></button>
       <AccountMenu/>

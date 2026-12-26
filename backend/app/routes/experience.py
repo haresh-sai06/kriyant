@@ -11,6 +11,7 @@ from app.database import get_db
 from app.dependencies import get_sarvam_client
 from app.engine import record_audit
 from app.models import ExperienceRecord, Machine, utcnow
+from app.schemas import LanguageCode
 from app.sarvam_client import SarvamClient
 from app.schemas import ExperienceDraft, ExperienceReview
 
@@ -45,7 +46,7 @@ def search_experience(
 @router.post("/api/twins/{machine_id}/experience/{record_id}/translate")
 def translate_experience(
     machine_id: str, record_id: str,
-    language: str = Query(pattern=r"^(ta|hi|kn|en)-IN$"),
+    language: LanguageCode = Query(),
     db: Session = Depends(get_db), sarvam: SarvamClient = Depends(get_sarvam_client),
 ) -> dict[str, str]:
     record = db.get(ExperienceRecord, record_id)
@@ -82,7 +83,7 @@ def capture_experience(machine_id: str, req: ExperienceDraft, user=Depends(auth.
 def review_experience(
     machine_id: str, record_id: str, req: ExperienceReview, user=Depends(auth.supervisor), db: Session = Depends(get_db),
 ) -> dict[str, str]:
-    if req.role != "supervisor":
+    if not auth.LOCAL_OPEN and req.role != "supervisor":
         raise HTTPException(status_code=403, detail="A supervisor must review the lesson.")
     record = db.get(ExperienceRecord, record_id)
     if record is None or record.machine_id != machine_id or not record.consent_granted or record.record_type == "retired_lesson":
@@ -91,7 +92,7 @@ def review_experience(
     if not record.reviewed_by:
         record.reviewed_by = user.name
         record.reviewed_at = utcnow()
-        record_audit(db, actor=user.name, role=req.role, action="lesson_reviewed",
+        record_audit(db, actor=user.name, role=user.role, action="lesson_reviewed",
                      entity_type="experience_record", entity_id=record_id, details={"machine_id": machine_id})
         db.commit()
     return {"id": record_id, "status": "reviewed"}
@@ -101,7 +102,7 @@ def review_experience(
 def retire_experience(
     machine_id: str, record_id: str, req: ExperienceReview, user=Depends(auth.supervisor), db: Session = Depends(get_db),
 ) -> dict[str, str]:
-    if req.role != "supervisor":
+    if not auth.LOCAL_OPEN and req.role != "supervisor":
         raise HTTPException(status_code=403, detail="A supervisor must retire the lesson.")
     record = db.scalar(select(ExperienceRecord).where(
         ExperienceRecord.id == record_id, ExperienceRecord.machine_id == machine_id,
@@ -110,7 +111,7 @@ def retire_experience(
         raise HTTPException(status_code=404, detail="Operator lesson not found.")
     if record.record_type != "retired_lesson":
         record.record_type = "retired_lesson"
-        record_audit(db, actor=user.name, role=req.role, action="lesson_retired",
+        record_audit(db, actor=user.name, role=user.role, action="lesson_retired",
                      entity_type="experience_record", entity_id=record_id, details={"machine_id": machine_id})
         db.commit()
     return {"id": record_id, "status": "retired"}

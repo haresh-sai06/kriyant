@@ -45,7 +45,8 @@ async def gateway_lifespan(app: FastAPI):
 
 
 gateway = FastAPI(title="Kriyant API Gateway", lifespan=gateway_lifespan)
-gateway.include_router(auth.router)
+if not auth.LOCAL_OPEN:
+    gateway.include_router(auth.router)
 gateway.include_router(workspace.router)
 gateway.add_middleware(
     CORSMiddleware,

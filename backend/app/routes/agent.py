@@ -14,6 +14,7 @@ from app.review import author_key, creation_event, require_peer
 from app.database import get_db
 from app.engine import build_rule_readback, record_audit, run_replay_suite, validate_rule_draft
 from app.models import Machine, MonitoringRule, utcnow
+from app.schemas import LanguageCode
 from app.sarvam_client import SarvamClient, _deterministic_rule_parse
 from app.schemas import (
     ApprovalRequest, DraftRuleRequest, ReplayRequest, ReplayResponse, RuleOut,
@@ -51,6 +52,8 @@ def transcribe_sample(
     req: TranscribeRequest,
     sarvam: SarvamClient = Depends(get_sarvam_client),
 ) -> TranscribeResponse:
+    if auth.LOCAL_OPEN and not (req.override_transcript or "").strip():
+        raise HTTPException(422, "Record audio or enter your own instruction.")
     result = sarvam.transcribe(
         language_code=req.language_code,
         sample_scenario=req.sample_scenario,
@@ -61,7 +64,7 @@ def transcribe_sample(
 
 @router.post("/api/voice/transcribe-audio", response_model=TranscribeResponse)
 async def transcribe_audio_file(
-    language_code: str = Form(default="hi-IN"),
+    language_code: LanguageCode = Form(default="hi-IN"),
     file: UploadFile = File(...),
     sarvam: SarvamClient = Depends(get_sarvam_client),
 ) -> TranscribeResponse:
@@ -276,7 +279,7 @@ def approve_or_reject_rule(
     user=Depends(auth.supervisor),
     db: Session = Depends(get_db),
 ) -> RuleOut:
-    if req.supervisor_role.lower() != "supervisor":
+    if not auth.LOCAL_OPEN and req.supervisor_role.lower() != "supervisor":
         raise HTTPException(
             status_code=403,
             detail="Only a supervisor role may approve or reject a monitoring rule.",

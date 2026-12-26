@@ -1,5 +1,6 @@
 """Database-backed sessions shared by the API and the four domain services."""
 from collections import deque
+from os import environ
 from hashlib import sha256
 from secrets import token_urlsafe
 from threading import Lock
@@ -16,6 +17,7 @@ from app.config import get_settings
 from app.database import get_db
 from app.models import Account, LoginSession
 
+LOCAL_OPEN = environ.get("KRIYANT_LOCAL_OPEN") == "1"
 router = APIRouter(prefix="/api/auth")
 hasher = PasswordHasher()
 COOKIE = "kriyant_session"
@@ -46,6 +48,10 @@ def digest(token: str) -> str:
 
 def current_user(request: Request, db: Session = Depends(get_db)) -> Account:
     check_origin(request)
+    if LOCAL_OPEN:
+        if not request.client or request.client.host not in {"127.0.0.1", "::1"} or request.url.hostname not in {"localhost","127.0.0.1","::1"}:
+            raise HTTPException(403, "Local workspace only.")
+        return Account(name="Local workspace", role="local")
     token = request.cookies.get(COOKIE)
     user = token and db.scalar(select(Account).join(LoginSession).where(
         LoginSession.digest == digest(token), LoginSession.expires > int(time())))
@@ -55,7 +61,7 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> Account:
 
 
 def supervisor(user: Account = Depends(current_user)) -> Account:
-    if user.role != "supervisor":
+    if not LOCAL_OPEN and user.role != "supervisor":
         raise HTTPException(403, "Supervisor access required.")
     return user
 

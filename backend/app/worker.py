@@ -17,6 +17,7 @@ from app.config import get_settings
 from app.database import SessionLocal, init_db
 from app.queue import process_one_job
 from app.seed import seed_demo_data
+from app import auth
 
 logging.basicConfig(
     level=logging.INFO,
@@ -55,6 +56,7 @@ if __name__ == "__main__":
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     init_db()
-    with SessionLocal() as db:
-        seed_demo_data(db)
+    if not auth.LOCAL_OPEN:
+        with SessionLocal() as db:
+            seed_demo_data(db)
     run_worker_loop(stop)

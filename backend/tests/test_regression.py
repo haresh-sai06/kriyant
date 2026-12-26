@@ -305,7 +305,9 @@ def test_unresolved_shift_handover_uses_grounded_summary_and_carries_ownership(c
     assert len(ho["unresolved_incident_ids_json"]) == 1
     assert "ERP-M-12-" in ho["grounded_summary"]
     assert "[EXP-101]" in ho["grounded_summary"]
-    assert ho["summary_provider"].startswith("sarvam_token_factory")
+    # The mock provider returns English. The Hindi request must use the grounded fallback.
+    assert ho["summary_provider"] == "localized_template"
+    assert "अनसुलझी घटनाएँ" in ho["grounded_summary"]
 
     # Verify Process Twin ownership transferred to Shift B / Karthik Iyer
     incident = db_session.scalar(select(Incident))

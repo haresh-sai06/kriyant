@@ -52,7 +52,7 @@ def seed_demo_data(db: Session) -> Machine:
                 "re-torqued + re-greased the assembly before shaft scoring occurred."
             ),
             author_name="Suresh Babu (Senior Technician)",
-            language_code="ta-IN",
+            language_code="en-IN",
             record_type="repair_history",
             consent_granted=True,
             reviewed_by="Meera Nair",
@@ -69,7 +69,7 @@ def seed_demo_data(db: Session) -> Machine:
                 "before opening a maintenance ticket."
             ),
             author_name="Ravi Kumar (Line B Operator)",
-            language_code="hi-IN",
+            language_code="en-IN",
             record_type="reviewed_lesson",
             consent_granted=True,
             reviewed_by="Meera Nair",

@@ -20,9 +20,10 @@ from app.worker import run_worker_loop
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
-    with SessionLocal() as db:
-        seed_demo_data(db)
-        bootstrap_accounts(db)
+    if not auth.LOCAL_OPEN:
+        with SessionLocal() as db:
+            seed_demo_data(db)
+            bootstrap_accounts(db)
     if not get_settings().embedded_worker:
         yield
         return
@@ -70,7 +71,8 @@ async def limit_live_ai_requests(request: Request, call_next):
             live_ai_requests.append(now)
     return await call_next(request)
 
-app.include_router(auth.router)
+if not auth.LOCAL_OPEN:
+    app.include_router(auth.router)
 app.include_router(workspace.router)
 for domain in (agent, machine, experience, process):
     app.include_router(domain.router, dependencies=[Depends(auth.current_user)])

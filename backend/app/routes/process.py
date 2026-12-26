@@ -156,7 +156,7 @@ def create_shift_handover(
 def resolve_incident(
     machine_id: str, incident_id: int, req: IncidentResolution, user=Depends(auth.supervisor), db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    if req.role != "supervisor":
+    if not auth.LOCAL_OPEN and req.role != "supervisor":
         raise HTTPException(status_code=403, detail="A supervisor must close the incident.")
     incident = db.scalar(select(Incident).where(
         Incident.id == incident_id, Incident.machine_id == machine_id,
@@ -167,7 +167,7 @@ def resolve_incident(
         incident.status = "resolved"
         for ticket in db.scalars(select(DemoTicket).where(DemoTicket.incident_id == incident.id)):
             ticket.status = "resolved"
-        record_audit(db, actor=user.name, role=req.role, action="incident_resolved",
+        record_audit(db, actor=user.name, role=user.role, action="incident_resolved",
                      entity_type="incident", entity_id=str(incident.id),
                      details={"machine_id": machine_id, "findings": req.findings})
         db.commit()
