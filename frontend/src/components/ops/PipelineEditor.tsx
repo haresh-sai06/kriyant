@@ -29,6 +29,7 @@ import {
   type FlowGraph,
 } from "@/lib/ops/pipeline";
 import { opsGeneration, trackAbort } from "@/lib/ops/scope";
+import { ActivationDesk } from "./ActivationDesk";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { EmptyState } from "./EmptyState";
 import { ErrorState } from "./ErrorState";
@@ -282,6 +283,7 @@ export function PipelineEditor({ pipelineId }: { pipelineId: string }) {
         </div>
       ) : null}
       {readOnly ? <p>Operator access is read only. Drafts are not changed from this account.</p> : null}
+      {detail ? <ActivationDesk pipelineId={pipelineId} revision={detail.revision} /> : null}
 
       <div className={styles.library} aria-labelledby={libraryId}>
         <h2 id={libraryId}>Steps</h2>

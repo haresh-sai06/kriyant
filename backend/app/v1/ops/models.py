@@ -49,6 +49,10 @@ OPS_TABLE_NAMES = frozenset(
         "analysis_links",
         "pipelines",
         "pipeline_revisions",
+        "ops_limit_reviews",
+        "ops_replays",
+        "ops_review_decisions",
+        "ops_deployments",
     }
 )
 FOUNDATIONS_VERSION = "002"
@@ -58,6 +62,7 @@ DISCOVERY_VERSION = "005"
 TOPOLOGY_VERSION = "006"
 ANALYSIS_VERSION = "007"
 EDITOR_VERSION = "008"
+ACTIVATION_VERSION = "009"
 
 
 class SchemaMigration(Base):
@@ -686,6 +691,7 @@ class Pipeline(Base):
     asset_id: Mapped[str] = uuid_nn()
     activated_revision: Mapped[int | None] = mapped_column(Integer)
     head_revision: Mapped[int | None] = mapped_column(Integer)
+    activation_cas: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=text("0"))
     created_at: Mapped[datetime] = created_col()
 
 
@@ -724,6 +730,127 @@ class PipelineRevision(Base):
     author: Mapped[str] = mapped_column(String(64), nullable=False)
     content_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     body_json: Mapped[dict] = mapped_column(json_type(), nullable=False)
+    created_at: Mapped[datetime] = created_col()
+
+
+class OpsLimitReview(Base):
+    __tablename__ = "ops_limit_reviews"
+    __table_args__ = (
+        CheckConstraint("revision >= 1", name="ck_ops_limit_reviews_revision"),
+        CheckConstraint("duration_s > 0", name="ck_ops_limit_reviews_duration"),
+        CheckConstraint("status IN ('pending', 'approved', 'rejected')", name="ck_ops_limit_reviews_status"),
+        UniqueConstraint("site_id", "id", name="uq_ops_limit_reviews_site_id"),
+        UniqueConstraint("site_id", "signal_id", "revision", name="uq_ops_limit_reviews_signal"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_ops_limit_reviews_site"),
+        ForeignKeyConstraint(["site_id", "signal_id"], ["signals.site_id", "signals.id"], name="fk_ops_limit_reviews_signal"),
+        ForeignKeyConstraint(["site_id", "proposer_id"], ["memberships.site_id", "memberships.user_id"], name="fk_ops_limit_reviews_proposer"),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    line_id: Mapped[str] = uuid_nn()
+    signal_id: Mapped[str] = uuid_nn()
+    asset_id: Mapped[str] = uuid_nn()
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    value: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
+    unit: Mapped[str] = mapped_column(String(32), nullable=False)
+    citation: Mapped[str] = mapped_column(Text, nullable=False)
+    duration_s: Mapped[int] = mapped_column(Integer, nullable=False)
+    proposer_id: Mapped[str] = uuid_nn()
+    reviewer_id: Mapped[str | None] = uuid_ok()
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
+    demo_reference: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    limit_id: Mapped[str | None] = uuid_ok()
+    reason: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = created_col()
+
+
+class OpsReplay(Base):
+    __tablename__ = "ops_replays"
+    __table_args__ = (
+        CheckConstraint("source IN ('historical', 'fixture')", name="ck_ops_replays_source"),
+        UniqueConstraint("site_id", "id", name="uq_ops_replays_site_id"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_ops_replays_site"),
+        ForeignKeyConstraint(["site_id", "pipeline_id"], ["pipelines.site_id", "pipelines.id"], name="fk_ops_replays_pipeline"),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    pipeline_id: Mapped[str] = uuid_nn()
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    content_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    plan_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    compiler_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    mapping_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    limit_id: Mapped[str] = uuid_nn()
+    limit_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    result_json: Mapped[dict] = mapped_column(json_type(), nullable=False)
+    created_by: Mapped[str] = uuid_nn()
+    created_at: Mapped[datetime] = created_col()
+
+
+class OpsReviewDecision(Base):
+    __tablename__ = "ops_review_decisions"
+    __table_args__ = (
+        CheckConstraint("decision IN ('submit', 'approve', 'reject')", name="ck_ops_review_decisions_decision"),
+        UniqueConstraint("site_id", "id", name="uq_ops_review_decisions_site_id"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_ops_review_decisions_site"),
+        ForeignKeyConstraint(["site_id", "pipeline_id"], ["pipelines.site_id", "pipelines.id"], name="fk_ops_review_decisions_pipeline"),
+        ForeignKeyConstraint(["site_id", "actor_id"], ["memberships.site_id", "memberships.user_id"], name="fk_ops_review_decisions_actor"),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    pipeline_id: Mapped[str] = uuid_nn()
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    content_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    plan_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    replay_id: Mapped[str] = uuid_nn()
+    decision: Mapped[str] = mapped_column(String(32), nullable=False)
+    actor_id: Mapped[str] = uuid_nn()
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    compiler_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    mapping_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    limit_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = created_col()
+
+
+class OpsDeployment(Base):
+    __tablename__ = "ops_deployments"
+    __table_args__ = (
+        CheckConstraint("status IN ('active', 'disabled', 'superseded')", name="ck_ops_deployments_status"),
+        UniqueConstraint("site_id", "id", name="uq_ops_deployments_site_id"),
+        ForeignKeyConstraint(["site_id"], ["sites.id"], name="fk_ops_deployments_site"),
+        ForeignKeyConstraint(["site_id", "pipeline_id"], ["pipelines.site_id", "pipelines.id"], name="fk_ops_deployments_pipeline"),
+        ForeignKeyConstraint(["site_id", "version_id"], ["versions.site_id", "versions.id"], name="fk_ops_deployments_version"),
+        Index(
+            "uq_ops_deployments_one_active_signal",
+            "site_id",
+            "signal_id",
+            unique=True,
+            sqlite_where=text("status = 'active'"),
+            postgresql_where=text("status = 'active'"),
+        ),
+    )
+
+    id: Mapped[str] = uuid_pk()
+    site_id: Mapped[str] = uuid_nn()
+    line_id: Mapped[str] = uuid_nn()
+    pipeline_id: Mapped[str] = uuid_nn()
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    content_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    signal_id: Mapped[str] = uuid_nn()
+    agent_id: Mapped[str] = uuid_nn()
+    version_id: Mapped[str] = uuid_nn()
+    limit_id: Mapped[str] = uuid_nn()
+    rule_state_id: Mapped[str] = uuid_nn()
+    binding_id: Mapped[str] = uuid_nn()
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    watermark_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    actor_id: Mapped[str] = uuid_nn()
+    prior_deployment_id: Mapped[str | None] = uuid_ok()
+    summary_json: Mapped[dict] = mapped_column(json_type(), nullable=False)
     created_at: Mapped[datetime] = created_col()
 
 

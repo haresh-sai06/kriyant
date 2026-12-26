@@ -25,6 +25,7 @@ from app.v1.ops.models import (
     INGEST_VERSION,
     SIMULATOR_VERSION,
     ANALYSIS_VERSION,
+    ACTIVATION_VERSION,
     EDITOR_VERSION,
     TOPOLOGY_VERSION,
 )
@@ -302,13 +303,18 @@ def ensure_ops_storage(engine) -> str:
         _execute_script(engine, "007_ops_analysis.sql")
     if "pipelines" in _table_names(engine) and "head_revision" not in _column_names(engine, "pipelines"):
         _execute_script(engine, "008_ops_editor.sql")
+    if "ops_replays" not in _table_names(engine):
+        _execute_script(engine, "009_ops_activation.sql")
+    elif "pipelines" in _table_names(engine) and "activation_cas" not in _column_names(engine, "pipelines"):
+        _execute_script(engine, "009_ops_activation.sql")
     _record(engine, FOUNDATIONS_VERSION)
     _record(engine, INGEST_VERSION)
     _record(engine, SIMULATOR_VERSION)
     _record(engine, DISCOVERY_VERSION)
     _record(engine, TOPOLOGY_VERSION)
     _record(engine, ANALYSIS_VERSION)
-    return _record(engine, EDITOR_VERSION)
+    _record(engine, EDITOR_VERSION)
+    return _record(engine, ACTIVATION_VERSION)
 
 
 def disable_ops(engine) -> dict:

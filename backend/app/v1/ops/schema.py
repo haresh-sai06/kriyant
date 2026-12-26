@@ -1,5 +1,8 @@
 """Request models for /v1/ops. Responses are plain dicts documented in CONTRACTS.md."""
 
+from datetime import datetime
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -228,3 +231,79 @@ class JobIn(BaseModel):
     payload: dict = Field(default_factory=dict)
     siteId: str | None = None
     lineId: str | None = None
+
+
+class LimitReviewIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    signalId: str = Field(min_length=1, max_length=80)
+    value: str = Field(min_length=1, max_length=40)
+    unit: str = Field(min_length=1, max_length=32)
+    citation: str = Field(min_length=8, max_length=500)
+    durationS: int = Field(ge=1, le=86400)
+
+
+class LimitDecisionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["approve", "reject"]
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class ReplaySampleIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    observedAt: datetime
+    value: str = Field(min_length=1, max_length=40)
+    quality: Literal["good", "bad", "uncertain"]
+
+
+class ReplayRequestIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    source: Literal["historical", "fixture"]
+    from_: datetime | None = Field(default=None, alias="from")
+    to: datetime | None = None
+    samples: list[ReplaySampleIn] = Field(default_factory=list, max_length=500)
+    limitReviewId: str | None = None
+
+
+class SubmitReviewIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expectedRevision: int = Field(ge=1)
+    replayId: str = Field(min_length=1, max_length=80)
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class ApproveReviewIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expectedRevision: int = Field(ge=1)
+    expectedCas: int = Field(ge=0)
+    replayId: str = Field(min_length=1, max_length=80)
+    reason: str = Field(min_length=3, max_length=500)
+    confirmDownstream: bool
+
+
+class ReviewRejectIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expectedRevision: int = Field(ge=1)
+    replayId: str = Field(min_length=1, max_length=80)
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class DisableIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expectedCas: int = Field(ge=0)
+    confirm: bool
+
+
+class RollbackIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expectedCas: int = Field(ge=0)
+    deploymentId: str = Field(min_length=1, max_length=80)
+    confirm: bool

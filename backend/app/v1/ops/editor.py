@@ -171,10 +171,11 @@ def validate_graph(nodes: list[dict], edges: list[dict], signals: dict[str, Sign
         if not target_spec["inputs"]:
             hard.append({"nodeId": target, "field": "to", "code": "impossible_order", "message": "This step does not accept an input."})
             continue
-        source_dim = _flow_dimension(source, by_id, edges, signals)
-        allowed = set(target_spec["dimensions"])
-        if source_dim not in ("any",) and "any" not in allowed and source_dim not in allowed:
-            hard.append({"nodeId": target, "field": "unit", "code": "inconsistent_units", "message": f"This step does not accept {source_dim} values."})
+        if by_id[target]["kind"] not in ACTION_KINDS:
+            source_dim = _flow_dimension(source, by_id, edges, signals)
+            allowed = set(target_spec["dimensions"])
+            if source_dim not in ("any",) and "any" not in allowed and source_dim not in allowed:
+                hard.append({"nodeId": target, "field": "unit", "code": "inconsistent_units", "message": f"This step does not accept {source_dim} values."})
     if hard:
         return hard, soft
     incoming_count: dict[str, int] = {node_id: 0 for node_id in by_id}

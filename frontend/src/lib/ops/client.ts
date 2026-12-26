@@ -471,6 +471,202 @@ export function postOpsRevision(
   });
 }
 
+export interface OpsReplay {
+  replayId: string;
+  revision: number;
+  inputLabel: string;
+  inputWindow: { from: string; to: string } | null;
+  samplesRead: number;
+  samplesExcludedCount: number;
+  timeAboveThresholdS: number;
+  resets: { at: string; reason: string }[];
+  wouldOpen: { observedAt: string; elapsedS: number }[];
+  timeline: {
+    observedAt: string;
+    value: string;
+    quality: string;
+    above?: boolean;
+    excluded?: boolean;
+    wouldOpen?: boolean;
+    reset?: string | null;
+    elapsedS?: number | null;
+  }[];
+  notice: string;
+  comparison: { activeVersionId: string | null; reason?: string; wouldOpen?: { observedAt: string }[] } | null;
+  liveMutations: false;
+}
+
+export interface OpsActivation {
+  pipelineId: string;
+  headRevision: number | null;
+  activatedRevision: number | null;
+  activationCas: number;
+  authorId: string | null;
+  compile: {
+    acceptable: boolean;
+    demoReference?: boolean;
+    demoNotice?: string | null;
+    errors?: { message: string }[];
+    deferred?: { nodeId: string; reason: string }[];
+    targets?: { signalId: string; unit: string; durationS: number; limitValue: string; actions: string[] }[];
+  } | null;
+  submission: { decision: string; replayId: string; reason: string } | null;
+  deployment: {
+    deploymentId: string;
+    revision: number;
+    status: string;
+    versionId: string;
+    watermarkAt: string;
+    evaluation: { lastEventAt: string | null; highSince: string | null; armed: boolean } | null;
+    incidents: { incidentId: string; state: string; openedAt: string }[];
+    summary: { mockErp?: string; machineWrite?: boolean };
+  } | null;
+  limitReviews: {
+    limitReviewId: string;
+    status: string;
+    value: string;
+    unit: string;
+    durationS: number;
+    limitId: string | null;
+    demoReference: boolean;
+    citation: string;
+    signalId: string;
+  }[];
+}
+
+export function getOpsActivation(subject: string, pipelineId: string, signal?: AbortSignal) {
+  return opsRequest<OpsActivation>({ path: `/v1/ops/pipelines/${pipelineId}/activation`, subject, signal });
+}
+
+export function createOpsLimitReview(
+  subject: string,
+  body: { signalId: string; value: string; unit: string; citation: string; durationS: number },
+  signal?: AbortSignal,
+) {
+  return opsRequest<{ limitReviewId: string; demoReference: boolean; notice: string | null }>({
+    path: "/v1/ops/limit-reviews",
+    method: "POST",
+    subject,
+    body,
+    signal,
+  });
+}
+
+export function decideOpsLimitReview(
+  subject: string,
+  reviewId: string,
+  body: { decision: "approve" | "reject"; reason: string },
+  signal?: AbortSignal,
+) {
+  return opsRequest<{ limitId: string | null; status: string; demoReference: boolean }>({
+    path: `/v1/ops/limit-reviews/${reviewId}/decision`,
+    method: "POST",
+    subject,
+    body,
+    signal,
+  });
+}
+
+export function replayOpsRevision(
+  subject: string,
+  pipelineId: string,
+  revision: number,
+  body: {
+    source: "fixture" | "historical";
+    from?: string;
+    to?: string;
+    samples?: { observedAt: string; value: string; quality: "good" | "bad" | "uncertain" }[];
+    limitReviewId?: string;
+  },
+  signal?: AbortSignal,
+) {
+  return opsRequest<OpsReplay>({
+    path: `/v1/ops/pipelines/${pipelineId}/revisions/${revision}/replay`,
+    method: "POST",
+    subject,
+    body,
+    signal,
+  });
+}
+
+export function submitOpsRevision(
+  subject: string,
+  pipelineId: string,
+  revision: number,
+  body: { expectedRevision: number; replayId: string; reason: string },
+  signal?: AbortSignal,
+) {
+  return opsRequest<{ submissionId: string; status: string }>({
+    path: `/v1/ops/pipelines/${pipelineId}/revisions/${revision}/submit`,
+    method: "POST",
+    subject,
+    body,
+    signal,
+  });
+}
+
+export function approveOpsRevision(
+  subject: string,
+  pipelineId: string,
+  revision: number,
+  body: { expectedRevision: number; expectedCas: number; replayId: string; reason: string; confirmDownstream: boolean },
+  signal?: AbortSignal,
+) {
+  return opsRequest<OpsActivation["deployment"] & { downstreamConfirmed: boolean }>({
+    path: `/v1/ops/pipelines/${pipelineId}/revisions/${revision}/approve`,
+    method: "POST",
+    subject,
+    body,
+    signal,
+  });
+}
+
+export function reviewRejectOpsRevision(
+  subject: string,
+  pipelineId: string,
+  revision: number,
+  body: { expectedRevision: number; replayId: string; reason: string },
+  signal?: AbortSignal,
+) {
+  return opsRequest<{ status: string; activated: false }>({
+    path: `/v1/ops/pipelines/${pipelineId}/revisions/${revision}/review-reject`,
+    method: "POST",
+    subject,
+    body,
+    signal,
+  });
+}
+
+export function disableOpsPipeline(
+  subject: string,
+  pipelineId: string,
+  body: { expectedCas: number; confirm: boolean },
+  signal?: AbortSignal,
+) {
+  return opsRequest<{ status: string }>({
+    path: `/v1/ops/pipelines/${pipelineId}/disable`,
+    method: "POST",
+    subject,
+    body,
+    signal,
+  });
+}
+
+export function rollbackOpsPipeline(
+  subject: string,
+  pipelineId: string,
+  body: { expectedCas: number; deploymentId: string; confirm: boolean },
+  signal?: AbortSignal,
+) {
+  return opsRequest<{ deploymentId: string; status: string }>({
+    path: `/v1/ops/pipelines/${pipelineId}/rollback`,
+    method: "POST",
+    subject,
+    body,
+    signal,
+  });
+}
+
 export function rejectOpsRevision(
   subject: string,
   pipelineId: string,

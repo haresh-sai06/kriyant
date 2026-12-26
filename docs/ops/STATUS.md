@@ -1,5 +1,51 @@
 # Operations status
 
+## Phase 09 — Replay, independent approval and activation
+
+Status: **complete** for the native excursion path on isolated SQLite. Replay does not write samples, incidents, rule state, or the outbox. Advisory steps are not executed. Postgres was **not** applied. No browser pass. Playwright was not run.
+
+### What shipped
+
+- Compiler `compiler-1` accepts one good-quality, single-signal, strictly-above branch with duration, an incident step, and a mock ticket after it. The gap rule is fixed: reset only when the gap is greater than 15 seconds. Mode filters, extra transforms, a second sustained branch, and a changed gap are rejected. Advisory steps are deferred with `executes: null`.
+- `POST /v1/ops/pipelines/{id}/revisions/{rev}/replay` and `GET /v1/ops/replays/{id}` evaluate ordered historical samples or a labeled fixture on a virtual clock. The result includes the window, exclusions, time above threshold, resets, would-open events, and a comparison with the active version when one exists. An empty would-open list is labeled as not proof.
+- Limit reviews record value, unit, signal, citation, duration, and revision. Simulator sources are marked demo references. The reviewer must be a different supervisor or admin on the same line. Approval creates a real `limits` row. Nothing invents a value.
+- Submit, review-reject, and approve record an audit row, require the head revision and the replay digest, and use compare-and-swap on `pipelines.activation_cas`. A repeated idempotency key does not create a second version. Self-approval, a lost role, a stale binding, and an old revision are refused. Approval requires an explicit confirmation that a later incident can enqueue a mock ERP ticket and that no machine write occurs.
+- Activation creates or reuses the agent, writes a new `versions` row and a clean `rule_state`, and sets the watermark to the later of now and the newest stored sample. Older samples do not open an incident. An already active rule on that signal conflicts. Rollback inserts a new deployment and moves the watermark; it does not rewrite the revision body. Disable pauses the agent and version after confirmation. Open incidents, owners, and outbox rows stay.
+- `GET /v1/ops/pipelines/{id}/activation` and `GET /v1/ops/deployments/{id}` show revision, native ids, evaluation state, and incidents. The pipeline editor page hosts the limit form, replay timeline, submit, approve, reject, disable, and rollback controls.
+- `db/migrations/009_ops_activation.sql` and rollback. `ensure_ops_storage` records version `009`. Boundary notes are in `docs/ops/ACTIVATION.md`.
+
+### Commands and results
+
+| Command | Result |
+| --- | --- |
+| `cd /tmp/kriyant/backend && /tmp/kriyant-venv/bin/pytest -q` | **69 passed** in 7.18s (66 previous + 3 in `test_ops_activation.py`). SQLAlchemy warned that Python 3.12+ deprecates the default SQLite datetime adapter (329 warnings). |
+| `cd /tmp/kriyant/frontend && node --experimental-strip-types --test src/lib/ops/*.test.ts` | **22 passed**. Node warned that `package.json` has no `"type": "module"`. Manifest was not edited. |
+| `npx tsc --noEmit` && `npm run build` | exit 0. Next.js 15.5.31. `/ops/pipelines/[id]` remains the editor route. |
+| `sha256sum -c docs/ops/baseline-protected-sha256.txt` | all listed protected files **OK** |
+| Postgres `009_ops_activation.sql` | **not run**. Postgres is not listening. |
+| Browser, Playwright | **not run**. The orchestrator forbids Playwright. |
+
+### Files in this phase
+
+New: `backend/app/v1/ops/{evaluate,compile,activation}.py`, `backend/tests/test_ops_activation.py`, `db/migrations/009_ops_activation.sql`, `db/migrations/009_ops_activation_rollback.sql`, `frontend/src/lib/ops/activation.ts`, `frontend/src/lib/ops/activation.test.ts`, `frontend/src/components/ops/ActivationDesk.tsx`, `docs/ops/ACTIVATION.md`.
+
+Edited: `backend/app/v1/ops/{models,schema,router,migrate,editor}.py` (action steps no longer fail the velocity check), `backend/tests/test_ops_foundations.py` (migration versions `002` through `009`), `frontend/src/lib/ops/client.ts`, `frontend/src/components/ops/{PipelineEditor.tsx,ops.module.css}`, `frontend/src/app/ops/pipelines/[id]/page.tsx`, this file.
+
+### Routes
+
+`POST /v1/ops/limit-reviews`. `POST /v1/ops/limit-reviews/{id}/decision`. `GET /v1/ops/pipelines/{id}/activation`. `POST .../revisions/{rev}/replay`. `GET /v1/ops/replays/{id}`. `POST .../submit`, `.../approve`, `.../review-reject`. `POST /v1/ops/pipelines/{id}/disable` and `.../rollback`. `GET /v1/ops/deployments/{id}`. The editor `POST .../reject` still copies a rejected draft and does not activate.
+
+### Pending gates
+
+- Apply `002` through `009` on Postgres.
+- Live uvicorn and a browser session at 1440, 1024, and 390.
+- Phase 10 owns the closed loop on a non-press signal, worker coordination, and connection diagnostics.
+- Compose `api` still does not serve `/v1`.
+
+### Next phase
+
+Phase 10 per the member brief. Do not treat advisory blocks as executed.
+
 ## Phase 08 — Agent Studio and visual pipeline editor
 
 Status: **complete** for immutable draft edits, server graph checks, and the pipeline editor on isolated SQLite. No revision is activated. Postgres was **not** applied. No browser pass. Playwright was not run. Editor calls do not write samples, incidents, or rule state.

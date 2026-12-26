@@ -1098,6 +1098,42 @@
   }
 }
 
+.activation {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 12px;
+  border: 1px solid var(--ops-border);
+  border-radius: 8px;
+  background: var(--ops-surface);
+}
+
+.activation h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 26px;
+}
+
+.activation form,
+.trace {
+  display: grid;
+  gap: 8px;
+}
+
+.timeline {
+  margin: 0;
+  padding-left: 18px;
+  font-family: ui-monospace, "Cascadia Mono", "Source Code Pro", monospace;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+@media (max-width: 767px) {
+  .activation {
+    padding: 8px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .rail,
   .root :global(*) {
