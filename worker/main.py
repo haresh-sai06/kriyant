@@ -16,9 +16,20 @@ for _path in (str(_ROOT), str(_BACKEND)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from worker.excursion import run_once  # noqa: E402
+from worker.excursion import run_once as evaluate_excursions  # noqa: E402
+from worker.outbox import process_available  # noqa: E402
 
 from app.v1.store import init_v1, utcnow  # noqa: E402
+
+
+def run_once(db, **outbox_kwargs) -> int:
+    """Evaluate excursions, then lease and run due outbox jobs.
+
+    The return value is the number of incidents opened in this pass.
+    """
+    opened = evaluate_excursions(db)
+    process_available(db, **outbox_kwargs)
+    return opened
 
 
 def run_forever(session_factory=None, interval_s: float | None = None) -> None:
