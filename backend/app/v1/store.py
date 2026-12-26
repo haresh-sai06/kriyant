@@ -1288,6 +1288,15 @@ def init_schema(engine) -> None:
     # finish loading before ops models import this module.
     import app.v1.ops.models  # noqa: F401
 
+    # Existing installations predate the composite reference used by
+    # sample_extensions. create_all only supplies it on new databases.
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as conn:
+            if conn.scalar(text("SELECT to_regclass('v1.samples') IS NOT NULL")):
+                conn.exec_driver_sql(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_samples_site_id "
+                    "ON v1.samples (site_id, id)"
+                )
     Base.metadata.create_all(bind=engine)
     install_overlap_guard(engine)
     from app.v1.ops.migrate import ensure_ops_storage
