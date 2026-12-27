@@ -131,6 +131,11 @@ export default function KnowledgeGraphCanvas({
         id: n.id,
         type: "kgNode",
         position: { x: n.x, y: n.y },
+        width: 192,
+        height: 82,
+        initialWidth: 192,
+        initialHeight: 82,
+        measured: { width: 192, height: 82 },
         data: {
           label: n.label,
           subtitle: n.subtitle,
@@ -190,7 +195,10 @@ export default function KnowledgeGraphCanvas({
   }, [initialEdges, setEdges]);
 
   return (
-    <div className={`${styles.viewport} ${compact ? styles.viewportCompact : ""}`} style={{ background: "var(--t-paper)" }}>
+    <div
+      className={`${styles.viewport} ${compact ? styles.viewportCompact : ""}`}
+      style={{ background: "var(--t-paper)", width: "100%", height: compact ? 360 : 480 }}
+    >
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -198,9 +206,14 @@ export default function KnowledgeGraphCanvas({
         onEdgesChange={onEdgesChange}
         nodeTypes={NODE_TYPES}
         onNodeClick={(_ev, node) => onSelectNode?.(node.id, node.data.kind)}
+        onInit={(inst) => {
+          setTimeout(() => {
+            inst.fitView({ padding: 0.2 }).catch(() => {});
+          }, 60);
+        }}
         fitView
-        fitViewOptions={{ padding: 0.16 }}
-        minZoom={0.45}
+        fitViewOptions={{ padding: 0.2 }}
+        minZoom={0.35}
         maxZoom={1.7}
         proOptions={{ hideAttribution: true }}
       >
