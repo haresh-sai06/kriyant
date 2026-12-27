@@ -1,0 +1,52 @@
+# Spatial preview switch
+
+Phase 02 adds a presentation layer. It is off until this browser tab opts in. It does not add a route, a provider, a poller, or a second theme control.
+
+## Enable and disable
+
+| Action | Result |
+| --- | --- |
+| Open `/factory` with no stored flag | Classic factory page. The preview chunk is not imported. |
+| Open `/factory?spatial=1` | After hydration, `sessionStorage["kriyant.spatial.preview"]` becomes `"1"`. The `spatial` parameter is removed with `history.replaceState`. Other query parameters and the hash stay. The factory page does not remount, so its existing fetch state stays. |
+| Reload `/factory` in the same tab after that | Preview comes back from `sessionStorage`. A new tab has empty `sessionStorage`, so it stays classic. |
+| Classic view button, or `/factory?spatial=0` | The flag and every `kriyant.spatial.*` key are removed. The parameter is stripped. Factory machines, the selected id, and the open forms stay in the page state. Focus moves to the factory title. |
+| Storage read or write throws | Classic. `spatial=1` or `spatial=0` is still stripped so the address bar does not claim a mode the browser could not store. |
+| Unrecognized `spatial` value | Ignored. It is left in the query. A stored `"1"` still means preview. |
+| Both `spatial=1` and `spatial=0` | The last one wins. |
+| Sign out, or the existing `session-ended` event | `clearPreviewStorage` removes `kriyant.spatial.*` only. Theme, language, and the active organisation key stay. A failed sign-out does not clear the flag. |
+| Change organisation | The shell remounts `main` because its key is `orgId`. Factory state, including the inspector, starts empty. The session flag is not cleared, so preview can return for the new organisation with no asset selected. The frame also closes the inspector when `orgId` changes without that remount, and it hides the asset id that was current at the change. |
+
+The stored value is the string `"1"` only. Any other stored value is classic. The preference is `sessionStorage`, not `localStorage`.
+
+While classic, `/factory` still renders its own header, canvases, blast radius, and model tool. The only added mount is `PreviewSearchSync`, which renders nothing and reads the query. It does not fetch, and it does not register a shortcut.
+
+## What the frame shows
+
+The frame wraps the existing factory page. It does not call `fetchMachines`, `fetchKnowledgeGraph`, or `fetchBlastRadius`.
+
+The bar shows the enterprise-twin fetch mode, the selection mark, and the evidence time from the asset already selected by `selectedId`. An empty `selectedId` is no selection. The factory client placeholders `Synced` and `Awaiting telemetry` are not timestamps.
+
+The inspector is closed until Inspect selection is used. It shows the asset name, code, and id. It does not show status, archetype, or position, because `normalizeMachine` can rewrite those (GAPS G20). A live fetch is labeled as a fetch, not as a running motor.
+
+Classic view, Inspect selection, and Close are in the page flow. Below 1100 px the inspector stacks under the factory content. Below 768 px the selected name and Classic view take the full bar width. Nothing in this phase is a fixed bottom dock, so those controls are not covered by one.
+
+## Focus, Escape, and drawers
+
+| Layer | Owner | Shortcut | Escape | Stack |
+| --- | --- | --- | --- | --- |
+| Account dialog | `AccountMenu` in `Session.tsx` | none | Browser closes the native dialog | Native top layer |
+| Command palette | `EnterpriseProvider` and `CommandPalette` | Ctrl/Cmd+K | Provider closes it | `.ent-cmdk-backdrop` 90 |
+| Web terminal | `EnterpriseProvider` and `WebTerminalDrawer` | Ctrl/Cmd+` | Not handled. The drawer's close button owns it. Spatial does not take Escape while it is open. | `.ent-term-dock` 60 |
+| Ribbon and account button | `EnterpriseRibbon` | none added | none | `.kr-header` 30 |
+| Spatial inspector | `FactoryPreview`, only while the sheet is open | none | Closes the sheet and focuses Inspect selection | 2, inside the stage |
+| Factory page | existing factory controls | none added | none | 1 |
+
+Spatial registers no global chord. `SPATIAL_GLOBAL_CHORDS` is empty. The microphone has no chord. This phase does not call `getUserMedia`. The ribbon voice action still navigates to `/overview#quick-voice-input`. There is no capture to stop when a dialog opens.
+
+The keydown listener is added only while the inspector is open and is removed when it closes or the frame unmounts. If the account dialog, palette, or terminal is open, the listener does not call `preventDefault`.
+
+Closing the inspector focuses `#spatial-inspect-selection`. Classic view focuses `#factory-floor-title` and draws a two-pixel outline until that title blurs.
+
+## Rollback
+
+Remove `frontend/src/components/spatial/`, `frontend/src/lib/spatial/preview.ts`, `frontend/src/lib/spatial/usePreview.tsx`, and `frontend/src/lib/spatial/preview.test.ts`. Restore `frontend/src/app/factory/page.tsx` and `frontend/src/components/Session.tsx`. The session flag can be removed by signing out or by setting `spatial=0`. No server data is written by the switch.

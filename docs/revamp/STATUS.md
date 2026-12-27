@@ -1,5 +1,103 @@
 # Spatial revamp status
 
+## Phase 02 — Reversible design layer inside EnterpriseShell
+
+**Result: PARTIAL.** The opt-in preview switch, scoped frame, and factory mount are in the working tree. Unit tests, `tsc --noEmit`, and `npm run build` passed. Classic stays the default. No browser session was available, so overflow, focus, ribbon height, and click-through were not measured. Those gates stay open. Phase 03 was not started.
+
+| Gate | State | Why |
+| --- | --- | --- |
+| Classic `/factory` after a reload with no stored flag | PASS as code | Fresh `sessionStorage` and any value other than `"1"` stay classic. `shouldMountFactoryPreview` is true only for pathname `/factory` and preference `preview`. A browser reload was not performed |
+| Enter and exit without data loss | PASS as code | `/factory?spatial=1` and `spatial=0` update the flag and strip only that parameter with `history.replaceState`, keeping `history.state`, other query parameters, and the hash. The factory page does not remount, so its machines, selection, and open forms stay. Not clicked in a browser |
+| One header, one main, one account control | PASS as source | `layout.tsx` and `EnterpriseShell` are unchanged. There is one `main` with `key={orgId}`. The frame is a `section`, not a header or a second `main`. The account control is still `AccountMenu`. Not counted in a rendered page |
+| No horizontal overflow or focus loss at small sizes | NOT RUN | No browser tool in this session. The CSS uses `min-width: 0`, wrapping, a 44 px control height, and breakpoints at 1099 px and 767 px. That is not a measurement at 390×844, 768×1024, 1280×720, 1440×900, or 200% zoom |
+| Switching organisation clears selection immediately | PASS as code and unit | `EnterpriseShell` remounts `main` when `orgId` changes, so factory state starts with an empty `selectedId`. The frame closes the inspector and hides the asset id that was current at the change, including when the id string matches. Not clicked in a browser |
+| No second provider, poller, theme control, or factory fetch | PASS | The frame reads `orgId`, `commandOpen`, and `terminalOpen` from the existing provider. It does not call `fetchMachines`, `fetchKnowledgeGraph`, or `fetchBlastRadius`. `loadData` is unchanged. No microphone API |
+| Preview chunk stays unloaded while classic | PASS as source and build | `SpatialPreviewSlot` imports `./FactoryPreview` only after `enabled` is true. The production build emits that import as loadable chunk `2000.7be706b5fe0e4d67.js` plus `static/css/9811dd1ff78d6a84.css`. A network trace was not captured |
+| Palette, terminal, and microphone do not share a shortcut | PASS | Palette owns Ctrl/Cmd+K. Terminal owns Ctrl/Cmd+`. The microphone chord is null. Spatial registers no global chord. The Escape listener exists only while the inspector is open and does not handle Escape when the account dialog, palette, or terminal is open |
+| Isolated tests | PASS | 63 passed, 0 failed. 12 are new preview tests. 16 are the Phase 01 display tests. 35 are the existing ops and language tests |
+| Typecheck | PASS | `npx tsc --noEmit` exit 0 after the production build. A run started in parallel with `next build` failed with TS6053 because `.next/types` was missing mid-rebuild. That race is not a product type error |
+| Production build | PASS | `npm run build` exit 0. Compiled successfully. 29 static pages. `/factory` is still static. Original App Router paths remain, including `/`, `/factory`, `/machine-twin`, `/overview`, `/ops`, `/incidents`, and `/handover` |
+| Protected paths | PASS | No phase-authored diff under backend, workers, edge, contracts, db, `frontend/package.json`, `frontend/package-lock.json`, `layout.tsx`, or `EnterpriseShell.tsx` |
+| Browser click-through, ribbon height, IT host | NOT RUN | Phase 00 blockers remain. Ribbon pixel height is still unmeasured |
+
+### Commit and files
+
+- Starting commit: `0605fb0b2e0b052728cbc894fa89b944c2b69038`
+- HEAD at handoff: `0605fb0b2e0b052728cbc894fa89b944c2b69038`. This phase did not commit or push
+- Branch: `main`
+
+New files:
+
+- `frontend/src/lib/spatial/preview.ts` — session flag, query parsing, focus, escape ownership, evidence time, withheld asset fields
+- `frontend/src/lib/spatial/usePreview.tsx` — `PreviewSearchSync`. Renders nothing. No router replace and no shortcut listener
+- `frontend/src/lib/spatial/preview.test.ts` — `node:test`
+- `frontend/src/components/spatial/StageFrame.tsx`
+- `frontend/src/components/spatial/SourceLabel.tsx`
+- `frontend/src/components/spatial/StateMarker.tsx`
+- `frontend/src/components/spatial/EvidenceTime.tsx`
+- `frontend/src/components/spatial/InspectorSheet.tsx`
+- `frontend/src/components/spatial/StatusMessage.tsx`
+- `frontend/src/components/spatial/InlineRecovery.tsx`
+- `frontend/src/components/spatial/FactoryPreview.tsx`
+- `frontend/src/components/spatial/SpatialPreviewSlot.tsx`
+- `frontend/src/components/spatial/spatial.module.css`
+- `docs/revamp/PREVIEW.md`
+
+Integration edits:
+
+- `frontend/src/app/factory/page.tsx` — mounts `PreviewSearchSync` and one `SpatialPreviewSlot` around the existing page. The slot is off until the session flag is on. An empty `selectedId` no longer falls back to `machines[0]` for the aside; `loadData` still assigns the first id when the previous id is absent. Chunk retry only reimports the preview module. `subscribeOrgChanged` still clears blast radius and reloads. It does not clear `selectedId`, because that event also fires for a role change. Organisation changes clear selection through the shell remount.
+- `frontend/src/components/Session.tsx` — `clearPreviewStorage` runs on the existing `session-ended` event and after a successful logout, before the existing organisation-key removal. A failed logout does not clear the flag. Theme and language keys are not touched.
+- `docs/revamp/ROUTES.md` — factory preview query is documented as a presentation parameter, not a new route. The ownership row for the shell now says the preview mounts inside the existing factory page.
+- `docs/revamp/GAPS.md` — G19 records the switch. No server flag was added.
+- `docs/revamp/STATUS.md` — this section
+
+Protected paths with phase-authored changes: none.
+
+### Routes and contracts
+
+No URL was added or renamed. Enable, disable, focus, Escape, and stacking are in `PREVIEW.md`.
+
+The preview shows the asset already selected by the factory page: id, code, name, and a parsed `lastSeen` only. Status, archetype, and position stay withheld because `normalizeMachine` can invent them (G20). Fetch mode `LIVE`, `OFFLINE`, or `LOADING` is labeled as the enterprise-twin fetch, not as a motor state. `LOADING` is used only while the first machine list is empty.
+
+Stacking inside the stage is 1–2. The ribbon stays at 30, the terminal at 60, the palette at 90, and the account dialog on the native top layer. There is no second theme control and no fixed bottom dock.
+
+### Tests and commands
+
+Environment: Node v24.24.0, repo `/tmp/kriyant-spatial`, `TMPDIR=/tmp`, `NPM_CONFIG_CACHE=/tmp/npm-cache`. No server, database, credential, or browser.
+
+| Command | Result |
+| --- | --- |
+| `node --experimental-strip-types --test src/lib/spatial/preview.test.ts src/lib/spatial/display.test.ts src/lib/ops/*.test.ts src/lib/languages.test.ts` from `frontend` | Exit 0. 63 passed, 0 failed. Duration about 370 ms |
+| `npx tsc --noEmit` from `frontend`, after `npm run build` | Exit 0 |
+| `npx tsc --noEmit` started while `next build` was deleting `.next` | Exit 2. TS6053, missing `.next/types/**`. Not a source error. The later run is the one that counts |
+| `npm run build` from `frontend` | Exit 0. Compiled successfully in about 5.4 s. 29/29 static pages. `/factory` first-load JS is 428 kB because the existing twin page already loads Three.js and the graph canvas. The preview frame is a separate async chunk |
+
+Backend pytest, IT discover, and browser checks were not run.
+
+### Evidence
+
+No screenshot. No browser tool was connected. The build log for this run is the terminal record of `npm run build` (exit 0, route table includes `/factory`). Test evidence is the command above. The dynamic preview chunk is `frontend/.next/react-loadable-manifest.json` entry `components/spatial/SpatialPreviewSlot.tsx -> ./FactoryPreview`.
+
+### Unresolved risks
+
+- Overflow, focus return, and the one-header count were not checked in a rendered viewport.
+- Ribbon height is still unmeasured (G15). Phase 00 IT-host and signed-in browser gates stay blocked.
+- Same-tab reload keeps preview because `sessionStorage` survives reload. A new tab is classic. Logout and `session-ended` clear `kriyant.spatial.*` only.
+- If `orgId` changes without the shell remount, the frame hides the asset id that was current in that render until a different id is selected. The remount path starts with no dropped id, so the first asset loaded for the new organisation can be shown.
+- A role change dispatches `kriyant-org-changed` and does not clear `selectedId`. Clearing it there would wipe a selection that the page then restores.
+- Org switch already fetches twice: the old page's subscription and the new page's mount. This phase does not add a third fetch.
+- A failed preview import leaves the classic page visible and shows `PREVIEW_CHUNK_FAILURE`. Try again reimports. It does not call `loadData`. The notice can remain after Classic view until an import succeeds.
+- `PreviewSearchSync` is mounted on classic `/factory`. It renders null, does not fetch, and does not register a shortcut.
+- G20 is unchanged. The preview does not display the coerced fields.
+
+### Rollback
+
+Remove `frontend/src/components/spatial/`, `frontend/src/lib/spatial/preview.ts`, `frontend/src/lib/spatial/usePreview.tsx`, and `frontend/src/lib/spatial/preview.test.ts`. Restore `frontend/src/app/factory/page.tsx` and `frontend/src/components/Session.tsx`. Restore the Phase 02 edits in `docs/revamp/ROUTES.md`, `docs/revamp/GAPS.md`, and this section. Sign out or open `/factory?spatial=0` to drop a stored flag. No schema, dependency, or route change to undo. Details are in `PREVIEW.md`.
+
+### Next dependency
+
+Phase 03 — turn the factory graph into a spatial workspace. Keep this switch default off. Do not start a second poller or a second copy of the factory fetch. This phase stops here.
+
 ## Phase 01 — Shared display model, no merged store
 
 **Result: PASS for the Phase 01 contract.** Adapters, the navigation resolver, and the synthetic fixtures are in the working tree. Tests prove the acceptance cases. No route, shell, poller, or UI was added. Phase 00's IT-host and browser gates stay blocked. This phase did not re-open them.

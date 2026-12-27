@@ -4,6 +4,7 @@ import { createContext, FormEvent, ReactNode, useContext, useEffect, useRef, use
 import { AudioLines, ArrowRight, CircleUserRound, LogOut, X } from "lucide-react";
 import { bindAccountSubject } from "@/lib/v1Api";
 import { apiRequest } from "@/lib/api";
+import { clearPreviewStorage } from "@/lib/spatial/preview";
 
 export const localOpen = false;
 type User = { preview?:boolean; subject?:string; site?:string; line?:string; email:string; name:string; role:"operator" | "supervisor" | "technician" | "local" };
@@ -34,7 +35,10 @@ function AuthenticatedSession({children}:{children:ReactNode}) {
   const [pending,setPending]=useState(false);
   useEffect(()=>{
     let mounted=true;
-    const expire=()=>{setUser(null);setRegister(false);setError("Session ended. Sign in again.")};
+    const expire=()=>{
+      clearSpatialPreview();
+      setUser(null);setRegister(false);setError("Session ended. Sign in again.");
+    };
     window.addEventListener("session-ended",expire);
     apiRequest<{registration:boolean}>("/api/auth/options")
       .then(o=>{if(mounted)setCanRegister(o.registration)}).catch(()=>{});
@@ -81,6 +85,14 @@ function AuthenticatedSession({children}:{children:ReactNode}) {
   </main>;
 }
 
+function clearSpatialPreview() {
+  try {
+    clearPreviewStorage(window.sessionStorage);
+  } catch {
+    // A failed clear stays classic on the next read when storage throws.
+  }
+}
+
 export function AccountMenu(){
   return <SignedInMenu/>;
 }
@@ -100,6 +112,7 @@ function SignedInMenu(){
   async function logout(){
     try {
       await submit("logout",new FormData());
+      clearSpatialPreview();
       window.localStorage.removeItem("kriyant-active-org-id");
       window.location.replace("/");
     } catch {setMessage("Unable to sign out. Check the connection.")}

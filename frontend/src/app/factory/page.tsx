@@ -1,8 +1,10 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Box, Columns2, Network, Radar, Sparkles } from "lucide-react";
+import { useEnterprise } from "@/components/chrome/EnterpriseProvider";
+import { SpatialPreviewSlot } from "@/components/spatial/SpatialPreviewSlot";
 import Factory3DCanvas from "@/components/twins/Factory3DCanvas";
 import KnowledgeGraphCanvas from "@/components/twins/KnowledgeGraphCanvas";
 import TelemetryChart from "@/components/twins/TelemetryChart";
@@ -18,11 +20,19 @@ import {
   type KnowledgeGraphData,
   type MachineAsset,
 } from "@/lib/twinApi";
+import {
+  FACTORY_TITLE_ID,
+  PREVIEW_CHUNK_FAILURE,
+  applyFocusRing,
+  presentFactoryAsset,
+} from "@/lib/spatial/preview";
+import { PreviewSearchSync } from "@/lib/spatial/usePreview";
 import styles from "@/components/twins/twins.module.css";
 
 type ViewMode = "3d" | "graph" | "split";
 
 export default function FactoryPage() {
+  const { orgId } = useEnterprise();
   const [machines, setMachines] = useState<MachineAsset[]>([]);
   const [graph, setGraph] = useState<KnowledgeGraphData>({ nodes: [], edges: [], source: "LIVE" });
   const [source, setSource] = useState<DataSourceMode>("LIVE");
@@ -40,6 +50,35 @@ export default function FactoryPage() {
   const [blast, setBlast] = useState<BlastRadiusReport | null>(null);
   const [synthOpen, setSynthOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [previewOn, setPreviewOn] = useState(false);
+  const [storageNotice, setStorageNotice] = useState<string | null>(null);
+  const [chunkFailed, setChunkFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const disableRef = useRef<(() => void) | null>(null);
+  const restoreFocus = useRef(false);
+  const onActive = useCallback((active: boolean) => {
+    setPreviewOn(active);
+  }, []);
+  const onStorageNotice = useCallback((notice: string | null) => {
+    setStorageNotice(notice);
+  }, []);
+  const onChunkUnavailable = useCallback(() => {
+    setChunkFailed(true);
+  }, []);
+  const onPreviewReady = useCallback(() => {
+    setChunkFailed(false);
+  }, []);
+  const exitPreview = useCallback(() => {
+    restoreFocus.current = true;
+    disableRef.current?.();
+  }, []);
+
+  useEffect(() => {
+    if (previewOn || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    const title = document.getElementById(FACTORY_TITLE_ID);
+    if (title instanceof HTMLElement) applyFocusRing(title);
+  }, [previewOn]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -76,7 +115,7 @@ export default function FactoryPage() {
   }, [blastAssetId]);
 
   const selected = useMemo(
-    () => machines.find((m) => m.id === selectedId) ?? machines[0] ?? null,
+    () => (selectedId ? machines.find((m) => m.id === selectedId) ?? null : null),
     [machines, selectedId]
   );
 
@@ -96,8 +135,37 @@ export default function FactoryPage() {
     return Math.round(scored.reduce((a, b) => a + (b.healthScore ?? 0), 0) / scored.length);
   }, [machines]);
 
+  const previewAsset = presentFactoryAsset(
+    selectedId ? machines.find((machine) => machine.id === selectedId) ?? null : null,
+  );
+  const fetchMode = loading && machines.length === 0 ? "LOADING" as const : source;
+
   return (
+    <>
+      <Suspense fallback={null}>
+        <PreviewSearchSync onActive={onActive} onNotice={onStorageNotice} disableRef={disableRef} />
+      </Suspense>
+      <SpatialPreviewSlot
+        enabled={previewOn}
+        orgId={orgId}
+        asset={previewAsset}
+        fetchMode={fetchMode}
+        onClassic={exitPreview}
+        loadAttempt={loadAttempt}
+        onUnavailable={onChunkUnavailable}
+        onReady={onPreviewReady}
+      >
     <div className={styles.page}>
+      {(storageNotice || chunkFailed) && (
+        <div className={`${styles.notice} ${styles.mbMd}`} role="status">
+          <span>{chunkFailed ? PREVIEW_CHUNK_FAILURE : storageNotice}</span>
+          {chunkFailed && (
+            <button type="button" className={styles.btn} onClick={() => setLoadAttempt((value) => value + 1)}>
+              Try again
+            </button>
+          )}
+        </div>
+      )}
       <header className={styles.header}>
         <div>
           <div className={styles.kicker}>
@@ -106,7 +174,7 @@ export default function FactoryPage() {
               {source}
             </span>
           </div>
-          <h1 className={styles.title}>Factory Floor & Knowledge Graph</h1>
+          <h1 id={FACTORY_TITLE_ID} tabIndex={-1} className={styles.title}>Factory Floor & Knowledge Graph</h1>
           <p className={styles.subtitle}>
             Synchronized Three.js 3D equipment floor and 2D plant dependency graph backed strictly by your active organisation&apos;s Knowledge Graph.
           </p>
@@ -379,5 +447,7 @@ export default function FactoryPage() {
         onMaterialized={handleMaterialized}
       />
     </div>
+      </SpatialPreviewSlot>
+    </>
   );
 }

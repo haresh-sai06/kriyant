@@ -146,9 +146,9 @@ Provenance labels: **code** means read from this checkout. **runtime** means a c
 - **Runtime:** Gateway was not started. The body mismatch was not executed.
 - **Acceptance:** Do not add another browser-to-gateway write. A phase that touches integrations should show the 422 or the unauthenticated success honestly rather than treating flush as org-scoped ingest.
 
-### G19. No spatial presentation switch yet
+### G19. Spatial presentation switch
 
-Expected. Phase 02 introduces it, default off. Until then there is no second poller. Do not add a flag in a later phase that leaves the classic poller running beside a new one.
+Phase 02 adds the switch, default classic. Entry is `/factory?spatial=1`. Exit is the Classic view control or `/factory?spatial=0`. The flag is `sessionStorage` key `kriyant.spatial.preview`. Behavior, focus, and shortcuts are in `PREVIEW.md`. The factory page's existing machine, graph, and blast-radius calls stay the only factory reads. The preview chunk is imported only after the flag is on. There is still no server feature flag. A failed `sessionStorage` read or write stays classic. Browser screenshots were not captured in Phase 02.
 
 ### G20. `normalizeMachine` invents a press and a healthy status
 

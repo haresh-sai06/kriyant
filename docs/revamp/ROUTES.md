@@ -4,6 +4,8 @@ Checkout `2b939ab` (tree identical to `fae3945`). Source of truth is the files n
 
 Phase 01 re-checked this map on 2026-12-27 at `ada550c`. That commit adds only `docs/revamp`. `git diff fae3945 HEAD -- . ':(exclude)docs/revamp'` is empty. No route, shell, or client changed. The sections below still describe the product tree.
 
+Phase 02 does not add or rename a route. It documents the `/factory` preview query in "Factory preview query" below. `layout.tsx` and `EnterpriseShell` are unchanged.
+
 ## After login, and on org switch
 
 Signed out: `SessionGate` (`frontend/src/components/Session.tsx`) shows the sign-in form. `EnterpriseShell` is not mounted. Registration is offered only when `GET /api/auth/options` returns `registration: true`, which the API does for a loopback workstation that is not integrated (`backend/app/auth.py`).
@@ -74,6 +76,10 @@ Home query `view` is part of the route. Direct links are the ribbon and in-page 
 
 Factory ids, units, and timestamps come from `/v1/enterprise/twins/machines` and `/v1/enterprise/graph`. Home readings come from `/v1/enterprise/live/workspace`. The same label can exist in both without being the same row. Home does not poll the graph. Factory does not use the 2.5 second live poll.
 
+## Factory preview query
+
+`/factory?spatial=1` is not a new route. It is a session presentation flag read by `PreviewSearchSync` on the existing factory page. `spatial=0` clears it. The parameter is removed from the address after it is applied. Unrelated query parameters and the hash stay. No other page mounts the preview frame. The factory reads are unchanged: `fetchMachines`, `fetchKnowledgeGraph`, and `fetchBlastRadius`. Details are in `PREVIEW.md`.
+
 ## Original Studio routes
 
 All of these still require the session cookie. Domain routers also depend on `current_user`. Studio role `supervisor` is required by `auth.supervisor` for reset, machine create, and worker tick. Operators use the workspace. `localOpen` is false in the client, so the UI still asks for a distinct reviewer name.
@@ -141,11 +147,11 @@ Mounted on `app.main` in this checkout. Counts are from `app.openapi()` during P
 
 | Surface | Owner in this tree | Spatial work may later mount | Must stay intact |
 | --- | --- | --- | --- |
-| `layout.tsx`, `EnterpriseShell`, ribbon, palette, terminal, session | Enterprise shell | A later opt-in layer inside the shell, one of each | Shortcuts, account, theme, org select, collapse |
+| `layout.tsx`, `EnterpriseShell`, ribbon, palette, terminal, session | Enterprise shell | Phase 02 mounts the preview inside the existing `/factory` page, which already sits in the org-keyed `main`. The shell files are unchanged | Shortcuts, account, theme, org select, collapse |
 | `/` live workspace | Enterprise home | Read-only presentation of the same live client | Poll, connect, rules, pause, members |
 | `/factory`, twins, organisation, inventory, integrations, intelligence, administration, `/operations`, `/overview` | Enterprise product pages | Per-phase presentation beside the classic page | Existing handlers |
 | `/agent`, `/machine`, `/experience`, `/process`, `KriyantWorkspace`, `Ribbon`, `api.ts` | Original Studio | Do not replace | Query, hash, approval, demo, errors |
 | `/ops/**`, `/incidents`, `/handover`, `lib/ops`, `components/ops` | Operations | Do not point them at enterprise ids | Persona scope, idempotency, no mock fallback |
 | `backend/**`, workers, edge, simulator, mock ERP, `db/**`, contracts, existing tests | Read-only for this redesign | No edits in the standing brief | Behavior cited above |
 
-No spatial flag, `frontend/src/components/spatial`, or `frontend/src/lib/spatial` exists yet. Classic routes are the only UI.
+Phase 02 adds the opt-in `/factory` preview described above. Classic remains the default. `layout.tsx` and `EnterpriseShell` are unchanged. `frontend/src/lib/spatial` also holds the Phase 01 display adapters.
