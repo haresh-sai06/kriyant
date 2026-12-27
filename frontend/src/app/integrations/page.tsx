@@ -21,6 +21,7 @@ import {
   enterpriseApi,
 } from "@/lib/enterpriseApi";
 import { useEnterprise } from "@/components/chrome/EnterpriseProvider";
+import { SpatialSurfaceGate } from "@/components/spatial/SpatialSurfaceGate";
 
 const EDGE_BASE = (process.env.NEXT_PUBLIC_EDGE_GATEWAY_URL || "http://127.0.0.1:8040").replace(/\/$/, "");
 
@@ -217,6 +218,7 @@ export default function IntegrationsPage() {
   }
 
   return (
+    <SpatialSurfaceGate surface="integrations">
     <div className="ent-page">
       <header className="ent-header">
         <div>
@@ -507,5 +509,6 @@ export default function IntegrationsPage() {
         )}
       </section>
     </div>
+    </SpatialSurfaceGate>
   );
 }

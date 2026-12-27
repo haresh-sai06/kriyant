@@ -10,6 +10,7 @@ import styles from "@/components/ops/ops.module.css";
 import { OpsClientError, getOpsDiagnostics, type OpsDiagnostics } from "@/lib/ops/client";
 import { eventSummary, recoverySummary } from "@/lib/ops/diagnostics";
 import { opsGeneration, trackAbort } from "@/lib/ops/scope";
+import { SpatialSurfaceGate } from "@/components/spatial/SpatialSurfaceGate";
 
 export default function ConnectionDiagnosticsRoute() {
   return (
@@ -49,6 +50,7 @@ function ConnectionDiagnosticsPage() {
   }, [persona.subject, connectionId, assetId, reloadKey]);
 
   return (
+    <SpatialSurfaceGate surface="ops-connections">
     <OpsChrome title="Connection diagnostics" lede="Contact, event totals, mappings, and the latest worker heartbeat for this source.">
       <div className={styles.stack}>
         <Link href="/ops/connections">Back to connections</Link>
@@ -114,5 +116,6 @@ function ConnectionDiagnosticsPage() {
         )}
       </div>
     </OpsChrome>
+    </SpatialSurfaceGate>
   );
 }

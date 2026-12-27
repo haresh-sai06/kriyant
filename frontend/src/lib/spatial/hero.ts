@@ -319,14 +319,22 @@ function classToken(value: string): string {
   return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "");
 }
 
-function declaredFamily(request: VisualRequest): "press" | "feeder" | "conveyor" | "unknown" {
-  if (request.classSource !== "declared") return "unknown";
-  if (!request.declaredClass || !request.declaredClass.trim()) return "unknown";
-  const token = classToken(request.declaredClass);
+/** Reviewed family tokens. A label or an archetype string is not a declaration. */
+export function reviewedFamily(
+  declaredClass: string | null | undefined,
+  classSource: string | null | undefined,
+): "press" | "feeder" | "conveyor" | "unknown" {
+  if (classSource !== "declared") return "unknown";
+  if (!declaredClass || !declaredClass.trim()) return "unknown";
+  const token = classToken(declaredClass);
   if (token === "hydraulicpress" || token === "press") return "press";
   if (token === "feeder") return "feeder";
   if (token === "conveyor") return "conveyor";
   return "unknown";
+}
+
+function declaredFamily(request: VisualRequest): "press" | "feeder" | "conveyor" | "unknown" {
+  return reviewedFamily(request.declaredClass, request.classSource);
 }
 
 function stableStringify(value: unknown): string {

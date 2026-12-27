@@ -4,10 +4,13 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 const TwinSynthesizer=dynamic(()=>import("@/components/twins/TwinSynthesizer"),{ssr:false});
 import { useRouter, useSearchParams } from "next/navigation";
-import { FormEvent, Suspense, useEffect, useState } from "react";
+import { FormEvent, Suspense, useEffect, useRef, useState } from "react";
 import { ArrowRight, ArrowLeft, Factory, Server, Plus, Check, Plug, Pause, Play, ChevronRight, Radio } from "lucide-react";
 import { enterpriseApi, enterpriseFetch } from "@/lib/enterpriseApi";
 import { useEnterprise } from "@/components/chrome/EnterpriseProvider";
+import { SpatialHomeSlot } from "@/components/spatial/SpatialHomeSlot";
+import { HOME_CHUNK_FAILURE, HOME_TITLE_ID, keepsClassicHome } from "@/lib/spatial/home";
+import { HomePreviewSync } from "@/lib/spatial/useHomePreview";
 
 type Signal = {name:string; value:number; unit:string; fresh:boolean; ts:number};
 type Asset = {has_model:boolean; id:string; key:string; name:string; label:string; mode:string; line:string; source:string; signals:Signal[]};
@@ -325,9 +328,20 @@ function Operations({view}:{view:string}){
 function Home(){
   const {loadingSession,apiOffline,orgId,onboardingRequired,refreshSession}=useEnterprise();
   const view=useSearchParams().get("view")||"";
-  return <div className="kr">
-    {loadingSession?<p>Opening workspace…</p>:apiOffline?<div><p>Workspace service unavailable.</p><button onClick={()=>refreshSession()}>Retry</button></div>:
-      onboardingRequired||view==="new"?<Setup/>:view==="members"?<Members/>:<Operations key={orgId} view={view}/>}
+  const [spatial,setSpatial]=useState(false);
+  const [chunkFailed,setChunkFailed]=useState(false);
+  const [storageNotice,setStorageNotice]=useState<string|null>(null);
+  const disableRef=useRef<(() => void)|null>(null);
+  const spatialOn=spatial && !keepsClassicHome(view) && !chunkFailed && !loadingSession && !apiOffline;
+  const classic=loadingSession?<p>Opening workspace…</p>:apiOffline?<div><p>Workspace service unavailable.</p><button onClick={()=>refreshSession()}>Retry</button></div>:
+      onboardingRequired||view==="new"?<Setup/>:view==="members"?<Members/>:<Operations key={orgId} view={view}/>;
+  return <div className="kr" id={HOME_TITLE_ID} tabIndex={-1}>
+    <HomePreviewSync onActive={setSpatial} onNotice={setStorageNotice} disableRef={disableRef} />
+    {storageNotice && <p role="status">{storageNotice}</p>}
+    {chunkFailed && <p role="status">{HOME_CHUNK_FAILURE}</p>}
+    <SpatialHomeSlot enabled={spatialOn} onClassic={()=>disableRef.current?.()} onUnavailable={()=>setChunkFailed(true)}>
+      {classic}
+    </SpatialHomeSlot>
   </div>;
 }
 export default function Page(){return <Suspense><Home/></Suspense>;}

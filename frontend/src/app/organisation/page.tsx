@@ -36,6 +36,7 @@ import {
   enterpriseApi,
 } from "@/lib/enterpriseApi";
 import { useEnterprise } from "@/components/chrome/EnterpriseProvider";
+import { SpatialSurfaceGate } from "@/components/spatial/SpatialSurfaceGate";
 
 const WIZARD_STEPS = [
   { id: 1, title: "Company & Industry" },
@@ -1419,8 +1420,10 @@ function OrganisationContent() {
 
 export default function OrganisationPage() {
   return (
-    <Suspense fallback={<div className="ent-page"><p className="ent-sm ent-muted">Loading workspace…</p></div>}>
-      <OrganisationContent />
-    </Suspense>
+    <SpatialSurfaceGate surface="organisation">
+      <Suspense fallback={<div className="ent-page"><p className="ent-sm ent-muted">Loading workspace…</p></div>}>
+        <OrganisationContent />
+      </Suspense>
+    </SpatialSurfaceGate>
   );
 }

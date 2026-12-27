@@ -230,6 +230,17 @@ Phase 03 draws the preview floor from `fetchMachines` and `fetchKnowledgeGraph`.
 - **Phase 07:** The internal fixture and the picture fallback are labeled Simulation. The live page stays unlabeled. `docs/revamp/SURVEY.md` tells the moderator not to use a shared workspace.
 - **Acceptance:** The chip appears only when a caller passes true. A later stored flag can turn it on. Until then, do not invent one from the organisation name or from `normalizeMachine`.
 
+### G27. Discovery has no sample time, and a workspace asset has no declared class
+
+- **Need:** Home can show a sample time, a tag, a unit, and a reviewed silhouette only from fields the live payload actually carries.
+- **Request:** `GET /v1/enterprise/live/discover/{source}` should include a sample time when the probe has one. `GET /v1/enterprise/live/workspace` should include a declared equipment class that is absent when the server omitted one.
+- **Response:** Discovery returns a list of `{key, label, signals: [{name, value, unit}]}`. There is no `ts` and no `fresh`. A failed probe is HTTP 503, “No fresh readings. Check source availability, time and signal mapping.” Workspace assets are `{id, label, source, key, line, mode, name, signals, has_model}`. Each signal adds `name` and `fresh` to `{value, unit, ts, available}` from `feed.latest`. The asset has no class field. `has_model` is `bool(node.geometry_spec)`. Connect stores `archetype` as `"machine"` or `"server"` on the node and does not return that field from workspace.
+- **Owner:** `backend/app/enterprise/live.py`. Discover and connect require `connectors:manage`. Workspace requires `twins:read`.
+- **Provenance:** code in this checkout. This phase did not call the live server.
+- **Failure:** A discovery row would be labeled “No recent data” without a timestamp, or a label such as “Hydraulic press” would be drawn as the reviewed press.
+- **Phase 08:** Discovery cards say “Sample time is not on this record.” “No recent data” requires a finite `ts` and `fresh === false`. `cardsFromWorkspace` passes `classSource: "unavailable"` and no declared class, so the live silhouette stays generic. A caller can still pass `classSource: "declared"`. The home adapter does not.
+- **Acceptance:** Do not invent a timestamp or a class. Do not read `MachineAsset.archetype` (G22) or the connect-time `"machine"` / `"server"` value as a reviewed family.
+
 ## Not gaps
 
 - Live connect, rules, pause, and members exist under `/v1/enterprise/live` and are what home calls.

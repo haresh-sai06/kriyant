@@ -1,5 +1,111 @@
 # Spatial revamp status
 
+## Phase 08 — Redesign Home, onboarding and connections
+
+**Result: PARTIAL.** The opt-in home stage, the connection labels, and the decision tests are in the tree. Isolated tests, `tsc --noEmit`, and `npm run build` passed. Classic stays the default. An empty fixture workspace draws zero equipment cards. The same connect JSON is used by the preview decision and by the classic Connect control. No signed-in session was opened, no account was created, and the live discover, connect, and onboard handlers were not called. Those acceptance clicks stay open.
+
+| Gate | State | Why |
+| --- | --- | --- |
+| Workspace identity and the next task | PASS as unit and fixture | An empty organisation is “Create a workspace”. An organisation with lines and no chosen line is “Choose an authorized line”. A workspace that already has assets is “This workspace already has equipment”. Industry is IT only when the session industry is `it` |
+| Empty organisation, then line, source, inspect, select, confirm | PASS as the decision order. NOT clicked | `nextHomeTask` follows that order and its `writes` stay empty. Preview does not preselect when several lines or sources exist. Classic still selects the first option |
+| No second organisation from navigation | PASS as code | `navigationWrites()` is empty. The organisation page still has one wizard. The spatial frame does not submit it |
+| Staging shapes, generic placeholder, source, time, tag, unit | PASS on the fixture | Two discovered rows stay generic crates. Sample time is “Sample time is not on this record.” Tags and units are the probe fields. A “Hydraulic press” label with `classSource: "unavailable"` stays generic (G27) |
+| Phrases only when supported | PASS | Needs mapping wins for an unassigned connected asset. No recent data needs a finite `ts` and `fresh === false`. Ready to connect needs a key, a source, a chosen line, and no connection yet. Discovery rows have no `ts`, so they do not say “No recent data” |
+| Compact table and hidden addresses | PASS | The fixture table repeats the cards. A signal field named `password` or `address`, a signal named `api_key`, and an IPv4 label are not shown |
+| Same discovery and connect handlers, multi-select, returned ids | PASS as payload. NOT sent | Preview JSON equals `JSON.stringify({source, line, keys})`, which is still the classic expression in `page.tsx`. Discover is `GET /v1/enterprise/live/discover/{source}`. Returned ids are accepted only as a non-empty string list |
+| Double-click, unknown result, remount | PASS as ledger | A second click while in flight does not post. The same successful body does not post again. AbortError and TypeError stay unknown until `noteReload`. `remountPosts()` is false. The ledger is memory only, so a full reload forgets an in-flight write and a later click can submit |
+| Partial registration, stale discovery, cancel, leave | PASS as unit | Landing uses a returned id on the same source. An unresolved id opens nothing and adds no card. A mismatched discovery ticket is dropped. Leaving marks the ledger `left`, and a late success is ignored |
+| Illustration is optional and separate | PASS as code | The button requires `twins:write` and a connected asset id. `TwinSynthesizer` is imported inside the click handler. `monitoring` and `connects` are false |
+| Operations wizard, mappings, and simulator state | PASS as mount | Each onboard page still renders one `ConnectionWizard`. The frame’s source label is “Operations”. `connectSimulator` is false. Integrations and organisation keep their own forms |
+| Returning links | PASS | Automations `/?view=rules`, Incidents `/?view=incidents`, Handover `/handover`, Overview `/overview`. No write |
+| No fictional machine in an empty workspace | PASS on the fixture | `cardsFromWorkspace` of `assets: []` is length 0. A payload missing `assets` is a failed read, not an empty plant. The empty screenshot shows “No equipment is in this workspace.” |
+| Classic path stays the only poller when preview is off | PASS as code | `shouldMountHomePreview("/", "classic")` is false. `page.tsx` does not import `HomePreview`. The slot imports it only after `if (!enabled)`. Rules, draft, incidents, and members stay classic even when the flag is on |
+| Isolated tests | PASS | 144 passed, 0 failed, from `frontend`. 16 are home tests. The previous spatial, ops, and language tests still pass |
+| Typecheck | PASS | `./node_modules/.bin/tsc --noEmit` from `frontend`, exit 0 |
+| Production build | PASS | `npm run build` from `frontend`, exit 0. Compiled successfully. 29 static pages. `/` first-load JS 137 kB. `/factory` first-load JS 441 kB |
+| Protected paths | PASS | No phase-authored diff under backend, workers, edge, contracts, db, `frontend/package.json`, `frontend/package-lock.json`, `layout.tsx`, `EnterpriseShell.tsx`, or `twinApi.ts` |
+| Signed-in onboard, discover, retry, and ribbon height | NOT RUN | `SessionGate` still requires an account. This phase did not create one and did not call `/v1/enterprise/live/*` or `/v1/enterprise/orgs/onboard`. `--sp-chrome-offset` is still the Phase 03 estimate (G15). Headless Chrome screenshots are of the static fixture, not of `/` |
+
+### Commit and files
+
+- Starting commit: `21b8f68964d735c4e69ccf1b8f6c4ecc4ba7e3c2` (Phase 07). The Phase 07 section below was written before that commit and still names `e85b58c`
+- HEAD at handoff: `21b8f68964d735c4e69ccf1b8f6c4ecc4ba7e3c2`. This phase did not commit or push
+- Branch: `main`
+- Working tree was clean at the start
+
+New files:
+
+- `frontend/src/lib/spatial/home.ts` — home decisions. No fetch
+- `frontend/src/lib/spatial/home.test.ts` — `node:test`
+- `frontend/src/lib/spatial/useHomePreview.tsx` — reads the existing session flag on home and connection routes. Renders nothing
+- `frontend/src/components/spatial/HomePreview.tsx` — the stage. One workspace poll. Discover, connect, and onboard run from their buttons
+- `frontend/src/components/spatial/SpatialHomeSlot.tsx` — loads that stage only when preview is on, then unmounts the classic tree
+- `frontend/src/components/spatial/ConnectionFrame.tsx` — source label. No fetch and no form
+- `frontend/src/components/spatial/SpatialSurfaceGate.tsx` and `SpatialSurfaceSlot.tsx` — wrap the existing page once
+- `docs/revamp/evidence/phase-08/fixture.json` — empty workspace, two discoveries, phrases, and the shared connect body
+- `docs/revamp/evidence/phase-08/empty.html` and `discovered.html` — static pages of that fixture
+- `docs/revamp/evidence/phase-08/empty-1440x900.png`, `empty-390x844.png`, `discovered-1440x900.png`, `discovered-390x844.png`
+
+Integration edits:
+
+- `frontend/src/app/page.tsx` — `Home()` keeps Setup, Connect, Members, and Operations. Preview replaces the tree only when the flag is on and the view is not rules, draft, incidents, or members. Classic Connect still posts `{source, line, keys}`
+- `frontend/src/app/organisation/page.tsx` — one `SpatialSurfaceGate` around the existing wizard
+- `frontend/src/app/integrations/page.tsx` — one gate around the existing connector page. Endpoint fields stay in that page
+- `frontend/src/app/ops/onboard/page.tsx` and `frontend/src/app/ops/onboard/[connectionId]/page.tsx` — one gate around the existing `ConnectionWizard`
+- `frontend/src/app/ops/connections/page.tsx` and `frontend/src/app/ops/connections/[id]/page.tsx` — one gate around the existing connection screens
+- `frontend/src/components/spatial/spatial.module.css` — yard, table, and form rules. No new stacking above 2. Below 768 px the yard is hidden until Show shapes. Primary buttons stay in normal flow
+- `frontend/src/lib/spatial/hero.ts` — `reviewedFamily` is exported. `declaredFamily` calls it. A label or an archetype is still not a declaration
+- `docs/revamp/PREVIEW.md`, `docs/revamp/GAPS.md` — Phase 08 behavior and G27
+
+`layout.tsx`, `EnterpriseShell.tsx`, `factory/page.tsx`, and `twinApi.ts` were not edited.
+
+Protected paths with phase-authored changes: none.
+
+### Routes and contracts
+
+No route was added or renamed. Preview entry remains `?spatial=1` on the existing URLs. Classic remains the default.
+
+Home preview reads `GET /v1/enterprise/live/workspace` on the same 2500 ms cadence as classic `Operations`, and only while `HomePreview` is mounted. Discover is `GET /v1/enterprise/live/discover/{source}` (`connectors:manage`). Connect is `POST /v1/enterprise/live/connect` with `{source, line, keys}` (`connectors:manage`, HTTP 201, a list of new asset ids). Setup is `POST /v1/enterprise/orgs/onboard` with `{organisation:{name, industry, default_language}, factory:{name, lines}}`. Account creation stays `POST /api/auth/register` in `Session.tsx` and is not called here. Operations connection create stays `POST /v1/ops/connections` inside `ConnectionWizard` and is not called by the frame.
+
+A factory mesh is not a home reading. `fetchMachines` is not used. Returned connect ids are not matched to organisation ids or site ids. `identifiesSameScope` is false.
+
+### Tests and commands
+
+Environment: Node v24, repo `/tmp/kriyant-spatial`, `TMPDIR=/tmp`, `NPM_CONFIG_CACHE=/tmp/npm-cache`. No production database and no signed-in session. Backend pytest was not run. No live discover, connect, or onboard request was sent.
+
+| Command | Result |
+| --- | --- |
+| `node --experimental-strip-types --test src/lib/spatial/home.test.ts src/lib/spatial/hero.test.ts src/lib/spatial/preview.test.ts src/lib/spatial/floor.test.ts src/lib/spatial/focus.test.ts src/lib/spatial/voice.test.ts src/lib/spatial/survey.test.ts src/lib/spatial/display.test.ts src/lib/ops/*.test.ts src/lib/languages.test.ts` from `frontend` | Exit 0. 144 passed, 0 failed |
+| `./node_modules/.bin/tsc --noEmit` from `frontend` | Exit 0 |
+| `npm run build` from `frontend` | Exit 0. Compiled successfully. 29 static pages. `/` first-load JS 137 kB. `/factory` first-load JS 441 kB |
+
+`npx tsc` from the repository root is not the project compiler. The check above used the installed frontend binary.
+
+### Evidence
+
+`docs/revamp/evidence/phase-08/fixture.json` is the decision fixture. The empty workspace has card count 0 and navigation writes 0. The two discovery cards are Feeder `rate` `m/min` and Conveyor `speed` `m/s`, both “Ready to connect”, both generic, both without a sample time. The private probe fields are not in the file. Preview and classic connect bodies are both `{"source":"src-mill","line":"line-a","keys":["FDR-1","CNV-1"]}`. A second submit of that body posts false. A retry posts false and reloads. An unresolved returned id has `landId` null.
+
+The four PNGs are headless Chrome shots of `empty.html` and `discovered.html` at 1440×900 and 390×844, taken through the DevTools protocol because `google-chrome --screenshot` reached the TensorFlow Lite line and exited 124 without a file. The pages say they are not the signed-in app and that no request was sent. At 390 px the shapes are hidden and the table remains. These shots have no enterprise ribbon and are not `/`. Signed-in screenshots were not taken. 768×1024, 1280×720, and 200% zoom were not captured.
+
+### Unresolved risks
+
+- No person onboarded an empty organisation. The payload and the ledger were checked. The server was not.
+- The in-flight ledger is not stored. A refresh does not replay a POST by itself. A later click after a reload can submit the same keys, and the server can answer 409 “Asset already connected.”
+- If the workspace read after a successful connect does not list the returned id, the ledger becomes failed with reload already noted, so a manual retry is allowed. That retry is a new POST.
+- G15 remains. Ribbon height is the Phase 03 CSS estimate.
+- G22 through G26 remain. Home does not close them. G27 is the live discovery time and the missing declared class.
+- Preview with several lines or sources waits for a choice. Classic still defaults to the first option. The posted body is the same once both are chosen.
+- `getOrgs()` reports `{offline: true}` on failure. That result is not treated as an empty organisation list and does not submit setup again.
+- Changing source or Back during a connect POST does not clear the in-flight lock. The POST is not aborted. Discover is cancelled by bumping its revision, and a late list is dropped.
+
+### Rollback
+
+Set `?spatial=0` or use Classic view. That clears the session flag and unmounts the home stage and the connection label. The classic pages stay mounted. To remove the phase, restore the seven integration files and `hero.ts` from `21b8f68`, and delete the new files listed above plus `docs/revamp/evidence/phase-08/`. Restore the Phase 08 paragraphs in `PREVIEW.md` and `GAPS.md`. No server data is written by the flag or the label.
+
+### Next dependency
+
+Phase 09 is not started. Do not treat this fixture as a passed onboard. A later check still needs an isolated account this phase did not create, a discovery sample time and a declared class (G27), and a measured ribbon (G15). The pilot stays opt-in and classic stays the default.
+
 ## Phase 07 — Run the first independent usability check
 
 **Result: PARTIAL.** The checklist, picture-only fallback, and moderator sheet are in `docs/revamp/SURVEY.md`. The note table is blank. No participant was present, and none was contacted. An internal fixture rehearsal names the small warning ahead of a large healthy model, separates a rise from a breach, and writes nothing. The signed-in factory was not opened. The 10-second criterion was not observed. **Recommendation: simplify.** Keep the floor as the preview picture. Do not make an answer card the default.

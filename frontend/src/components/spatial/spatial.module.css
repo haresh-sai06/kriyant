@@ -894,3 +894,143 @@
   margin: 0;
   padding-left: 1.25rem;
 }
+
+.homeForm,
+.homeField {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.homeField input,
+.homeField select {
+  font: inherit;
+  color: inherit;
+  background: var(--sp-surface);
+  border: 1px solid var(--sp-line);
+  border-radius: 4px;
+  min-height: 44px;
+  padding: 8px 12px;
+  width: 100%;
+  min-width: 0;
+}
+
+.homePair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.homeActions,
+.homeLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.yard {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.silhouette {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  min-width: 0;
+  min-height: 140px;
+  padding: 8px;
+  border: 1px solid var(--sp-line);
+  background: var(--sp-surface);
+  color: var(--sp-text);
+  transition: border-color 160ms ease;
+}
+
+.silhouette[data-selected="true"] {
+  outline: 2px solid var(--sp-selection);
+  outline-offset: 2px;
+}
+
+.silhouette svg {
+  width: 100%;
+  height: 72px;
+}
+
+.silhouette span,
+.homeTable {
+  overflow-wrap: anywhere;
+}
+
+.shapesToggle {
+  display: none;
+}
+
+.tableWrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.homeTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.homeTable caption {
+  text-align: left;
+  font-weight: 650;
+  padding: 8px 0;
+}
+
+.homeTable th,
+.homeTable td {
+  padding: 8px;
+  border-bottom: 1px solid var(--sp-line);
+  text-align: left;
+  vertical-align: top;
+}
+
+@media (max-width: 1099px) {
+  .homePair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 767px) {
+  .yard {
+    display: none;
+  }
+
+  .yard[data-open="true"] {
+    display: grid;
+  }
+
+  .shapesToggle {
+    display: inline-flex;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .silhouette,
+  .homeField input,
+  .homeField select {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .silhouette,
+  .homeField input,
+  .homeField select,
+  .homeTable {
+    border: 1px solid CanvasText;
+  }
+}

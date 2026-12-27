@@ -13,6 +13,7 @@ import { OpsClientError, getOpsContext, listOpsConnections, mutateOpsConnection,
 import { SCENARIO_OPTIONS, industryLabel, needsResume, setupHref } from "@/lib/ops/onboard";
 import { opsGeneration, trackAbort } from "@/lib/ops/scope";
 import type { OpsConnection, OpsContext } from "@/lib/ops/types";
+import { SpatialSurfaceGate } from "@/components/spatial/SpatialSurfaceGate";
 
 export default function ConnectionsPage() {
   const { persona } = usePersona();
@@ -55,6 +56,7 @@ export default function ConnectionsPage() {
   }
 
   return (
+    <SpatialSurfaceGate surface="ops-connections">
     <OpsChrome title="Connections" lede="Demo sources for this site and line. Simulation stays available. Gateway adapters appear only when a local fixture registry is configured.">
       <div className={styles.stack}>
         <div className={styles.row}>
@@ -158,5 +160,6 @@ export default function ConnectionsPage() {
         )}
       </div>
     </OpsChrome>
+    </SpatialSurfaceGate>
   );
 }
