@@ -2,12 +2,16 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import {
-  DEMO_ORGS,
+  ACTIVE_ORG_STORAGE_KEY,
+  DEV_ROLE_STORAGE_KEY,
   type DevRoleId,
   type LanguageCode,
   type OrganisationRecord,
   type SessionInfo,
+  dispatchOrgChanged,
   enterpriseApi,
+  getStoredOrgId,
+  getStoredRole,
 } from "@/lib/enterpriseApi";
 
 export type ThemeMode = "light" | "dark";
@@ -26,13 +30,16 @@ interface EnterpriseContextValue {
   language: LanguageCode;
   setLanguage: (lang: LanguageCode) => void;
   orgId: string;
-  setOrgId: (id: string) => void;
+  selectOrg: (id: string) => void;
   orgs: OrganisationRecord[];
-  activeOrg: OrganisationRecord;
+  activeOrg: OrganisationRecord | null;
   devRole: DevRoleId;
   setDevRole: (role: DevRoleId) => void;
   session: SessionInfo | null;
-  apiSource: "live" | "demo";
+  apiOffline: boolean;
+  apiError: string | null;
+  onboardingRequired: boolean;
+  loadingSession: boolean;
   status: SystemStatus;
   ribbonCollapsed: boolean;
   setRibbonCollapsed: (v: boolean) => void;
@@ -42,7 +49,7 @@ interface EnterpriseContextValue {
   terminalOpen: boolean;
   setTerminalOpen: (v: boolean) => void;
   toggleTerminal: () => void;
-  refreshSession: () => Promise<void>;
+  refreshSession: (overrideOrgId?: string) => Promise<void>;
 }
 
 const EnterpriseContext = createContext<EnterpriseContextValue | null>(null);
@@ -58,14 +65,17 @@ export function useEnterprise(): EnterpriseContextValue {
 export function EnterpriseProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<ThemeMode>("light");
   const [language, setLanguageState] = useState<LanguageCode>("en-IN");
-  const [orgId, setOrgIdState] = useState<string>("org-chennai-auto");
-  const [orgs, setOrgs] = useState<OrganisationRecord[]>(DEMO_ORGS);
+  const [orgId, setOrgIdState] = useState<string>("");
+  const [orgs, setOrgs] = useState<OrganisationRecord[]>([]);
   const [devRole, setDevRoleState] = useState<DevRoleId>("org_admin");
   const [session, setSession] = useState<SessionInfo | null>(null);
-  const [apiSource, setApiSource] = useState<"live" | "demo">("demo");
+  const [apiOffline, setApiOffline] = useState<boolean>(false);
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [loadingSession, setLoadingSession] = useState<boolean>(true);
   const [ribbonCollapsed, setRibbonCollapsed] = useState<boolean>(false);
   const [commandOpen, setCommandOpen] = useState<boolean>(false);
   const [terminalOpen, setTerminalOpen] = useState<boolean>(false);
+  const [hydrated, setHydrated] = useState<boolean>(false);
   const [status, setStatus] = useState<SystemStatus>({
     coreApi: "warn",
     edge: "warn",
@@ -88,14 +98,15 @@ export function EnterpriseProvider({ children }: { children: React.ReactNode }) 
       }
       const savedLang = window.localStorage.getItem("kriyant-lang") as LanguageCode | null;
       if (savedLang) setLanguageState(savedLang);
-      const savedOrg = window.localStorage.getItem("kriyant-org-id");
+      const savedOrg = getStoredOrgId();
       if (savedOrg) setOrgIdState(savedOrg);
-      const savedRole = window.localStorage.getItem("kriyant-dev-role") as DevRoleId | null;
-      if (savedRole) setDevRoleState(savedRole);
+      setDevRoleState(getStoredRole());
       const savedRibbon = window.localStorage.getItem("kriyant-ribbon-collapsed");
       if (savedRibbon === "1") setRibbonCollapsed(true);
     } catch {
       // ignore storage failures
+    } finally {
+      setHydrated(true);
     }
   }, []);
 
@@ -124,23 +135,32 @@ export function EnterpriseProvider({ children }: { children: React.ReactNode }) 
     }
   }, []);
 
-  const setOrgId = useCallback((id: string) => {
-    setOrgIdState(id);
-    try {
-      window.localStorage.setItem("kriyant-org-id", id);
-    } catch {
-      // ignore
-    }
-  }, []);
+  const selectOrg = useCallback(
+    (id: string) => {
+      setOrgIdState(id);
+      try {
+        if (id) window.localStorage.setItem(ACTIVE_ORG_STORAGE_KEY, id);
+        else window.localStorage.removeItem(ACTIVE_ORG_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+      dispatchOrgChanged(id, getStoredRole());
+    },
+    []
+  );
 
-  const setDevRole = useCallback((role: DevRoleId) => {
-    setDevRoleState(role);
-    try {
-      window.localStorage.setItem("kriyant-dev-role", role);
-    } catch {
-      // ignore
-    }
-  }, []);
+  const setDevRole = useCallback(
+    (role: DevRoleId) => {
+      setDevRoleState(role);
+      try {
+        window.localStorage.setItem(DEV_ROLE_STORAGE_KEY, role);
+      } catch {
+        // ignore
+      }
+      dispatchOrgChanged(getStoredOrgId(), role);
+    },
+    []
+  );
 
   const toggleRibbon = useCallback(() => {
     setRibbonCollapsed((prev) => {
@@ -158,36 +178,88 @@ export function EnterpriseProvider({ children }: { children: React.ReactNode }) 
     setTerminalOpen((prev) => !prev);
   }, []);
 
-  const refreshSession = useCallback(async () => {
-    const [sessRes, orgRes] = await Promise.all([
-      enterpriseApi.getSession(orgId, devRole),
-      enterpriseApi.getOrgs(),
-    ]);
-    setSession(sessRes.data);
-    setApiSource(sessRes.source);
-    if (orgRes.data.length > 0) setOrgs(orgRes.data);
+  const refreshSession = useCallback(
+    async (overrideOrgId?: string) => {
+      const requestedOrg = overrideOrgId !== undefined ? overrideOrgId : getStoredOrgId();
+      const requestedRole = getStoredRole();
+      setLoadingSession(true);
+      const [sessRes, orgRes] = await Promise.all([
+        enterpriseApi.getSession(requestedOrg, requestedRole),
+        enterpriseApi.getOrgs(),
+      ]);
 
-    if (sessRes.source === "live") {
-      const svc = sessRes.data.services;
+      const offline = sessRes.offline || orgRes.offline;
+      setApiOffline(offline);
+      setApiError(sessRes.error ?? orgRes.error ?? null);
+
+      if (offline) {
+        setSession(null);
+        setOrgs([]);
+        setStatus({
+          coreApi: "offline",
+          edge: "offline",
+          ai: "offline",
+          sap: "offline",
+        });
+        setLoadingSession(false);
+        return;
+      }
+
+      const liveOrgs = orgRes.data;
+      setOrgs(liveOrgs);
+      setSession(sessRes.data);
+
+      // Reconcile stored org id strictly against real backend orgs
+      let resolvedOrgId = requestedOrg;
+      if (liveOrgs.length === 0) {
+        resolvedOrgId = "";
+        try {
+          window.localStorage.removeItem(ACTIVE_ORG_STORAGE_KEY);
+        } catch {
+          // ignore
+        }
+      } else if (!resolvedOrgId || !liveOrgs.some((o) => o.id === resolvedOrgId)) {
+        resolvedOrgId = liveOrgs[0].id;
+        try {
+          window.localStorage.setItem(ACTIVE_ORG_STORAGE_KEY, resolvedOrgId);
+        } catch {
+          // ignore
+        }
+      }
+      setOrgIdState(resolvedOrgId);
+
+      const svc = sessRes.data?.services;
       setStatus({
         coreApi: "ok",
-        edge: svc?.edge_gateway ?? "ok",
-        ai: svc?.agent_service ?? "ok",
-        sap: svc?.sap_odata ?? "ok",
+        edge: svc?.edge_gateway === "offline" ? "offline" : "ok",
+        ai: svc?.agent_service === "offline" ? "offline" : "ok",
+        sap: svc?.sap_sandbox === true || svc?.sap_odata === "ok" ? "ok" : "warn",
       });
-    } else {
-      setStatus({
-        coreApi: "offline",
-        edge: "warn",
-        ai: "warn",
-        sap: "warn",
-      });
-    }
-  }, [orgId, devRole]);
+      setLoadingSession(false);
+    },
+    []
+  );
 
   useEffect(() => {
+    if (!hydrated) return;
     refreshSession();
-  }, [refreshSession]);
+  }, [hydrated, refreshSession]);
+
+  // Re-fetch session whenever role or active org is changed anywhere
+  useEffect(() => {
+    function onOrgChanged(e: Event) {
+      const detail = (e as CustomEvent<{ orgId?: string; role?: string }>).detail;
+      if (detail?.role && detail.role !== devRole) {
+        setDevRoleState(detail.role as DevRoleId);
+      }
+      if (detail?.orgId !== undefined && detail.orgId !== orgId) {
+        setOrgIdState(detail.orgId);
+      }
+      refreshSession(detail?.orgId);
+    }
+    window.addEventListener("kriyant-org-changed", onOrgChanged);
+    return () => window.removeEventListener("kriyant-org-changed", onOrgChanged);
+  }, [devRole, orgId, refreshSession]);
 
   // Global keyboard shortcuts: Ctrl+K (palette), Ctrl+` (terminal)
   useEffect(() => {
@@ -206,7 +278,9 @@ export function EnterpriseProvider({ children }: { children: React.ReactNode }) 
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [commandOpen]);
 
-  const activeOrg = orgs.find((o) => o.id === orgId) ?? orgs[0] ?? DEMO_ORGS[0];
+  const activeOrg = orgs.find((o) => o.id === orgId) ?? orgs[0] ?? null;
+  const onboardingRequired =
+    hydrated && !loadingSession && !apiOffline && (session?.onboarding_required === true || orgs.length === 0);
 
   return (
     <EnterpriseContext.Provider
@@ -217,13 +291,16 @@ export function EnterpriseProvider({ children }: { children: React.ReactNode }) 
         language,
         setLanguage,
         orgId,
-        setOrgId,
+        selectOrg,
         orgs,
         activeOrg,
         devRole,
         setDevRole,
         session,
-        apiSource,
+        apiOffline,
+        apiError,
+        onboardingRequired,
+        loadingSession,
         status,
         ribbonCollapsed,
         setRibbonCollapsed,
