@@ -329,3 +329,27 @@ def test_mock_erp_sap_odata_endpoints():
     )
     assert r1.status_code == 201 and r2.status_code == 201
     assert r1.json()["d"]["MaintenanceNotification"] == r2.json()["d"]["MaintenanceNotification"]
+
+
+def test_gateways_buffer_shape_discover_keys_and_unique_operation_ids(ent_client):
+    gws = ent_client.get("/v1/enterprise/gateways").json()["gateways"]
+    assert len(gws) >= 1
+    gw = gws[0]
+    assert "buffer_depth" in gw and "buffer_capacity" in gw
+    assert gw["buffer"]["buffered_rows"] == gw["buffer_depth"]
+    assert gw["buffer"]["max_rows"] == gw["buffer_capacity"]
+    assert "disk_mb" in gw["buffer"]
+
+    disc = ent_client.post("/v1/enterprise/connectors/conn-modbus-tcp/discover")
+    assert disc.status_code == 200
+    body = disc.json()
+    assert "assets" in body and "discovered_assets" in body
+    assert body["assets"] == body["discovered_assets"]
+
+    import warnings
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        app.openapi_schema = None
+        app.openapi()
+    dup_warnings = [str(w.message) for w in caught if "Duplicate Operation ID" in str(w.message)]
+    assert dup_warnings == []
