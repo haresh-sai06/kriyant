@@ -1,17 +1,19 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { Mic, MicOff, Sparkles, Volume2, Workflow } from "lucide-react";
+import React, { useCallback, useEffect, useState } from "react";
+import { Save, Sparkles, Volume2, Workflow } from "lucide-react";
 import WorkflowDesigner from "@/components/studio/WorkflowDesigner";
 import AgentTracePanel from "@/components/studio/AgentTracePanel";
 import {
-  DEFAULT_TANGLISH_PROMPT,
-  SEED_TRACES,
-  SEED_WORKFLOWS,
+  AGENT_REGISTRY,
   SUPPORTED_LANGUAGES,
+  createWorkflow,
+  fetchAgents,
+  fetchTraces,
   fetchWorkflows,
   runVoiceCommand,
-  synthesizeToneWavDataUrl,
+  subscribeOrgChanged,
+  type AgentInfo,
   type AgentTrace,
   type DataSourceMode,
   type EnterpriseWorkflow,
@@ -19,63 +21,79 @@ import {
 import styles from "@/components/twins/twins.module.css";
 
 export default function AgentStudioPage() {
-  const [workflows, setWorkflows] = useState<EnterpriseWorkflow[]>(SEED_WORKFLOWS);
-  const [activeId, setActiveId] = useState<string>(SEED_WORKFLOWS[0].id);
-  const [source, setSource] = useState<DataSourceMode>("DEMO FALLBACK");
-  const [prompt, setPrompt] = useState(DEFAULT_TANGLISH_PROMPT);
-  const [language, setLanguage] = useState("ta-IN");
-  const [recording, setRecording] = useState(false);
+  const [workflows, setWorkflows] = useState<EnterpriseWorkflow[]>([]);
+  const [activeId, setActiveId] = useState<string>("");
+  const [agents, setAgents] = useState<AgentInfo[]>(AGENT_REGISTRY);
+  const [traces, setTraces] = useState<AgentTrace[]>([]);
+  const [source, setSource] = useState<DataSourceMode>("LIVE");
+  const [prompt, setPrompt] = useState("");
+  const [language, setLanguage] = useState("en-IN");
   const [compiling, setCompiling] = useState(false);
-  const [traces, setTraces] = useState<AgentTrace[]>(SEED_TRACES);
+  const [saving, setSaving] = useState(false);
   const [voiceSummary, setVoiceSummary] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [tab, setTab] = useState<"designer" | "traces">("designer");
 
-  useEffect(() => {
-    let active = true;
-    fetchWorkflows().then((res) => {
-      if (!active) return;
-      setWorkflows(res.workflows);
-      setSource(res.source);
-      if (res.workflows[0]) setActiveId(res.workflows[0].id);
-    });
-    return () => { active = false; };
+  const loadData = useCallback(async () => {
+    const [wfRes, agRes, trRes] = await Promise.all([fetchWorkflows(), fetchAgents(), fetchTraces()]);
+    setWorkflows(wfRes.workflows);
+    setSource(wfRes.source);
+    setErrorMsg(wfRes.error ?? null);
+    setAgents(agRes.agents);
+    setTraces(trRes.traces);
+    setActiveId((prev) =>
+      wfRes.workflows.some((w) => w.id === prev) ? prev : wfRes.workflows[0]?.id ?? ""
+    );
   }, []);
 
-  const activeWorkflow = workflows.find((w) => w.id === activeId) ?? workflows[0];
+  useEffect(() => {
+    void loadData();
+    return subscribeOrgChanged(() => { void loadData(); });
+  }, [loadData]);
+
+  const activeWorkflow = workflows.find((w) => w.id === activeId) ?? workflows[0] ?? null;
 
   const handleCompile = async () => {
     if (!prompt.trim()) return;
     setCompiling(true);
-    const res = await runVoiceCommand(prompt, language);
-    setSource(res.source);
+    setErrorMsg(null);
+    const res = await runVoiceCommand(prompt.trim(), language);
+    if (!res.ok) {
+      setErrorMsg(`Voice command failed: ${res.error}`);
+      setCompiling(false);
+      return;
+    }
     setVoiceSummary(`${res.provider.toUpperCase()} · ${res.summary}`);
-    setWorkflows((prev) => [res.workflowDraft, ...prev]);
-    setActiveId(res.workflowDraft.id);
-    setTraces(res.traces);
+    if (res.traces.length > 0) setTraces((prev) => [...res.traces, ...prev]);
+    if (res.workflowDraft) {
+      setWorkflows((prev) => [res.workflowDraft!, ...prev]);
+      setActiveId(res.workflowDraft.id);
+    }
     if (res.audioBase64) {
       setAudioUrl(`data:${res.audioMime ?? "audio/wav"};base64,${res.audioBase64}`);
     } else {
-      setAudioUrl(synthesizeToneWavDataUrl(0.65));
+      setAudioUrl(null);
     }
     setCompiling(false);
   };
 
-  const handleUpdateWorkflow = (updated: EnterpriseWorkflow) => {
-    setWorkflows((prev) => prev.map((w) => (w.id === updated.id ? updated : w)));
+  const handleSaveWorkflow = async () => {
+    if (!activeWorkflow) return;
+    setSaving(true);
+    setErrorMsg(null);
+    const out = await createWorkflow(activeWorkflow);
+    if (!out.ok) {
+      setErrorMsg(`Could not persist workflow: ${out.error}`);
+    } else {
+      setVoiceSummary("Workflow persisted to database (pending independent approval).");
+      void loadData();
+    }
+    setSaving(false);
   };
 
-  const handleToggleMic = () => {
-    if (recording) {
-      setRecording(false);
-      return;
-    }
-    setRecording(true);
-    // Simulated Saaras STT capture stop with Tanglish prompt ready
-    setTimeout(() => {
-      setRecording(false);
-      setPrompt(DEFAULT_TANGLISH_PROMPT);
-    }, 1200);
+  const handleUpdateWorkflow = (updated: EnterpriseWorkflow) => {
+    setWorkflows((prev) => prev.map((w) => (w.id === updated.id ? updated : w)));
   };
 
   return (
@@ -84,13 +102,11 @@ export default function AgentStudioPage() {
         <div>
           <div className={styles.kicker}>
             <span>MULTILINGUAL AGENTIC AUTOMATION</span>
-            <span className={`${styles.badge} ${source === "LIVE" ? styles.badgeLive : styles.badgeMuted}`}>
-              {source}
-            </span>
+            <span className={`${styles.badge} ${source === "LIVE" ? styles.badgeLive : styles.badgeCritical}`}>{source}</span>
           </div>
           <h1 className={styles.title}>Agent Studio & Visual Workflow Designer</h1>
           <p className={styles.subtitle}>
-            Speak or type in 10 Indian languages + English (Saaras STT → Sarvam 105B DAG Compiler → Bulbul TTS read-back), replay in an isolated sandbox, and enforce independent approval locks.
+            Compile natural-language instructions in 10 Indian languages + English into typed multi-agent DAGs, persist them to PostgreSQL/SQLite, replay in an isolated sandbox, and inspect live execution traces.
           </p>
         </div>
         <div className={styles.headerActions}>
@@ -105,33 +121,20 @@ export default function AgentStudioPage() {
         </div>
       </header>
 
-      {/* Voice Command Studio */}
+      {errorMsg && <div className={styles.notice} style={{ marginBottom: 14 }}><span>{errorMsg}</span></div>}
+
       <section className={styles.panel} style={{ marginBottom: 14 }}>
         <div className={styles.panelHead}>
-          <h2 className={styles.panelTitle}><Mic size={13} /> Voice Command Studio (Saaras STT + Bulbul TTS)</h2>
+          <h2 className={styles.panelTitle}><Sparkles size={13} /> Voice / Text Command Studio (Saaras + Sarvam 105B)</h2>
           <div className={styles.row}>
-            <select
-              className={styles.select}
-              style={{ width: 190, height: 28, padding: "0 8px" }}
-              value={language}
-              onChange={(e) => setLanguage(e.target.value)}
-              aria-label="Voice command language"
-            >
-              {SUPPORTED_LANGUAGES.map((l) => (
-                <option key={l.code} value={l.code}>{l.label}</option>
-              ))}
+            <select className={styles.select} style={{ width: 190, height: 28, padding: "0 8px" }} value={language} onChange={(e) => setLanguage(e.target.value)} aria-label="Voice command language">
+              {SUPPORTED_LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
             </select>
-            <select
-              className={styles.select}
-              style={{ width: 220, height: 28, padding: "0 8px" }}
-              value={activeWorkflow.id}
-              onChange={(e) => setActiveId(e.target.value)}
-              aria-label="Active workflow selector"
-            >
-              {workflows.map((w) => (
-                <option key={w.id} value={w.id}>{w.id} · {w.name}</option>
-              ))}
-            </select>
+            {workflows.length > 0 && (
+              <select className={styles.select} style={{ width: 220, height: 28, padding: "0 8px" }} value={activeWorkflow?.id ?? ""} onChange={(e) => setActiveId(e.target.value)} aria-label="Active workflow selector">
+                {workflows.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+              </select>
+            )}
           </div>
         </div>
         <div className={styles.panelBody}>
@@ -141,27 +144,17 @@ export default function AgentStudioPage() {
               style={{ minHeight: 54, flex: 1 }}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
-              placeholder="Give a maintenance automation instruction in Tamil, Tanglish, Hindi, or English…"
+              placeholder='Describe an automation in Tamil, Tanglish, Hindi, or English (e.g. "If Press vibration stays above limit for 5 minutes, check spare stock and draft a SAP notification")'
             />
-            <div className={styles.stack} style={{ gap: 6, width: 190, flexShrink: 0 }}>
-              <button
-                type="button"
-                className={`${styles.btn} ${recording ? styles.btnAccent : ""}`}
-                style={{ justifyContent: "center" }}
-                onClick={handleToggleMic}
-              >
-                {recording ? <MicOff size={13} /> : <Mic size={13} />}
-                {recording ? "Listening…" : "Speak (Saaras)"}
-              </button>
-              <button
-                type="button"
-                className={`${styles.btn} ${styles.btnPrimary}`}
-                style={{ justifyContent: "center" }}
-                disabled={compiling}
-                onClick={handleCompile}
-              >
+            <div className={styles.stack} style={{ gap: 6, width: 180, flexShrink: 0 }}>
+              <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} style={{ justifyContent: "center" }} disabled={compiling || !prompt.trim()} onClick={handleCompile}>
                 <Sparkles size={13} /> {compiling ? "Compiling…" : "Compile DAG"}
               </button>
+              {activeWorkflow && activeWorkflow.id.startsWith("draft-") && (
+                <button type="button" className={styles.btn} style={{ justifyContent: "center" }} disabled={saving} onClick={handleSaveWorkflow}>
+                  <Save size={13} /> {saving ? "Saving…" : "Save to DB"}
+                </button>
+              )}
             </div>
           </div>
 
@@ -171,18 +164,28 @@ export default function AgentStudioPage() {
                 <Volume2 size={14} color="var(--t-accent)" />
                 <span>{voiceSummary}</span>
               </div>
-              {audioUrl && (
-                <audio controls src={audioUrl} style={{ height: 30, maxWidth: 260 }} aria-label="Bulbul voice confirmation playback" />
-              )}
+              {audioUrl && <audio controls src={audioUrl} style={{ height: 30, maxWidth: 260 }} aria-label="Bulbul voice confirmation playback" />}
             </div>
           )}
         </div>
       </section>
 
       {tab === "designer" ? (
-        <WorkflowDesigner workflow={activeWorkflow} onUpdate={handleUpdateWorkflow} />
+        activeWorkflow ? (
+          <WorkflowDesigner workflow={activeWorkflow} onUpdate={handleUpdateWorkflow} />
+        ) : (
+          <div className={styles.panel}>
+            <div className={styles.panelBody} style={{ padding: "48px 24px", textAlign: "center" }}>
+              <Workflow size={28} color="var(--t-muted)" />
+              <h2 style={{ fontSize: 18, fontWeight: 650, margin: "12px 0 6px" }}>No workflows created yet</h2>
+              <p className={styles.muted} style={{ maxWidth: 460, margin: "0 auto" }}>
+                Enter an instruction above and click <strong>Compile DAG</strong> to generate your first typed multi-agent workflow.
+              </p>
+            </div>
+          </div>
+        )
       ) : (
-        <AgentTracePanel traces={traces} />
+        <AgentTracePanel agents={agents} traces={traces} />
       )}
     </div>
   );

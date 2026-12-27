@@ -1,16 +1,16 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, FileAudio2, Radio, Volume2 } from "lucide-react";
 import {
-  SEED_HANDOVERS,
-  SEED_INCIDENTS,
   SUPPORTED_LANGUAGES,
+  createHandover,
   fetchHandovers,
   fetchIncidents,
   formatInr,
   generateHandoverBrief,
-  synthesizeToneWavDataUrl,
+  patchIncident,
+  subscribeOrgChanged,
   type DataSourceMode,
   type HandoverRecord,
   type IncidentRecord,
@@ -18,50 +18,72 @@ import {
 import styles from "@/components/twins/twins.module.css";
 
 export default function OperationsPage() {
-  const [incidents, setIncidents] = useState<IncidentRecord[]>(SEED_INCIDENTS);
-  const [handovers, setHandovers] = useState<HandoverRecord[]>(SEED_HANDOVERS);
-  const [source, setSource] = useState<DataSourceMode>("DEMO FALLBACK");
-  const [language, setLanguage] = useState("ta-IN");
+  const [incidents, setIncidents] = useState<IncidentRecord[]>([]);
+  const [handovers, setHandovers] = useState<HandoverRecord[]>([]);
+  const [source, setSource] = useState<DataSourceMode>("LIVE");
+  const [loading, setLoading] = useState(true);
+  const [language, setLanguage] = useState("en-IN");
+  const [fromShift, setFromShift] = useState("Shift A");
+  const [toShift, setToShift] = useState("Shift B");
   const [shiftNote, setShiftNote] = useState("");
   const [briefBusy, setBriefBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      const [iRes, hRes] = await Promise.all([fetchIncidents(), fetchHandovers()]);
-      if (!active) return;
-      setIncidents(iRes.incidents);
-      setHandovers(hRes.handovers);
-      setSource(iRes.source === "LIVE" || hRes.source === "LIVE" ? "LIVE" : "DEMO FALLBACK");
-    })();
-    return () => { active = false; };
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    const [iRes, hRes] = await Promise.all([fetchIncidents(), fetchHandovers()]);
+    setIncidents(iRes.incidents);
+    setHandovers(hRes.handovers);
+    setSource(iRes.source === "OFFLINE" || hRes.source === "OFFLINE" ? "OFFLINE" : "LIVE");
+    setLoading(false);
   }, []);
 
-  const updateIncident = (id: string, status: IncidentRecord["status"]) => {
-    setIncidents((prev) =>
-      prev.map((inc) =>
-        inc.id === id
-          ? {
-              ...inc,
-              status,
-              acknowledgedBy: status === "acknowledged" ? "Meena Narayanan" : inc.acknowledgedBy,
-              resolvedNote: status === "resolved" ? "Verified post-maintenance baseline within calibrated limits." : inc.resolvedNote,
-            }
-          : inc
-      )
-    );
+  useEffect(() => {
+    void loadData();
+    return subscribeOrgChanged(() => { void loadData(); });
+  }, [loadData]);
+
+  const updateIncident = async (id: string, status: IncidentRecord["status"]) => {
+    const res = await patchIncident(id, { status });
+    if (!res.ok) {
+      setNotice(`Incident update failed: ${res.error}`);
+      return;
+    }
+    setNotice(`Incident ${id} marked ${status}.`);
+    void loadData();
   };
 
-  const handleGenerateBrief = async () => {
+  const handleCreateHandover = async () => {
     setBriefBusy(true);
-    const brief = await generateHandoverBrief(language, shiftNote);
-    setHandovers((prev) => [brief, ...prev]);
-    setShiftNote("");
-    if (brief.audioBase64) {
-      setAudioUrl(`data:${brief.audioMime ?? "audio/wav"};base64,${brief.audioBase64}`);
+    setNotice(null);
+    let summaryText = shiftNote.trim();
+    let audioBase64: string | null = null;
+    if (!summaryText) {
+      const brief = await generateHandoverBrief(language, shiftNote);
+      if (brief.ok && brief.summary) {
+        summaryText = brief.summary;
+        audioBase64 = brief.audioBase64 ?? null;
+      } else {
+        setNotice(`Could not generate brief: ${brief.error ?? "enter summary notes manually"}`);
+        setBriefBusy(false);
+        return;
+      }
+    }
+    const saved = await createHandover({
+      from_shift: fromShift,
+      to_shift: toShift,
+      language_code: language,
+      summary: summaryText,
+      audio_base64: audioBase64,
+    });
+    if (!saved.ok) {
+      setNotice(`Could not save handover: ${saved.error}`);
     } else {
-      setAudioUrl(synthesizeToneWavDataUrl(0.7));
+      setShiftNote("");
+      setNotice("Shift handover saved to database.");
+      if (audioBase64) setAudioUrl(`data:audio/wav;base64,${audioBase64}`);
+      void loadData();
     }
     setBriefBusy(false);
   };
@@ -75,201 +97,128 @@ export default function OperationsPage() {
         <div>
           <div className={styles.kicker}>
             <span>INCIDENTS & SHIFT CONTINUITY</span>
-            <span className={`${styles.badge} ${source === "LIVE" ? styles.badgeLive : styles.badgeMuted}`}>
-              {source}
-            </span>
+            <span className={`${styles.badge} ${source === "LIVE" ? styles.badgeLive : styles.badgeCritical}`}>{source}</span>
           </div>
           <h1 className={styles.title}>Operations Command & Shift Handover</h1>
           <p className={styles.subtitle}>
-            Blast-radius enriched incidents synchronized with SAP S/4HANA maintenance notifications, plus multilingual spoken shift handovers via Token Factory + Bulbul TTS.
+            Real incidents linked to SAP S/4HANA notifications and persisted multilingual shift handover briefs.
           </p>
         </div>
       </header>
 
+      {notice && <div className={styles.notice} style={{ marginBottom: 14 }}><span>{notice}</span></div>}
+
       <div className={styles.kpiRow}>
-        <div className={styles.kpiCell}>
-          <div className={styles.kpiLabel}>Open Incidents</div>
-          <div className={styles.kpiValue} style={{ color: "var(--t-accent)" }}>{openCount}</div>
-          <div className={styles.kpiSub}>Require acknowledgement</div>
-        </div>
-        <div className={styles.kpiCell}>
-          <div className={styles.kpiLabel}>Acknowledged</div>
-          <div className={styles.kpiValue}>{ackCount}</div>
-          <div className={styles.kpiSub}>Assigned on-shift</div>
-        </div>
-        <div className={styles.kpiCell}>
-          <div className={styles.kpiLabel}>SAP Synced</div>
-          <div className={styles.kpiValue}>{incidents.filter((i) => i.sapSyncStatus === "synced").length}/{incidents.length}</div>
-          <div className={styles.kpiSub}>OData API_MAINTNOTIFICATION</div>
-        </div>
-        <div className={styles.kpiCell}>
-          <div className={styles.kpiLabel}>Handover Briefs</div>
-          <div className={styles.kpiValue}>{handovers.length}</div>
-          <div className={styles.kpiSub}>Cited & spoken-ready</div>
-        </div>
+        <div className={styles.kpiCell}><div className={styles.kpiLabel}>Open Incidents</div><div className={styles.kpiValue} style={{ color: openCount > 0 ? "var(--t-accent)" : undefined }}>{openCount}</div></div>
+        <div className={styles.kpiCell}><div className={styles.kpiLabel}>Acknowledged</div><div className={styles.kpiValue}>{ackCount}</div></div>
+        <div className={styles.kpiCell}><div className={styles.kpiLabel}>SAP Synced</div><div className={styles.kpiValue}>{incidents.filter((i) => i.sapSyncStatus === "synced").length}</div></div>
+        <div className={styles.kpiCell}><div className={styles.kpiLabel}>Handover Briefs</div><div className={styles.kpiValue}>{handovers.length}</div></div>
       </div>
 
-      {/* Incident Command Center */}
       <div className={styles.panel} style={{ marginBottom: 14 }}>
         <div className={styles.panelHead}>
           <h2 className={styles.panelTitle}><AlertTriangle size={13} /> Incident Command Center</h2>
-          <span className={styles.badge}>SAP S/4HANA SYNC</span>
+          <span className={styles.badge}>SAP S/4HANA</span>
         </div>
-        <div className={styles.tableWrap}>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>Incident</th>
-                <th>Asset & Trigger</th>
-                <th>Blast-Radius Impact</th>
-                <th>SAP Notification</th>
-                <th>Status</th>
-                <th>Lifecycle</th>
-              </tr>
-            </thead>
-            <tbody>
-              {incidents.map((inc) => (
-                <tr key={inc.id}>
-                  <td>
-                    <strong className={styles.num}>{inc.id}</strong>
-                    <div className={styles.muted} style={{ fontSize: 11 }}>{inc.detectedAt}</div>
-                    <span className={`${styles.badge} ${inc.severity === "critical" ? styles.badgeCritical : inc.severity === "high" ? styles.badgeAccent : ""}`} style={{ marginTop: 4 }}>
-                      {inc.severity}
-                    </span>
-                  </td>
-                  <td style={{ maxWidth: 260 }}>
-                    <div style={{ fontWeight: 600 }}>{inc.title}</div>
-                    <div className={styles.muted} style={{ fontSize: 11.5 }}>{inc.assetId} · {inc.triggerReason}</div>
-                  </td>
-                  <td style={{ maxWidth: 240 }}>
-                    <div style={{ fontSize: 12 }}>{inc.blastRadiusSummary}</div>
-                    <div className={styles.num} style={{ fontSize: 11, color: "var(--t-accent)", marginTop: 2 }}>
-                      {formatInr(inc.costPerHrInr)}/hr exposure
-                    </div>
-                  </td>
-                  <td>
-                    <div className={styles.num} style={{ fontWeight: 600 }}>{inc.sapNotificationId}</div>
-                    <span className={`${styles.badge} ${inc.sapSyncStatus === "synced" ? styles.badgeLive : styles.badgeAccent}`} style={{ marginTop: 3 }}>
-                      {inc.sapSyncStatus.replace("_", " ")}
-                    </span>
-                  </td>
-                  <td>
-                    <span className={`${styles.badge} ${inc.status === "open" ? styles.badgeCritical : inc.status === "acknowledged" ? styles.badgeAccent : styles.badgeLive}`}>
-                      {inc.status}
-                    </span>
-                  </td>
-                  <td>
-                    <div className={styles.row} style={{ gap: 5 }}>
-                      <button
-                        type="button"
-                        className={`${styles.btn} ${styles.btnSm}`}
-                        disabled={inc.status !== "open"}
-                        onClick={() => updateIncident(inc.id, "acknowledged")}
-                      >
-                        Ack
-                      </button>
-                      <button
-                        type="button"
-                        className={`${styles.btn} ${styles.btnSm} ${styles.btnPrimary}`}
-                        disabled={inc.status === "resolved"}
-                        onClick={() => updateIncident(inc.id, "resolved")}
-                      >
-                        <CheckCircle2 size={10} /> Resolve
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        {!loading && incidents.length === 0 ? (
+          <div className={styles.panelBody} style={{ padding: "28px 18px" }}>
+            <div className={styles.muted}>0 open incidents — plant operating cleanly with no active alerts.</div>
+          </div>
+        ) : (
+          <div className={styles.tableWrap}>
+            <table className={styles.table}>
+              <thead>
+                <tr><th>Incident</th><th>Asset & Trigger</th><th>SAP Notification</th><th>Status</th><th>Lifecycle</th></tr>
+              </thead>
+              <tbody>
+                {incidents.map((inc) => (
+                  <tr key={inc.id}>
+                    <td>
+                      <strong className={styles.num}>{inc.id}</strong>
+                      <div className={styles.muted} style={{ fontSize: 11 }}>{inc.detectedAt}</div>
+                    </td>
+                    <td>
+                      <div style={{ fontWeight: 600 }}>{inc.title}</div>
+                      <div className={styles.muted} style={{ fontSize: 11.5 }}>
+                        {inc.assetId} · {inc.triggerReason}
+                        {inc.costPerHrInr > 0 ? ` · ${formatInr(inc.costPerHrInr)}/hr` : ""}
+                      </div>
+                    </td>
+                    <td className={styles.num}>{inc.sapNotificationId}</td>
+                    <td><span className={`${styles.badge} ${inc.status === "open" ? styles.badgeCritical : inc.status === "acknowledged" ? styles.badgeAccent : styles.badgeLive}`}>{inc.status}</span></td>
+                    <td>
+                      <div className={styles.row} style={{ gap: 5 }}>
+                        <button type="button" className={`${styles.btn} ${styles.btnSm}`} disabled={inc.status !== "open"} onClick={() => updateIncident(inc.id, "acknowledged")}>Ack</button>
+                        <button type="button" className={`${styles.btn} ${styles.btnSm} ${styles.btnPrimary}`} disabled={inc.status === "resolved"} onClick={() => updateIncident(inc.id, "resolved")}>
+                          <CheckCircle2 size={10} /> Resolve
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
-      {/* Multilingual Spoken Shift Handover Studio */}
       <div className={styles.splitMain}>
         <div className={styles.panel}>
           <div className={styles.panelHead}>
-            <h2 className={styles.panelTitle}><FileAudio2 size={13} /> Spoken Shift Handover Briefs</h2>
-            <span className={styles.badge}>TOKEN FACTORY + BULBUL</span>
+            <h2 className={styles.panelTitle}><FileAudio2 size={13} /> Shift Handover Log</h2>
           </div>
           <div className={styles.panelBody}>
-            <div className={styles.stack}>
-              {handovers.map((h) => (
-                <div key={h.id} style={{ border: "1px solid var(--t-rule)", padding: 14, background: "var(--t-subtle)" }}>
-                  <div className={styles.between} style={{ marginBottom: 6 }}>
-                    <div className={styles.row}>
-                      <strong className={styles.num}>{h.id}</strong>
-                      <span className={styles.badge}>{h.shiftFrom} → {h.shiftTo}</span>
-                      <span className={styles.badge}>{h.language}</span>
+            {!loading && handovers.length === 0 ? (
+              <div className={styles.muted}>No shift handovers recorded yet. Compose one on the right.</div>
+            ) : (
+              <div className={styles.stack}>
+                {handovers.map((h) => (
+                  <div key={h.id} style={{ border: "1px solid var(--t-rule)", padding: 14, background: "var(--t-subtle)" }}>
+                    <div className={styles.between} style={{ marginBottom: 6 }}>
+                      <div className={styles.row}>
+                        <strong className={styles.num}>{h.id}</strong>
+                        <span className={styles.badge}>{h.shiftFrom} → {h.shiftTo}</span>
+                        <span className={styles.badge}>{h.language}</span>
+                      </div>
+                      <span className={styles.muted}>{h.createdAt}</span>
                     </div>
-                    <span className={styles.muted}>{h.createdAt}</span>
+                    <p style={{ fontSize: 12.5, lineHeight: 1.5, margin: "6px 0" }}>{h.summary}</p>
+                    {h.audioBase64 && (
+                      <button type="button" className={`${styles.btn} ${styles.btnSm}`} onClick={() => setAudioUrl(`data:audio/wav;base64,${h.audioBase64}`)}>
+                        <Volume2 size={11} /> Play Audio
+                      </button>
+                    )}
                   </div>
-                  <p style={{ fontSize: 12.5, lineHeight: 1.5, margin: "6px 0 10px" }}>{h.summary}</p>
-                  <div className={styles.grid2} style={{ marginBottom: 10 }}>
-                    <div>
-                      <div className={styles.label}>Open Risks</div>
-                      <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12, lineHeight: 1.5 }}>
-                        {h.openRisks.map((r, i) => <li key={i}>{r}</li>)}
-                      </ul>
-                    </div>
-                    <div>
-                      <div className={styles.label}>Actions for Incoming Shift</div>
-                      <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12, lineHeight: 1.5 }}>
-                        {h.actionsNextShift.map((a, i) => <li key={i}>{a}</li>)}
-                      </ul>
-                    </div>
-                  </div>
-                  <div className={styles.between} style={{ flexWrap: "wrap" }}>
-                    <div className={styles.row} style={{ gap: 5 }}>
-                      <span className={styles.label} style={{ margin: 0 }}>Citations:</span>
-                      {h.citations.map((c) => <span key={c} className={styles.badge}>{c}</span>)}
-                    </div>
-                    <button
-                      type="button"
-                      className={`${styles.btn} ${styles.btnSm}`}
-                      onClick={() => setAudioUrl(h.audioBase64 ? `data:${h.audioMime ?? "audio/wav"};base64,${h.audioBase64}` : synthesizeToneWavDataUrl(0.65))}
-                    >
-                      <Volume2 size={11} /> Play Bulbul Audio
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
         <div className={styles.panel}>
           <div className={styles.panelHead}>
-            <h3 className={styles.panelTitle}><Radio size={13} /> Compose New Shift Brief</h3>
+            <h3 className={styles.panelTitle}><Radio size={13} /> Create Shift Handover</h3>
           </div>
           <div className={styles.panelBody}>
             <div className={styles.stack}>
+              <div className={styles.grid2}>
+                <div><label className={styles.label}>From Shift</label><input className={styles.input} value={fromShift} onChange={(e) => setFromShift(e.target.value)} /></div>
+                <div><label className={styles.label}>To Shift</label><input className={styles.input} value={toShift} onChange={(e) => setToShift(e.target.value)} /></div>
+              </div>
               <div>
-                <label className={styles.label}>Target Briefing Language</label>
+                <label className={styles.label}>Language</label>
                 <select className={styles.select} value={language} onChange={(e) => setLanguage(e.target.value)}>
-                  {SUPPORTED_LANGUAGES.map((l) => (
-                    <option key={l.code} value={l.code}>{l.label}</option>
-                  ))}
+                  {SUPPORTED_LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
                 </select>
               </div>
               <div>
-                <label className={styles.label}>Outgoing Supervisor Notes</label>
-                <textarea
-                  className={styles.textarea}
-                  value={shiftNote}
-                  onChange={(e) => setShiftNote(e.target.value)}
-                  placeholder="Optional observation for incoming shift (e.g. bearing kit staged near Line A gate)…"
-                />
+                <label className={styles.label}>Handover Summary / Notes (leave blank to auto-draft via Token Factory)</label>
+                <textarea className={styles.textarea} value={shiftNote} onChange={(e) => setShiftNote(e.target.value)} placeholder="Summarize open risks, maintenance progress, or leave empty to generate via AI…" />
               </div>
-              <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} disabled={briefBusy} onClick={handleGenerateBrief}>
-                <Volume2 size={13} /> {briefBusy ? "Generating Brief…" : "Generate Cited Brief + Audio"}
+              <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} disabled={briefBusy} onClick={handleCreateHandover}>
+                <Volume2 size={13} /> {briefBusy ? "Saving…" : shiftNote.trim() ? "Save Shift Handover" : "Generate AI Brief & Save"}
               </button>
-              {audioUrl && (
-                <div>
-                  <div className={styles.label}>Bulbul TTS Playback</div>
-                  <audio controls src={audioUrl} style={{ width: "100%", height: 34 }} />
-                </div>
-              )}
+              {audioUrl && <audio controls src={audioUrl} style={{ width: "100%", height: 34 }} />}
             </div>
           </div>
         </div>

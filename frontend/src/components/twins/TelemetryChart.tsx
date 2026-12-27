@@ -19,20 +19,23 @@ export default function TelemetryChart({ signal, height = 190 }: TelemetryChartP
   const plotH = height - padT - padB;
 
   const proj = signal.projected ?? [];
-  const allVals = [
-    signal.minExpected,
-    signal.maxExpected,
-    signal.warnLimit,
-    signal.critLimit,
-    ...signal.history.map((p) => p.value),
-    ...proj.flatMap((p) => [p.low, p.high]),
-  ];
+  const hasHistory = signal.history.length > 0;
+  const warnLimit = signal.warnLimit ?? signal.maxExpected;
+  const critLimit = signal.critLimit ?? signal.maxExpected;
+  const allVals = hasHistory
+    ? [
+        ...signal.history.map((p) => p.value),
+        ...(signal.warnLimit !== null ? [signal.warnLimit] : []),
+        ...(signal.critLimit !== null ? [signal.critLimit] : []),
+        ...proj.flatMap((p) => [p.low, p.high]),
+      ]
+    : [0, 100];
   const yMin = Math.min(...allVals) * 0.94;
   const yMax = Math.max(...allVals) * 1.04;
   const yRange = Math.max(0.001, yMax - yMin);
 
   const totalPts = signal.history.length + proj.length;
-  const xFor = (i: number) => padL + (totalPts <= 1 ? 0 : (i / (totalPts - 1)) * plotW);
+  const xFor = (i: number) => padL + (totalPts <= 1 ? plotW / 2 : (i / (totalPts - 1)) * plotW);
   const yFor = (v: number) => padT + plotH - ((v - yMin) / yRange) * plotH;
 
   const histPath = signal.history
@@ -59,9 +62,24 @@ export default function TelemetryChart({ signal, height = 190 }: TelemetryChartP
         ].join(" ")
       : "";
 
-  const warnY = yFor(signal.warnLimit);
-  const critY = yFor(signal.critLimit);
-  const latestBreach = signal.value >= signal.warnLimit;
+  const warnY = yFor(warnLimit);
+  const critY = yFor(critLimit);
+  const latestBreach = signal.value !== null && signal.warnLimit !== null && signal.value >= signal.warnLimit;
+
+  if (!hasHistory) {
+    return (
+      <div style={{ border: "1px solid var(--t-rule)", background: "var(--t-tile)", padding: "14px 12px" }}>
+        <div className={styles.between} style={{ marginBottom: 8 }}>
+          <strong style={{ fontSize: 12.5 }}>{signal.label}</strong>
+          <span className={styles.badge}>AWAITING TELEMETRY</span>
+        </div>
+        <div className={styles.muted} style={{ fontSize: 12 }}>
+          No live samples ingested yet for <span className={styles.num}>{signal.name}</span>.
+          {signal.value !== null ? ` Latest forecast EWMA: ${signal.value.toFixed(2)} ${signal.unit}.` : ""}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div style={{ border: "1px solid var(--t-rule)", background: "var(--t-tile)", padding: "10px 12px" }}>
@@ -74,7 +92,7 @@ export default function TelemetryChart({ signal, height = 190 }: TelemetryChartP
           {proj.length > 0 && <span className={styles.badge}>RUL FORECAST</span>}
         </div>
         <div className={styles.num} style={{ fontSize: 15, fontWeight: 650, color: latestBreach ? "var(--t-accent)" : "var(--t-ink)" }}>
-          {signal.value.toFixed(2)}{" "}
+          {signal.value !== null ? signal.value.toFixed(2) : "—"}{" "}
           <span className={styles.muted} style={{ fontSize: 11 }}>
             {signal.unit}
           </span>
@@ -107,12 +125,18 @@ export default function TelemetryChart({ signal, height = 190 }: TelemetryChartP
         })}
 
         {/* Limit lines */}
-        <line x1={padL} y1={warnY} x2={padL + plotW} y2={warnY} stroke="var(--t-accent)" strokeDasharray="4 3" strokeWidth="1" />
-        <text x={padL + 4} y={warnY - 3} fontSize="8.5" fontFamily="monospace" fill="var(--t-accent)">
-          WARN {signal.warnLimit}
-        </text>
+        {signal.warnLimit !== null && (
+          <>
+            <line x1={padL} y1={warnY} x2={padL + plotW} y2={warnY} stroke="var(--t-accent)" strokeDasharray="4 3" strokeWidth="1" />
+            <text x={padL + 4} y={warnY - 3} fontSize="8.5" fontFamily="monospace" fill="var(--t-accent)">
+              WARN {signal.warnLimit}
+            </text>
+          </>
+        )}
 
-        <line x1={padL} y1={critY} x2={padL + plotW} y2={critY} stroke="var(--t-ink)" strokeDasharray="2 3" strokeWidth="0.9" opacity="0.65" />
+        {signal.critLimit !== null && (
+          <line x1={padL} y1={critY} x2={padL + plotW} y2={critY} stroke="var(--t-ink)" strokeDasharray="2 3" strokeWidth="0.9" opacity="0.65" />
+        )}
 
         {/* Separator between observed and projected */}
         {proj.length > 0 && (
