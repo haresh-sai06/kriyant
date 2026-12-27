@@ -356,12 +356,13 @@ export function EnterpriseRibbon() {
     language,
     setLanguage,
     orgId,
-    setOrgId,
+    selectOrg,
     orgs,
     devRole,
     setDevRole,
     session,
-    apiSource,
+    apiOffline,
+    onboardingRequired,
     status,
     ribbonCollapsed,
     toggleRibbon,
@@ -398,21 +399,37 @@ export function EnterpriseRibbon() {
           <span className="ent-brand-sub">Industrial Intelligence OS</span>
         </Link>
 
-        {/* Org / Site Switcher */}
-        <label className="ent-site-pill" title="Active Organisation">
-          <Building2 size={12} />
-          <select
-            aria-label="Active organisation"
-            value={orgId}
-            onChange={(e) => setOrgId(e.target.value)}
+        {/* Org / Site Switcher or Honest Setup Required CTA */}
+        {orgs.length > 0 ? (
+          <label className="ent-site-pill" title="Active Organisation">
+            <Building2 size={12} />
+            <select
+              aria-label="Active organisation"
+              value={orgId}
+              onChange={(e) => selectOrg(e.target.value)}
+            >
+              {orgs.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : apiOffline ? (
+          <span className="ent-site-pill" style={{ borderColor: "rgba(224,108,108,0.45)", color: "#ff9d9d" }}>
+            <Building2 size={12} />
+            <span>API Offline</span>
+          </span>
+        ) : (
+          <Link
+            href="/organisation?mode=onboarding"
+            className="ent-site-pill"
+            style={{ borderColor: "rgba(255,149,98,0.5)", color: "#ffb18b", textDecoration: "none" }}
           >
-            {orgs.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.name}
-              </option>
-            ))}
-          </select>
-        </label>
+            <Sparkles size={12} />
+            <span>Setup Required</span>
+          </Link>
+        )}
 
         {/* Live Service Dots */}
         <div className="ent-titlebar-status" aria-label="Subsystem health">
@@ -579,8 +596,8 @@ export function EnterpriseRibbon() {
             </div>
           ))}
           <div className="ent-strip-meta">
-            <span className={`ent-badge ${apiSource === "live" ? "ok" : "warn"}`}>
-              {apiSource === "live" ? "LIVE API" : "DEMO STATE"}
+            <span className={`ent-badge ${apiOffline ? "crit" : onboardingRequired ? "warn" : "ok"}`}>
+              {apiOffline ? "API OFFLINE" : onboardingRequired ? "SETUP REQUIRED" : "LIVE API"}
             </span>
             <span>{session?.mode === "enterprise" ? "ENTERPRISE RBAC" : "LOCAL DEV"}</span>
           </div>

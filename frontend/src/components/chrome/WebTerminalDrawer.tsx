@@ -169,24 +169,9 @@ export function WebTerminalDrawer() {
     if (lower === "help") {
       append("sys", LOCAL_HELP);
     } else if (lower === "status") {
-      append(
-        "ok",
-        `org=${orgId} role=${devRole} mode=local_fallback\nedge_gateway=buffered(demo)  agent_service=offline  sap_odata=sandbox`
-      );
-    } else if (lower === "gateways") {
-      append("out", "gw-chn-01  online    10.24.12.14  buffer=14/250000\ngw-pnq-01  buffered  10.31.8.22   buffer=342/250000");
-    } else if (lower === "connectors") {
-      append("out", "conn-01 modbus_tcp  127.0.0.1:5020    connected\nconn-10 sap_api     127.0.0.1:8010    connected\nconn-02 opc_ua      10.24.12.41:4840  simulated");
-    } else if (lower === "incidents") {
-      append("out", "INC-2041  CRITICAL  M-12     spindle vibration > 7.5 mm/s (300s)  [QM-DRAFT-8041]\nINC-2039  MEDIUM    ROB-07   axis-3 torque drift approaching band");
-    } else if (lower.startsWith("kg impact")) {
-      const asset = trimmed.split(/\s+/)[2] || "M-12";
-      append(
-        "out",
-        `Blast Radius [${asset}]:\n  Downstream: ROB-07, CONV-02 (Line B)\n  Orders at risk: PO-9912, PO-9918 (~₹1.8L/hr downtime)\n  Spares: SKF-22220-E (2 in stock, SAP sandbox)`
-      );
+      append("err", `Core API WebSocket is unreachable (org=${orgId || "none"}, role=${devRole}). Start run_enterprise.py and click Reconnect.`);
     } else {
-      append("muted", `Local fallback does not execute '${trimmed}'. Start backend to attach live WS terminal.`);
+      append("muted", `Offline — cannot execute '${trimmed}' without a live backend WebSocket connection.`);
     }
   }
 

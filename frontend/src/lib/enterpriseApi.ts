@@ -1,11 +1,40 @@
 /* ═══════════════════════════════════════════════════════════════════════════
    KRIYANT ENTERPRISE API CLIENT (/v1/enterprise/*)
-   Typed fetch wrapper with Local Dev role/org headers & clean fallback state.
+   Zero hardcoded fake records. Returns real backend data or explicit offline state.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 const configuredOrigin = (process.env.NEXT_PUBLIC_API_BASE_URL || "").trim().replace(/\/$/, "");
 export const ENTERPRISE_API_BASE =
   configuredOrigin === "same-origin" ? "" : configuredOrigin || "http://127.0.0.1:8000";
+
+export const ACTIVE_ORG_STORAGE_KEY = "kriyant-active-org-id";
+export const DEV_ROLE_STORAGE_KEY = "kriyant-dev-role";
+export const ORG_CHANGED_EVENT = "kriyant-org-changed";
+
+export function dispatchOrgChanged(orgId: string, role: string) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(ORG_CHANGED_EVENT, { detail: { orgId, role } }));
+}
+
+export function getStoredOrgId(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return window.localStorage.getItem(ACTIVE_ORG_STORAGE_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function getStoredRole(): DevRoleId {
+  if (typeof window === "undefined") return "org_admin";
+  try {
+    const raw = window.localStorage.getItem(DEV_ROLE_STORAGE_KEY);
+    if (raw && DEV_ROLES.some((r) => r.id === raw)) return raw as DevRoleId;
+  } catch {
+    // ignore
+  }
+  return "org_admin";
+}
 
 export function getTerminalWsUrl(orgId: string, role: string): string {
   if (typeof window === "undefined") return "ws://127.0.0.1:8000/v1/enterprise/terminal/ws";
@@ -15,7 +44,9 @@ export function getTerminalWsUrl(orgId: string, role: string): string {
       : `${window.location.protocol}//${window.location.hostname}:8000`;
   const wsProto = base.startsWith("https") ? "wss" : "ws";
   const host = base.replace(/^https?:\/\//, "");
-  const params = new URLSearchParams({ org_id: orgId, role });
+  const params = new URLSearchParams();
+  if (orgId) params.set("org_id", orgId);
+  params.set("role", role);
   return `${wsProto}://${host}/v1/enterprise/terminal/ws?${params.toString()}`;
 }
 
@@ -45,9 +76,120 @@ export const DEV_ROLES = [
 
 export type DevRoleId = (typeof DEV_ROLES)[number]["id"];
 
+/** Canonical colon-delimited RBAC permissions shared with backend-core. */
+export const ALL_PERMISSIONS = [
+  "org:manage",
+  "hierarchy:write",
+  "twins:read",
+  "twins:write",
+  "connectors:manage",
+  "workflows:create",
+  "workflows:approve",
+  "incidents:manage",
+  "handovers:create",
+  "inventory:manage",
+  "audit:read",
+  "terminal:exec",
+] as const;
+
+export type PermissionKey = (typeof ALL_PERMISSIONS)[number];
+
+export const PROTOCOL_CATALOG = [
+  { id: "opc_ua", name: "OPC UA", category: "Industrial PLC", defaultPort: "4840" },
+  { id: "s7", name: "Siemens S7", category: "Industrial PLC", defaultPort: "102" },
+  { id: "mtconnect", name: "MTConnect", category: "CNC / Machining", defaultPort: "5000" },
+  { id: "modbus_rtu", name: "Modbus RTU", category: "Serial Fieldbus", defaultPort: "RS-485" },
+  { id: "modbus_tcp", name: "Modbus TCP", category: "Ethernet Fieldbus", defaultPort: "5020" },
+  { id: "mqtt", name: "MQTT Broker", category: "IIoT Pub/Sub", defaultPort: "1883" },
+  { id: "scada_opcua", name: "SCADA OPC UA", category: "Supervisory", defaultPort: "4841" },
+  { id: "iot_gateway", name: "IoT Gateway", category: "Edge Aggregator", defaultPort: "8443" },
+  { id: "csv_sql_rest", name: "CSV / SQL / REST", category: "Historian & Data", defaultPort: "HTTPS" },
+  { id: "sap_api", name: "SAP S/4HANA API", category: "ERP OData", defaultPort: "8010" },
+] as const;
+
+export const INDUSTRY_OPTIONS = [
+  "automotive",
+  "pharmaceutical",
+  "textile",
+  "food_processing",
+  "electronics",
+  "steel",
+  "energy",
+  "warehousing",
+] as const;
+
+/** Editable templates used ONLY inside the Onboarding Wizard (never returned as live DB data). */
+export const DEFAULT_ROLE_TEMPLATES: RoleRecord[] = [
+  {
+    id: "org_admin",
+    name: "Organisation Admin",
+    description: "Tenant onboarding, role matrix, approval policies, and audit visibility.",
+    permissions: [...ALL_PERMISSIONS],
+    is_system: true,
+  },
+  {
+    id: "engineer",
+    name: "Reliability Engineer",
+    description: "Approves operating limits, validates twin schemas, manages connectors.",
+    permissions: ["twins:read", "twins:write", "connectors:manage", "workflows:create", "audit:read", "terminal:exec"],
+  },
+  {
+    id: "supervisor",
+    name: "Shift Supervisor",
+    description: "Approves workflows (no self-approval), owns handovers and escalations.",
+    permissions: ["twins:read", "workflows:approve", "incidents:manage", "handovers:create", "inventory:manage", "audit:read"],
+  },
+  {
+    id: "technician",
+    name: "Maintenance Technician",
+    description: "Executes repairs, manages spare parts, logs Experience Twin lessons.",
+    permissions: ["twins:read", "incidents:manage", "inventory:manage"],
+  },
+  {
+    id: "operator",
+    name: "Line Operator",
+    description: "Read-only twin monitoring and multilingual voice rule drafting.",
+    permissions: ["twins:read", "workflows:create"],
+  },
+];
+
+export const DEFAULT_POLICY_TEMPLATES: ApprovalPolicy[] = [
+  {
+    id: "workflow_activation",
+    name: "Workflow Activation Gate",
+    resource: "enterprise_workflows",
+    required_roles: ["supervisor", "org_admin"],
+    min_approvers: 1,
+    no_self_approval: true,
+    enabled: true,
+    description: "Requires replay simulation pass and independent human approval before live monitoring.",
+  },
+  {
+    id: "limit_approval",
+    name: "Operating Limit Sign-Off",
+    resource: "machine_limits",
+    required_roles: ["engineer", "org_admin"],
+    min_approvers: 1,
+    no_self_approval: true,
+    enabled: true,
+    description: "AI proposals cannot write operating thresholds without engineer approval.",
+  },
+  {
+    id: "sap_notification_release",
+    name: "SAP Maintenance Ticket Release",
+    resource: "sap_notifications",
+    required_roles: ["supervisor", "technician", "org_admin"],
+    min_approvers: 1,
+    no_self_approval: false,
+    enabled: true,
+    description: "Proactive drift creates drafts only; release to SAP OData requires human confirmation.",
+  },
+];
+
+// ── Shared Types ─────────────────────────────────────────────────────────────
 export interface ApiResult<T> {
   data: T;
-  source: "live" | "demo";
+  offline: boolean;
   error?: string;
 }
 
@@ -57,6 +199,8 @@ export interface SessionInfo {
   display_name: string;
   role: string;
   org_id: string;
+  org_name?: string;
+  onboarding_required?: boolean;
   permissions: string[];
   safety_invariants: {
     ai_cannot_self_approve: true;
@@ -65,18 +209,21 @@ export interface SessionInfo {
   };
   auth_provider?: string;
   services?: {
-    core_api: "ok" | "offline";
-    edge_gateway: "ok" | "warn" | "offline";
-    agent_service: "ok" | "warn" | "offline";
-    sap_odata: "ok" | "warn" | "offline";
-    simulator: "ok" | "warn" | "offline";
+    core_api?: boolean | string;
+    edge_gateway?: string;
+    agent_service?: string;
+    sap_odata?: string;
+    sap_sandbox?: boolean | string;
+    simulator?: string;
   };
 }
 
 export interface OrganisationRecord {
   id: string;
+  slug?: string;
   name: string;
   industry: string;
+  region?: string;
   plant_count: number;
   asset_count: number;
   timezone: string;
@@ -186,6 +333,7 @@ export interface MachineSummary {
   primary_value: number;
   primary_unit: string;
   connector_protocol: string;
+  geometry_spec?: Record<string, unknown> | null;
 }
 
 export interface PredictionAlert {
@@ -193,7 +341,7 @@ export interface PredictionAlert {
   asset_id: string;
   asset_name: string;
   signal: string;
-  detector: "EWMA" | "CUSUM" | "Z-SCORE" | "EXCURSION";
+  detector: string;
   severity: "info" | "warn" | "crit";
   health_score: number;
   rul_hours: number;
@@ -230,553 +378,31 @@ export interface VoiceCommandResponse {
   transcript: string;
   readback: string;
   workflow_id?: string;
+  dag?: Record<string, unknown>;
+  rule_spec?: Record<string, unknown>;
   requires_approval?: boolean;
   safety_checks?: string[];
 }
 
-export const ALL_PERMISSIONS = [
-  "org.manage",
-  "hierarchy.write",
-  "connectors.manage",
-  "twins.read",
-  "twins.limits.approve",
-  "workflows.draft",
-  "workflows.approve",
-  "incidents.ack",
-  "incidents.resolve",
-  "handovers.publish",
-  "inventory.sap_draft",
-  "audit.read",
-  "terminal.ops_cli",
-] as const;
-
-export const PROTOCOL_CATALOG = [
-  { id: "opc_ua", name: "OPC UA", category: "Industrial PLC", defaultPort: "4840" },
-  { id: "s7", name: "Siemens S7", category: "Industrial PLC", defaultPort: "102" },
-  { id: "mtconnect", name: "MTConnect", category: "CNC / Machining", defaultPort: "5000" },
-  { id: "modbus_rtu", name: "Modbus RTU", category: "Serial Fieldbus", defaultPort: "RS-485" },
-  { id: "modbus_tcp", name: "Modbus TCP", category: "Ethernet Fieldbus", defaultPort: "5020" },
-  { id: "mqtt", name: "MQTT Broker", category: "IIoT Pub/Sub", defaultPort: "1883" },
-  { id: "scada_opcua", name: "SCADA OPC UA", category: "Supervisory", defaultPort: "4841" },
-  { id: "iot_gateway", name: "IoT Gateway", category: "Edge Aggregator", defaultPort: "8443" },
-  { id: "csv_sql_rest", name: "CSV / SQL / REST", category: "Historian & Data", defaultPort: "HTTPS" },
-  { id: "sap_api", name: "SAP S/4HANA API", category: "ERP OData", defaultPort: "8010" },
-] as const;
-
-// ── Realistic Demo Fallback Seed (used ONLY when API is unreachable) ─────────
-export const DEMO_ORGS: OrganisationRecord[] = [
-  {
-    id: "org-chennai-auto",
-    name: "Kriyant Automotive India",
-    industry: "automotive",
-    plant_count: 2,
-    asset_count: 9,
-    timezone: "Asia/Kolkata",
-    mode: "local_dev",
-    default_language: "ta-IN",
-  },
-  {
-    id: "org-pune-pharma",
-    name: "Sahyadri Bio & Electronics",
-    industry: "pharmaceutical",
-    plant_count: 1,
-    asset_count: 5,
-    timezone: "Asia/Kolkata",
-    mode: "local_dev",
-    default_language: "mr-IN",
-  },
-];
-
-export const DEMO_HIERARCHY: HierarchyNode[] = [
-  {
-    id: "org-chennai-auto",
-    org_id: "org-chennai-auto",
-    parent_id: null,
-    node_type: "org",
-    name: "Kriyant Automotive India",
-    code: "KAI-IND",
-    industry: "automotive",
-    status: "ok",
-    children: [
-      {
-        id: "fac-chennai",
-        org_id: "org-chennai-auto",
-        parent_id: "org-chennai-auto",
-        node_type: "factory",
-        name: "Chennai Stamping & Assembly Plant",
-        code: "CHN-01",
-        status: "warn",
-        children: [
-          {
-            id: "dept-stamping",
-            org_id: "org-chennai-auto",
-            parent_id: "fac-chennai",
-            node_type: "department",
-            name: "Press & Stamping",
-            code: "DEPT-STP",
-            status: "warn",
-            children: [
-              {
-                id: "line-b",
-                org_id: "org-chennai-auto",
-                parent_id: "dept-stamping",
-                node_type: "line",
-                name: "Line B — Body Panels",
-                code: "LINE-B",
-                status: "warn",
-                children: [
-                  {
-                    id: "ws-b1",
-                    org_id: "org-chennai-auto",
-                    parent_id: "line-b",
-                    node_type: "workstation",
-                    name: "Stamping Bay B1",
-                    code: "WS-B1",
-                    status: "crit",
-                    children: [
-                      {
-                        id: "M-12",
-                        org_id: "org-chennai-auto",
-                        parent_id: "ws-b1",
-                        node_type: "asset",
-                        name: "Hydraulic Spindle Press M-12",
-                        code: "M-12",
-                        status: "crit",
-                      },
-                    ],
-                  },
-                  {
-                    id: "ws-b2",
-                    org_id: "org-chennai-auto",
-                    parent_id: "line-b",
-                    node_type: "workstation",
-                    name: "Machining Cell B2",
-                    code: "WS-B2",
-                    status: "ok",
-                    children: [
-                      {
-                        id: "CNC-04",
-                        org_id: "org-chennai-auto",
-                        parent_id: "ws-b2",
-                        node_type: "asset",
-                        name: "5-Axis CNC Mill CNC-04",
-                        code: "CNC-04",
-                        status: "ok",
-                      },
-                    ],
-                  },
-                  {
-                    id: "ws-b3",
-                    org_id: "org-chennai-auto",
-                    parent_id: "line-b",
-                    node_type: "workstation",
-                    name: "Weld & Transfer Cell",
-                    code: "WS-B3",
-                    status: "warn",
-                    children: [
-                      {
-                        id: "ROB-07",
-                        org_id: "org-chennai-auto",
-                        parent_id: "ws-b3",
-                        node_type: "asset",
-                        name: "6-Axis Weld Robot ROB-07",
-                        code: "ROB-07",
-                        status: "warn",
-                      },
-                      {
-                        id: "CONV-02",
-                        org_id: "org-chennai-auto",
-                        parent_id: "ws-b3",
-                        node_type: "asset",
-                        name: "Main Transfer Conveyor CONV-02",
-                        code: "CONV-02",
-                        status: "ok",
-                      },
-                    ],
-                  },
-                ],
-              },
-            ],
-          },
-          {
-            id: "wh-spares",
-            org_id: "org-chennai-auto",
-            parent_id: "fac-chennai",
-            node_type: "warehouse",
-            name: "Central MRO Spares Store",
-            code: "WH-MRO-01",
-            status: "ok",
-          },
-        ],
-      },
-      {
-        id: "fac-pune",
-        org_id: "org-chennai-auto",
-        parent_id: "org-chennai-auto",
-        node_type: "factory",
-        name: "Pune Thermal & Process Facility",
-        code: "PNQ-02",
-        status: "ok",
-        children: [
-          {
-            id: "dept-heat",
-            org_id: "org-chennai-auto",
-            parent_id: "fac-pune",
-            node_type: "department",
-            name: "Heat Treatment & Utilities",
-            code: "DEPT-HT",
-            status: "ok",
-            children: [
-              {
-                id: "FUR-01",
-                org_id: "org-chennai-auto",
-                parent_id: "dept-heat",
-                node_type: "asset",
-                name: "Annealing Furnace FUR-01",
-                code: "FUR-01",
-                status: "ok",
-              },
-              {
-                id: "TRB-03",
-                org_id: "org-chennai-auto",
-                parent_id: "dept-heat",
-                node_type: "asset",
-                name: "Power Recovery Turbine TRB-03",
-                code: "TRB-03",
-                status: "ok",
-              },
-            ],
-          },
-        ],
-      },
-    ],
-  },
-];
-
-export const DEMO_MACHINES: MachineSummary[] = [
-  {
-    id: "M-12",
-    code: "M-12",
-    name: "Hydraulic Spindle Press",
-    archetype: "press",
-    site: "Chennai",
-    line: "Line B",
-    status: "critical",
-    health_score: 54,
-    rul_hours: 18.4,
-    rul_confidence_low: 14,
-    rul_confidence_high: 23,
-    primary_signal: "spindle_vibration",
-    primary_value: 8.72,
-    primary_unit: "mm/s",
-    connector_protocol: "modbus_tcp",
-  },
-  {
-    id: "ROB-07",
-    code: "ROB-07",
-    name: "6-Axis Weld Robot",
-    archetype: "robot",
-    site: "Chennai",
-    line: "Line B",
-    status: "warning",
-    health_score: 71,
-    rul_hours: 62.0,
-    rul_confidence_low: 48,
-    rul_confidence_high: 76,
-    primary_signal: "joint_torque",
-    primary_value: 146.5,
-    primary_unit: "Nm",
-    connector_protocol: "opc_ua",
-  },
-  {
-    id: "CNC-04",
-    code: "CNC-04",
-    name: "5-Axis CNC Mill",
-    archetype: "cnc",
-    site: "Chennai",
-    line: "Line B",
-    status: "healthy",
-    health_score: 92,
-    rul_hours: 410.0,
-    primary_signal: "spindle_temp",
-    primary_value: 46.2,
-    primary_unit: "°C",
-    connector_protocol: "mtconnect",
-  },
-  {
-    id: "CONV-02",
-    code: "CONV-02",
-    name: "Main Transfer Conveyor",
-    archetype: "conveyor",
-    site: "Chennai",
-    line: "Line B",
-    status: "healthy",
-    health_score: 88,
-    rul_hours: 295.0,
-    primary_signal: "belt_current",
-    primary_value: 14.8,
-    primary_unit: "A",
-    connector_protocol: "s7",
-  },
-  {
-    id: "RX-09",
-    code: "RX-09",
-    name: "Jacketed Batch Reactor",
-    archetype: "reactor",
-    site: "Pune",
-    line: "Line P1",
-    status: "healthy",
-    health_score: 94,
-    rul_hours: 520.0,
-    primary_signal: "vessel_pressure",
-    primary_value: 2.38,
-    primary_unit: "bar",
-    connector_protocol: "scada_opcua",
-  },
-  {
-    id: "FUR-01",
-    code: "FUR-01",
-    name: "Annealing Furnace",
-    archetype: "furnace",
-    site: "Pune",
-    line: "Heat Treat",
-    status: "warning",
-    health_score: 76,
-    rul_hours: 112.0,
-    primary_signal: "core_temp",
-    primary_value: 842.0,
-    primary_unit: "°C",
-    connector_protocol: "mqtt",
-  },
-  {
-    id: "TRB-03",
-    code: "TRB-03",
-    name: "Recovery Turbine",
-    archetype: "turbine",
-    site: "Pune",
-    line: "Utilities",
-    status: "healthy",
-    health_score: 91,
-    rul_hours: 388.0,
-    primary_signal: "rpm",
-    primary_value: 2998,
-    primary_unit: "rpm",
-    connector_protocol: "iot_gateway",
-  },
-  {
-    id: "LOOM-11",
-    code: "LOOM-11",
-    name: "Air-Jet Loom Unit",
-    archetype: "loom",
-    site: "Chennai",
-    line: "Trim Cell",
-    status: "healthy",
-    health_score: 86,
-    rul_hours: 240.0,
-    primary_signal: "tension_kn",
-    primary_value: 4.1,
-    primary_unit: "kN",
-    connector_protocol: "modbus_rtu",
-  },
-];
-
-export const DEMO_PREDICTIONS: PredictionAlert[] = [
-  {
-    id: "pred-01",
-    asset_id: "M-12",
-    asset_name: "Hydraulic Spindle Press M-12",
-    signal: "spindle_vibration",
-    detector: "CUSUM",
-    severity: "crit",
-    health_score: 54,
-    rul_hours: 18.4,
-    summary: "Sustained bearing drift (+3.8σ over baseline). Proactive draft SAP ticket prepared.",
-    sap_draft_id: "QM-DRAFT-8041",
-    detected_at: "2026-12-27T05:48:00.000Z",
-  },
-  {
-    id: "pred-02",
-    asset_id: "ROB-07",
-    asset_name: "6-Axis Weld Robot ROB-07",
-    signal: "joint_torque",
-    detector: "EWMA",
-    severity: "warn",
-    health_score: 71,
-    rul_hours: 62.0,
-    summary: "Axis-3 harmonic drive torque trending up 9% across last 4 shifts.",
-    detected_at: "2026-12-27T05:12:00.000Z",
-  },
-  {
-    id: "pred-03",
-    asset_id: "FUR-01",
-    asset_name: "Annealing Furnace FUR-01",
-    signal: "core_temp",
-    detector: "Z-SCORE",
-    severity: "warn",
-    health_score: 76,
-    rul_hours: 112.0,
-    summary: "Minor thermocouple oscillation in zone 2 during ramp-down.",
-    detected_at: "2026-12-27T04:25:00.000Z",
-  },
-];
-
-export const DEMO_INCIDENTS: IncidentSummary[] = [
-  {
-    id: "INC-2041",
-    asset_id: "M-12",
-    title: "M-12 spindle vibration breached 7.5 mm/s for 300s",
-    severity: "critical",
-    status: "open",
-    sap_notification_id: "QM-DRAFT-8041",
-    owner: "Ravi Kumar",
-    created_at: "2026-12-27T05:46:00.000Z",
-  },
-  {
-    id: "INC-2039",
-    asset_id: "ROB-07",
-    title: "Axis-3 torque drift approaching upper control band",
-    severity: "medium",
-    status: "acknowledged",
-    sap_notification_id: "QM-8038",
-    owner: "Meena S.",
-    created_at: "2026-12-27T03:00:00.000Z",
-  },
-];
-
-export const DEMO_GATEWAYS: EdgeGateway[] = [
-  {
-    id: "gw-chn-01",
-    name: "Chennai Line-B Edge Box",
-    site: "Chennai Stamping Plant",
-    status: "online",
-    ip_address: "10.24.12.14",
-    firmware: "kriyant-edge/2.4.1",
-    uptime_pct: 99.94,
-    connectors_active: 6,
-    last_sync_at: "2026-12-27T05:59:52.000Z",
-    buffer: {
-      engine: "SQLite WAL",
-      buffered_rows: 14,
-      max_rows: 250000,
-      disk_mb: 18.2,
-      outage_simulated: false,
-    },
-  },
-  {
-    id: "gw-pnq-01",
-    name: "Pune Process Edge Box",
-    site: "Pune Thermal Facility",
-    status: "buffered",
-    ip_address: "10.31.8.22",
-    firmware: "kriyant-edge/2.4.1",
-    uptime_pct: 99.71,
-    connectors_active: 4,
-    last_sync_at: "2026-12-27T05:59:18.000Z",
-    buffer: {
-      engine: "SQLite WAL",
-      buffered_rows: 342,
-      max_rows: 250000,
-      disk_mb: 24.8,
-      outage_simulated: false,
-    },
-  },
-];
-
-export const DEMO_CONNECTORS: UniversalConnector[] = [
-  { id: "conn-01", gateway_id: "gw-chn-01", name: "Line-B Press PLC (Sim)", protocol: "modbus_tcp", endpoint: "tcp://127.0.0.1:5020", status: "connected", poll_interval_ms: 1000, signals_mapped: 18, mode: "live", last_poll_at: "2026-12-27T05:59:55.000Z" },
-  { id: "conn-02", gateway_id: "gw-chn-01", name: "Weld Cell OPC UA", protocol: "opc_ua", endpoint: "opc.tcp://10.24.12.41:4840", status: "simulated", poll_interval_ms: 1500, signals_mapped: 24, mode: "simulated", last_poll_at: "2026-12-27T05:59:55.000Z" },
-  { id: "conn-03", gateway_id: "gw-chn-01", name: "CNC-04 MTConnect Agent", protocol: "mtconnect", endpoint: "http://10.24.12.52:5000", status: "simulated", poll_interval_ms: 2000, signals_mapped: 12, mode: "simulated", last_poll_at: "2026-12-27T05:59:55.000Z" },
-  { id: "conn-04", gateway_id: "gw-chn-01", name: "Conveyor S7-1500", protocol: "s7", endpoint: "s7://10.24.12.60:102/rack0/slot1", status: "simulated", poll_interval_ms: 1000, signals_mapped: 9, mode: "simulated", last_poll_at: "2026-12-27T05:59:55.000Z" },
-  { id: "conn-05", gateway_id: "gw-chn-01", name: "Loom RS-485 Fieldbus", protocol: "modbus_rtu", endpoint: "serial:///dev/ttyUSB0@9600", status: "simulated", poll_interval_ms: 2500, signals_mapped: 6, mode: "simulated", last_poll_at: "2026-12-27T05:59:55.000Z" },
-  { id: "conn-06", gateway_id: "gw-pnq-01", name: "Plant MQTT Broker", protocol: "mqtt", endpoint: "mqtt://10.31.8.10:1883/kriyant/#", status: "connected", poll_interval_ms: 500, signals_mapped: 31, mode: "simulated", last_poll_at: "2026-12-27T05:59:55.000Z" },
-  { id: "conn-07", gateway_id: "gw-pnq-01", name: "Ignition SCADA Feed", protocol: "scada_opcua", endpoint: "opc.tcp://10.31.8.15:4841", status: "simulated", poll_interval_ms: 2000, signals_mapped: 40, mode: "simulated", last_poll_at: "2026-12-27T05:59:55.000Z" },
-  { id: "conn-08", gateway_id: "gw-pnq-01", name: "Turbine IoT Gateway", protocol: "iot_gateway", endpoint: "https://edge-hub.local:8443/v1", status: "simulated", poll_interval_ms: 3000, signals_mapped: 14, mode: "simulated", last_poll_at: "2026-12-27T05:59:55.000Z" },
-  { id: "conn-09", gateway_id: "gw-chn-01", name: "Historian SQL / REST", protocol: "csv_sql_rest", endpoint: "https://historian.internal/api/tags", status: "simulated", poll_interval_ms: 10000, signals_mapped: 22, mode: "simulated", last_poll_at: "2026-12-27T05:59:55.000Z" },
-  { id: "conn-10", gateway_id: "gw-chn-01", name: "SAP S/4HANA OData", protocol: "sap_api", endpoint: "http://127.0.0.1:8010/sap/opu/odata/sap", status: "connected", poll_interval_ms: 15000, signals_mapped: 11, mode: "live", last_poll_at: "2026-12-27T05:59:55.000Z" },
-];
-
-export const DEMO_ROLES: RoleRecord[] = [
-  {
-    id: "org_admin",
-    name: "Organisation Admin",
-    description: "Tenant onboarding, role matrix, approval policies, and audit visibility.",
-    permissions: [...ALL_PERMISSIONS],
-    is_system: true,
-  },
-  {
-    id: "engineer",
-    name: "Reliability Engineer",
-    description: "Approves operating limits, validates Industry Adaptation schemas, manages connectors.",
-    permissions: ["connectors.manage", "twins.read", "twins.limits.approve", "workflows.draft", "audit.read", "terminal.ops_cli"],
-  },
-  {
-    id: "supervisor",
-    name: "Shift Supervisor",
-    description: "Approves workflows (no self-approval), owns handovers and escalations.",
-    permissions: ["twins.read", "workflows.approve", "incidents.ack", "incidents.resolve", "handovers.publish", "inventory.sap_draft", "audit.read"],
-  },
-  {
-    id: "technician",
-    name: "Maintenance Technician",
-    description: "Executes repairs, checks SAP spare stock, logs Experience Twin lessons.",
-    permissions: ["twins.read", "incidents.ack", "incidents.resolve", "inventory.sap_draft"],
-  },
-  {
-    id: "operator",
-    name: "Line Operator",
-    description: "Read-only twin monitoring and multilingual voice rule drafting.",
-    permissions: ["twins.read", "workflows.draft", "incidents.ack"],
-  },
-];
-
-export const DEMO_POLICIES: ApprovalPolicy[] = [
-  {
-    id: "pol-wf-activate",
-    name: "Workflow Activation Gate",
-    resource: "enterprise_workflows",
-    required_roles: ["supervisor", "org_admin"],
-    min_approvers: 1,
-    no_self_approval: true,
-    enabled: true,
-    description: "Requires replay pass and independent human approval before live monitoring.",
-  },
-  {
-    id: "pol-limit-change",
-    name: "Operating Limit Sign-Off",
-    resource: "machine_limits",
-    required_roles: ["engineer"],
-    min_approvers: 1,
-    no_self_approval: true,
-    enabled: true,
-    description: "AI proposals cannot write operating thresholds without engineer signature.",
-  },
-  {
-    id: "pol-sap-release",
-    name: "SAP Maintenance Ticket Release",
-    resource: "sap_notifications",
-    required_roles: ["supervisor", "technician"],
-    min_approvers: 1,
-    no_self_approval: false,
-    enabled: true,
-    description: "Proactive drift creates drafts only; release to SAP OData requires confirmation.",
-  },
-];
-
-export const DEMO_AUDIT: AuditEntry[] = [
-  { id: "aud-101", timestamp: "2026-12-27T05:56:00.000Z", actor: "governance-agent", role: "system", org_id: "org-chennai-auto", action: "policy.block_plc_write", resource: "M-12/spindle", outcome: "blocked", details: "Blocked write attempt; safety invariant plc_write_forbidden enforced." },
-  { id: "aud-102", timestamp: "2026-12-27T05:48:00.000Z", actor: "predictive-engine", role: "system", org_id: "org-chennai-auto", action: "sap.draft_created", resource: "QM-DRAFT-8041", outcome: "pending", details: "High-confidence CUSUM bearing drift on M-12 (RUL 18.4h)." },
-  { id: "aud-103", timestamp: "2026-12-27T05:24:00.000Z", actor: "shift-lead-a", role: "supervisor", org_id: "org-chennai-auto", action: "workflow.approve", resource: "wf-m12-vib-v3", outcome: "allowed", details: "Approved after 3/3 replay simulation scenarios passed." },
-  { id: "aud-104", timestamp: "2026-12-27T04:30:00.000Z", actor: "ananya.eng", role: "engineer", org_id: "org-chennai-auto", action: "limits.approve", resource: "M-12/spindle_vibration", outcome: "allowed", details: "Signed off 7.5 mm/s sustained threshold (300s window)." },
-  { id: "aud-105", timestamp: "2026-12-27T03:20:00.000Z", actor: "ravi.tech", role: "technician", org_id: "org-chennai-auto", action: "workflow.self_approve_attempt", resource: "wf-rob07-torque-v1", outcome: "blocked", details: "Denied by ai_cannot_self_approve / no_self_approval policy." },
-];
+export interface SynthesizedMachine {
+  asset_code: string;
+  name: string;
+  industry?: string;
+  archetype: string;
+  floor_position?: [number, number];
+  geometry_spec?: Record<string, unknown>;
+  recommended_signals?: Array<{ name: string; unit: string; normal_range?: unknown; proposed_limit?: unknown; limit_status?: string }>;
+  connector_hint?: Record<string, unknown>;
+  kg_links?: Record<string, unknown>;
+}
 
 // ── Core Request Helper ──────────────────────────────────────────────────────
 function getAuthHeaders(orgId?: string, role?: string): HeadersInit {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (typeof window !== "undefined") {
-    const resolvedOrg = orgId || window.localStorage.getItem("kriyant-org-id") || "org-chennai-auto";
-    const resolvedRole = role || window.localStorage.getItem("kriyant-dev-role") || "org_admin";
-    headers["X-Org-Id"] = resolvedOrg;
+    const resolvedOrg = orgId !== undefined ? orgId : getStoredOrgId();
+    const resolvedRole = role || getStoredRole();
+    if (resolvedOrg) headers["X-Org-Id"] = resolvedOrg;
     headers["X-Dev-Role"] = resolvedRole;
   }
   return headers;
@@ -788,7 +414,7 @@ export async function enterpriseFetch<T>(
 ): Promise<T> {
   const { orgId, role, ...rest } = init || {};
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 5000);
+  const timeout = setTimeout(() => controller.abort(), 8000);
   try {
     const res = await fetch(`${ENTERPRISE_API_BASE}${path}`, {
       ...rest,
@@ -804,7 +430,9 @@ export async function enterpriseFetch<T>(
       let msg = `API error (${res.status})`;
       try {
         const body = await res.json();
-        if (body?.detail) msg = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+        if (body?.detail) {
+          msg = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+        }
       } catch {
         // ignore parse failure
       }
@@ -816,18 +444,15 @@ export async function enterpriseFetch<T>(
   }
 }
 
-async function withFallback<T>(
-  fn: () => Promise<T>,
-  fallback: T
-): Promise<ApiResult<T>> {
+async function wrapResult<T>(fn: () => Promise<T>, empty: T): Promise<ApiResult<T>> {
   try {
     const data = await fn();
-    return { data, source: "live" };
+    return { data, offline: false };
   } catch (err) {
     return {
-      data: fallback,
-      source: "demo",
-      error: err instanceof Error ? err.message : "Backend unreachable",
+      data: empty,
+      offline: true,
+      error: err instanceof Error ? err.message : "Backend API unreachable",
     };
   }
 }
@@ -856,20 +481,20 @@ function normalizeGateway(raw: Record<string, unknown>): EdgeGateway {
       ? "buffered"
       : "online";
   return {
-    id: String(raw.id ?? "gw-unknown"),
+    id: String(raw.id ?? "gw"),
     name: String(raw.name ?? raw.id ?? "Edge Gateway"),
     site: String(raw.site ?? raw.site_id ?? raw.zone ?? "Plant Site"),
     status,
     ip_address: String(raw.ip_address ?? raw.endpoint_url ?? "127.0.0.1:8040"),
     firmware: String(raw.firmware ?? raw.software_version ?? "kriyant-edge/2.4"),
     uptime_pct: Number(raw.uptime_pct ?? 99.9),
-    connectors_active: Number(raw.connectors_active ?? 1),
+    connectors_active: Number(raw.connectors_active ?? 0),
     last_sync_at: String(raw.last_sync_at ?? raw.last_heartbeat_at ?? ""),
     buffer: {
       engine: String(bufObj?.engine ?? "SQLite WAL"),
       buffered_rows: bufferedRows,
       max_rows: maxRows,
-      disk_mb: Number(bufObj?.disk_mb ?? Math.max(0.5, bufferedRows * 0.002).toFixed(1)),
+      disk_mb: Number(bufObj?.disk_mb ?? Math.max(0.1, bufferedRows * 0.002).toFixed(1)),
       outage_simulated: outage,
     },
   };
@@ -895,7 +520,7 @@ function normalizeConnector(raw: Record<string, unknown>): UniversalConnector {
       : "simulated";
   return {
     id: String(raw.id ?? "conn"),
-    gateway_id: String(raw.gateway_id ?? "gw-01"),
+    gateway_id: String(raw.gateway_id ?? ""),
     name: String(raw.name ?? raw.id ?? "Connector"),
     protocol: proto,
     endpoint: String(raw.endpoint ?? ""),
@@ -919,7 +544,7 @@ function normalizeAudit(raw: Record<string, unknown>): AuditEntry {
   const resId = raw.resource_id ? String(raw.resource_id) : "";
   const resource = raw.resource ? String(raw.resource) : [resType, resId].filter(Boolean).join("/") || "system";
   return {
-    id: String(raw.id ?? `aud-${Math.random().toString(36).slice(2, 8)}`),
+    id: String(raw.id ?? "aud"),
     timestamp: String(raw.timestamp ?? raw.created_at ?? ""),
     actor: String(raw.actor ?? "system"),
     role: String(raw.role ?? "system"),
@@ -932,9 +557,10 @@ function normalizeAudit(raw: Record<string, unknown>): AuditEntry {
 }
 
 function normalizeRole(raw: Record<string, unknown>): RoleRecord {
+  const key = String(raw.role_key ?? raw.id ?? "role");
   return {
-    id: String(raw.id ?? raw.role_key ?? "role"),
-    name: String(raw.name ?? raw.display_name ?? raw.role_key ?? "Role"),
+    id: key,
+    name: String(raw.display_name ?? raw.name ?? key),
     description: String(raw.description ?? ""),
     permissions: Array.isArray(raw.permissions) ? raw.permissions.map(String) : [],
     is_system: Boolean(raw.is_system),
@@ -943,22 +569,24 @@ function normalizeRole(raw: Record<string, unknown>): RoleRecord {
 
 function normalizePolicy(raw: Record<string, unknown>): ApprovalPolicy {
   return {
-    id: String(raw.id ?? raw.policy_key ?? "policy"),
+    id: String(raw.policy_key ?? raw.id ?? "policy"),
     name: String(raw.name ?? raw.policy_key ?? "Policy"),
-    resource: String(raw.resource ?? raw.resource_type ?? "workflow"),
+    resource: String(raw.resource_type ?? raw.resource ?? raw.action_type ?? "workflow"),
     required_roles: Array.isArray(raw.required_roles) ? raw.required_roles.map(String) : [],
-    min_approvers: Number(raw.min_approvers ?? 1),
+    min_approvers: Number(raw.min_approvers ?? raw.min_approvals ?? 1),
     no_self_approval: Boolean(raw.no_self_approval ?? raw.prevent_self_approval ?? true),
     enabled: Boolean(raw.enabled ?? true),
-    description: String(raw.description ?? "Requires policy approval before activation."),
+    description: String(raw.description ?? "Requires independent approval before execution."),
   };
 }
 
 function normalizeOrg(raw: Record<string, unknown>): OrganisationRecord {
   return {
-    id: String(raw.id ?? "org-default"),
+    id: String(raw.id ?? ""),
+    slug: raw.slug ? String(raw.slug) : undefined,
     name: String(raw.name ?? raw.id ?? "Organisation"),
-    industry: String(raw.industry ?? "automotive"),
+    industry: String(raw.industry ?? "manufacturing"),
+    region: raw.region ? String(raw.region) : undefined,
     plant_count: Number(raw.plant_count ?? 1),
     asset_count: Number(raw.asset_count ?? 0),
     timezone: String(raw.timezone ?? "Asia/Kolkata"),
@@ -971,9 +599,11 @@ function normalizeMachine(raw: Record<string, unknown>): MachineSummary {
   const forecasts = Array.isArray(raw.forecasts) ? (raw.forecasts as Array<Record<string, unknown>>) : [];
   const fc = forecasts[0];
   const props = (raw.properties && typeof raw.properties === "object" ? raw.properties : {}) as Record<string, unknown>;
-  const health = Number(raw.health_score ?? fc?.health_score ?? 88);
-  const rul = Number(raw.rul_hours ?? fc?.rul_hours ?? 240);
-  const rawStatus = String(raw.status ?? fc?.severity ?? (health < 65 ? "critical" : health < 82 ? "warning" : "healthy")).toLowerCase();
+  const health = Number(raw.health_score ?? fc?.health_score ?? 100);
+  const rul = Number(raw.rul_hours ?? fc?.rul_hours ?? 0);
+  const rawStatus = String(
+    raw.status ?? fc?.severity ?? (health < 65 ? "critical" : health < 82 ? "warning" : "healthy")
+  ).toLowerCase();
   const status: MachineSummary["status"] =
     rawStatus === "critical" || rawStatus === "crit" || rawStatus === "fault"
       ? "critical"
@@ -985,17 +615,18 @@ function normalizeMachine(raw: Record<string, unknown>): MachineSummary {
     code: String(raw.code ?? props.asset_code ?? raw.id ?? "ASSET"),
     name: String(raw.name ?? raw.label ?? raw.id ?? "Asset"),
     archetype: String(raw.archetype ?? props.archetype ?? "press"),
-    site: String(raw.site ?? raw.site_id ?? "Site 1"),
-    line: String(raw.line ?? raw.line_id ?? "Line A"),
+    site: String(raw.site ?? raw.site_id ?? ""),
+    line: String(raw.line ?? raw.line_id ?? ""),
     status,
     health_score: Math.round(health),
     rul_hours: Number(rul.toFixed(1)),
     rul_confidence_low: fc?.rul_low_hours != null ? Number(fc.rul_low_hours) : undefined,
     rul_confidence_high: fc?.rul_high_hours != null ? Number(fc.rul_high_hours) : undefined,
-    primary_signal: String(raw.primary_signal ?? fc?.signal_name ?? "vibration"),
+    primary_signal: String(raw.primary_signal ?? fc?.signal_name ?? "telemetry"),
     primary_value: Number(raw.primary_value ?? props.last_value ?? 0),
     primary_unit: String(raw.primary_unit ?? ""),
-    connector_protocol: String(raw.connector_protocol ?? props.protocol ?? "modbus_tcp"),
+    connector_protocol: String(raw.connector_protocol ?? props.protocol ?? "unlinked"),
+    geometry_spec: (raw.geometry_spec as Record<string, unknown> | null) ?? null,
   };
 }
 
@@ -1005,21 +636,25 @@ function normalizePrediction(raw: Record<string, unknown>): PredictionAlert {
     sevRaw === "critical" || sevRaw === "crit" ? "crit" : sevRaw === "info" || sevRaw === "ok" ? "info" : "warn";
   const signal = String(raw.signal ?? raw.signal_name ?? "telemetry");
   const rul = Number(raw.rul_hours ?? 0);
-  const health = Number(raw.health_score ?? 80);
+  const health = Number(raw.health_score ?? 0);
   return {
     id: String(raw.id ?? `${raw.asset_id}-${signal}`),
-    asset_id: String(raw.asset_id ?? "asset"),
-    asset_name: String(raw.asset_name ?? raw.asset_id ?? "Asset"),
+    asset_id: String(raw.asset_id ?? ""),
+    asset_name: String(raw.asset_name ?? raw.asset_id ?? ""),
     signal,
-    detector: String(raw.detector ?? raw.estimator ?? "CUSUM").toUpperCase() as PredictionAlert["detector"],
+    detector: String(raw.detector ?? raw.estimator ?? "CUSUM").toUpperCase(),
     severity,
     health_score: Math.round(health),
     rul_hours: Number(rul.toFixed(1)),
     summary: String(
       raw.summary ??
-        `${signal} health ${Math.round(health)}% · estimated RUL ${rul.toFixed(1)}h (${String(raw.excursion_state ?? "monitoring")}).`
+        `${signal} health ${Math.round(health)}% · RUL ${rul.toFixed(1)}h (${String(raw.excursion_state ?? "monitoring")}).`
     ),
-    sap_draft_id: raw.sap_draft_id ? String(raw.sap_draft_id) : raw.draft_sap_notification_id ? String(raw.draft_sap_notification_id) : undefined,
+    sap_draft_id: raw.sap_draft_id
+      ? String(raw.sap_draft_id)
+      : raw.draft_sap_notification_id
+      ? String(raw.draft_sap_notification_id)
+      : undefined,
     detected_at: String(raw.detected_at ?? raw.updated_at ?? ""),
   };
 }
@@ -1030,7 +665,11 @@ function normalizeIncident(raw: Record<string, unknown>): IncidentSummary {
     sevRaw === "critical" || sevRaw === "high" || sevRaw === "medium" || sevRaw === "low" ? sevRaw : "medium";
   const stRaw = String(raw.status ?? "open").toLowerCase();
   const status: IncidentSummary["status"] =
-    stRaw === "resolved" || stRaw === "closed" ? "resolved" : stRaw === "acknowledged" || stRaw === "ack" ? "acknowledged" : "open";
+    stRaw === "resolved" || stRaw === "closed"
+      ? "resolved"
+      : stRaw === "acknowledged" || stRaw === "ack"
+      ? "acknowledged"
+      : "open";
   return {
     id: String(raw.id ?? "INC"),
     asset_id: String(raw.asset_id ?? ""),
@@ -1047,8 +686,8 @@ function normalizeHandover(raw: Record<string, unknown>): HandoverBrief {
   const incIds = Array.isArray(raw.incident_ids) ? raw.incident_ids : [];
   return {
     id: String(raw.id ?? "HO"),
-    from_shift: String(raw.from_shift ?? "Shift A"),
-    to_shift: String(raw.to_shift ?? "Shift B"),
+    from_shift: String(raw.from_shift ?? ""),
+    to_shift: String(raw.to_shift ?? ""),
     language: String(raw.language ?? raw.language_code ?? "en-IN"),
     summary: String(raw.summary ?? ""),
     unresolved_count: typeof raw.unresolved_count === "number" ? raw.unresolved_count : incIds.length,
@@ -1060,8 +699,10 @@ function normalizeHierarchy(res: Record<string, unknown>, orgId?: string): Hiera
   if (Array.isArray(res.tree) && res.tree.length > 0) return res.tree as HierarchyNode[];
   if (Array.isArray(res.nodes) && res.nodes.length > 0) return res.nodes as HierarchyNode[];
   const org = (res.organisation && typeof res.organisation === "object" ? res.organisation : null) as Record<string, unknown> | null;
-  if (!org) return DEMO_HIERARCHY;
-  const resolvedOrgId = String(org.id ?? orgId ?? "org");
+  if (!org) return [];
+  const resolvedOrgId = String(org.id ?? orgId ?? "");
+  if (!resolvedOrgId) return [];
+
   const depts = Array.isArray(res.departments) ? (res.departments as Array<Record<string, unknown>>) : [];
   const lines = Array.isArray(res.lines) ? (res.lines as Array<Record<string, unknown>>) : [];
   const ws = Array.isArray(res.workstations) ? (res.workstations as Array<Record<string, unknown>>) : [];
@@ -1069,31 +710,29 @@ function normalizeHierarchy(res: Record<string, unknown>, orgId?: string): Hiera
   const assets = Array.isArray(res.assets) ? (res.assets as Array<Record<string, unknown>>) : [];
 
   const children: HierarchyNode[] = [];
-  if (depts.length) {
-    for (const d of depts) {
-      const deptId = String(d.id ?? "dept");
-      const deptWs = ws
-        .filter((w) => !w.department_id || String(w.department_id) === deptId)
-        .map((w): HierarchyNode => ({
-          id: String(w.id),
-          org_id: resolvedOrgId,
-          parent_id: deptId,
-          node_type: "workstation",
-          name: String(w.name ?? w.id),
-          code: String(w.id).slice(0, 10).toUpperCase(),
-          status: "ok",
-        }));
-      children.push({
-        id: deptId,
+  for (const d of depts) {
+    const deptId = String(d.id ?? "dept");
+    const deptWs = ws
+      .filter((w) => !w.department_id || String(w.department_id) === deptId)
+      .map((w): HierarchyNode => ({
+        id: String(w.id),
         org_id: resolvedOrgId,
-        parent_id: resolvedOrgId,
-        node_type: "department",
-        name: String(d.name ?? deptId),
-        code: String(d.code ?? deptId).toUpperCase(),
+        parent_id: deptId,
+        node_type: "workstation",
+        name: String(w.name ?? w.id),
+        code: String(w.code ?? w.id).slice(0, 12).toUpperCase(),
         status: "ok",
-        children: deptWs,
-      });
-    }
+      }));
+    children.push({
+      id: deptId,
+      org_id: resolvedOrgId,
+      parent_id: resolvedOrgId,
+      node_type: "department",
+      name: String(d.name ?? deptId),
+      code: String(d.code ?? deptId).toUpperCase(),
+      status: "ok",
+      children: deptWs,
+    });
   }
   if (lines.length) {
     children.push({
@@ -1104,26 +743,29 @@ function normalizeHierarchy(res: Record<string, unknown>, orgId?: string): Hiera
       name: "Production Lines",
       code: "LINES",
       status: "ok",
-      children: lines.map((l): HierarchyNode => ({
-        id: String(l.id),
-        org_id: resolvedOrgId,
-        parent_id: `${resolvedOrgId}-lines`,
-        node_type: "line",
-        name: String(l.label ?? l.name ?? l.id),
-        code: String(l.id).toUpperCase(),
-        status: "ok",
-        children: assets
-          .filter((a) => String(a.line_id ?? "") === String(l.id) || lines.length === 1)
-          .map((a): HierarchyNode => ({
-            id: String(a.id),
-            org_id: resolvedOrgId,
-            parent_id: String(l.id),
-            node_type: "asset",
-            name: String(a.label ?? a.name ?? a.id),
-            code: String(a.id).toUpperCase(),
-            status: "ok",
-          })),
-      })),
+      children: lines.map((l): HierarchyNode => {
+        const lineId = String(l.id);
+        return {
+          id: lineId,
+          org_id: resolvedOrgId,
+          parent_id: `${resolvedOrgId}-lines`,
+          node_type: "line",
+          name: String(l.label ?? l.name ?? lineId),
+          code: lineId.toUpperCase(),
+          status: "ok",
+          children: assets
+            .filter((a) => String(a.line_id ?? "") === lineId || lines.length === 1)
+            .map((a): HierarchyNode => ({
+              id: String(a.id),
+              org_id: resolvedOrgId,
+              parent_id: lineId,
+              node_type: "asset",
+              name: String(a.label ?? a.name ?? a.id),
+              code: String(a.id).toUpperCase(),
+              status: "ok",
+            })),
+        };
+      }),
     });
   }
   for (const h of whs) {
@@ -1158,50 +800,45 @@ function normalizeHierarchy(res: Record<string, unknown>, orgId?: string): Hiera
       node_type: "org",
       name: String(org.name ?? resolvedOrgId),
       code: resolvedOrgId.toUpperCase(),
-      industry: String(org.industry ?? "automotive"),
+      industry: String(org.industry ?? "manufacturing"),
       status: "ok",
       children,
     },
   ];
 }
 
-// ── Typed Endpoint Methods ───────────────────────────────────────────────────
+// ── Typed Endpoint Methods (100% Real Data — Zero Fake Fallback) ─────────────
 export const enterpriseApi = {
   getSession: (orgId?: string, role?: string) =>
-    withFallback<SessionInfo>(
-      () => enterpriseFetch<SessionInfo>("/v1/enterprise/session", { orgId, role }),
-      {
-        mode: "local_dev",
-        user_id: "local-dev-user",
-        display_name: "Local Workspace",
-        role: role || "org_admin",
-        org_id: orgId || "org-chennai-auto",
-        permissions: [...ALL_PERMISSIONS],
+    wrapResult<SessionInfo | null>(async () => {
+      const raw = await enterpriseFetch<Record<string, unknown>>("/v1/enterprise/session", { orgId, role });
+      return {
+        mode: raw.mode === "enterprise" ? "enterprise" : "local_dev",
+        user_id: String(raw.user_id ?? ""),
+        display_name: String(raw.display_name ?? raw.name ?? "User"),
+        role: String(raw.role ?? role ?? "org_admin"),
+        org_id: String(raw.org_id ?? ""),
+        org_name: raw.org_name ? String(raw.org_name) : undefined,
+        onboarding_required: Boolean(raw.onboarding_required),
+        permissions: Array.isArray(raw.permissions) ? raw.permissions.map(String) : [],
         safety_invariants: {
           ai_cannot_self_approve: true,
           ai_cannot_invent_limits: true,
           plc_write_forbidden: true,
         },
-        auth_provider: "local_open",
-        services: {
-          core_api: "offline",
-          edge_gateway: "warn",
-          agent_service: "warn",
-          sap_odata: "warn",
-          simulator: "warn",
-        },
-      }
-    ),
+        auth_provider: raw.auth_method ? String(raw.auth_method) : undefined,
+        services: (raw.services as SessionInfo["services"]) ?? undefined,
+      };
+    }, null),
 
   getOrgs: () =>
-    withFallback<OrganisationRecord[]>(
-      async () => {
-        const res = await enterpriseFetch<Array<Record<string, unknown>> | { organisations?: Array<Record<string, unknown>> }>("/v1/enterprise/orgs");
-        const list = Array.isArray(res) ? res : res.organisations ?? [];
-        return list.length ? list.map(normalizeOrg) : DEMO_ORGS;
-      },
-      DEMO_ORGS
-    ),
+    wrapResult<OrganisationRecord[]>(async () => {
+      const res = await enterpriseFetch<
+        Array<Record<string, unknown>> | { organisations?: Array<Record<string, unknown>> }
+      >("/v1/enterprise/orgs");
+      const list = Array.isArray(res) ? res : res.organisations ?? [];
+      return list.map(normalizeOrg);
+    }, []),
 
   onboardOrg: (payload: Record<string, unknown>) =>
     enterpriseFetch<Record<string, unknown>>("/v1/enterprise/orgs/onboard", {
@@ -1210,98 +847,90 @@ export const enterpriseApi = {
     }),
 
   getHierarchy: (orgId?: string) =>
-    withFallback<HierarchyNode[]>(
-      async () => {
-        const res = await enterpriseFetch<HierarchyNode[] | Record<string, unknown>>(
-          "/v1/enterprise/hierarchy",
-          { orgId }
-        );
-        if (Array.isArray(res)) return res;
-        return normalizeHierarchy(res, orgId);
-      },
-      DEMO_HIERARCHY
-    ),
+    wrapResult<HierarchyNode[]>(async () => {
+      const res = await enterpriseFetch<HierarchyNode[] | Record<string, unknown>>(
+        "/v1/enterprise/hierarchy",
+        { orgId }
+      );
+      if (Array.isArray(res)) return res;
+      return normalizeHierarchy(res, orgId);
+    }, []),
 
-  createHierarchyNode: (payload: Partial<HierarchyNode>) =>
-    enterpriseFetch<HierarchyNode>("/v1/enterprise/hierarchy/nodes", {
+  createHierarchyNode: (payload: { node_type: string; label: string; site_id?: string; line_id?: string; department_id?: string }) =>
+    enterpriseFetch<Record<string, unknown>>("/v1/enterprise/hierarchy/nodes", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
 
   getMachines: () =>
-    withFallback<MachineSummary[]>(
-      async () => {
-        const res = await enterpriseFetch<Array<Record<string, unknown>> | { machines?: Array<Record<string, unknown>> }>("/v1/enterprise/twins/machines");
-        const list = Array.isArray(res) ? res : res.machines ?? [];
-        return list.length ? list.map(normalizeMachine) : DEMO_MACHINES;
-      },
-      DEMO_MACHINES
-    ),
+    wrapResult<MachineSummary[]>(async () => {
+      const res = await enterpriseFetch<
+        Array<Record<string, unknown>> | { machines?: Array<Record<string, unknown>> }
+      >("/v1/enterprise/twins/machines");
+      const list = Array.isArray(res) ? res : res.machines ?? [];
+      return list.map(normalizeMachine);
+    }, []),
 
   getPredictions: () =>
-    withFallback<PredictionAlert[]>(
-      async () => {
-        const res = await enterpriseFetch<Array<Record<string, unknown>> | { predictions?: Array<Record<string, unknown>>; alerts?: Array<Record<string, unknown>> }>(
-          "/v1/enterprise/intelligence/predictions"
-        );
-        const list = Array.isArray(res) ? res : res.predictions ?? res.alerts ?? [];
-        return list.length ? list.map(normalizePrediction) : DEMO_PREDICTIONS;
-      },
-      DEMO_PREDICTIONS
-    ),
+    wrapResult<PredictionAlert[]>(async () => {
+      const res = await enterpriseFetch<
+        Array<Record<string, unknown>> | { predictions?: Array<Record<string, unknown>>; alerts?: Array<Record<string, unknown>> }
+      >("/v1/enterprise/intelligence/predictions");
+      const list = Array.isArray(res) ? res : res.predictions ?? res.alerts ?? [];
+      return list.map(normalizePrediction);
+    }, []),
 
   getIncidents: () =>
-    withFallback<IncidentSummary[]>(
-      async () => {
-        const res = await enterpriseFetch<Array<Record<string, unknown>> | { incidents?: Array<Record<string, unknown>> }>("/v1/enterprise/incidents");
-        const list = Array.isArray(res) ? res : res.incidents ?? [];
-        return list.length ? list.map(normalizeIncident) : DEMO_INCIDENTS;
-      },
-      DEMO_INCIDENTS
-    ),
+    wrapResult<IncidentSummary[]>(async () => {
+      const res = await enterpriseFetch<
+        Array<Record<string, unknown>> | { incidents?: Array<Record<string, unknown>> }
+      >("/v1/enterprise/incidents");
+      const list = Array.isArray(res) ? res : res.incidents ?? [];
+      return list.map(normalizeIncident);
+    }, []),
 
   getHandovers: () =>
-    withFallback<HandoverBrief[]>(
-      async () => {
-        const res = await enterpriseFetch<Array<Record<string, unknown>> | { handovers?: Array<Record<string, unknown>> }>("/v1/enterprise/handovers");
-        const list = Array.isArray(res) ? res : res.handovers ?? [];
-        return list.map(normalizeHandover);
-      },
-      [
-        {
-          id: "HO-142",
-          from_shift: "Shift A (06:00–14:00)",
-          to_shift: "Shift B (14:00–22:00)",
-          language: "ta-IN",
-          summary: "M-12 bearing drift escalated (RUL 18.4h). Draft QM-DRAFT-8041 awaits supervisor release. ROB-07 torque monitored.",
-          unresolved_count: 2,
-          created_at: "2026-12-27T05:20:00.000Z",
-        },
-      ]
-    ),
+    wrapResult<HandoverBrief[]>(async () => {
+      const res = await enterpriseFetch<
+        Array<Record<string, unknown>> | { handovers?: Array<Record<string, unknown>> }
+      >("/v1/enterprise/handovers");
+      const list = Array.isArray(res) ? res : res.handovers ?? [];
+      return list.map(normalizeHandover);
+    }, []),
 
   getGateways: () =>
-    withFallback<EdgeGateway[]>(
-      async () => {
-        const res = await enterpriseFetch<Array<Record<string, unknown>> | { gateways?: Array<Record<string, unknown>> }>("/v1/enterprise/gateways");
-        const list = Array.isArray(res) ? res : res.gateways ?? [];
-        return list.length ? list.map(normalizeGateway) : DEMO_GATEWAYS;
-      },
-      DEMO_GATEWAYS
-    ),
+    wrapResult<EdgeGateway[]>(async () => {
+      const res = await enterpriseFetch<
+        Array<Record<string, unknown>> | { gateways?: Array<Record<string, unknown>> }
+      >("/v1/enterprise/gateways");
+      const list = Array.isArray(res) ? res : res.gateways ?? [];
+      return list.map(normalizeGateway);
+    }, []),
+
+  createGateway: (payload: { name: string; site_id?: string; endpoint_url?: string; zone?: string; buffer_capacity?: number }) =>
+    enterpriseFetch<Record<string, unknown>>("/v1/enterprise/gateways", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 
   getConnectors: () =>
-    withFallback<UniversalConnector[]>(
-      async () => {
-        const res = await enterpriseFetch<Array<Record<string, unknown>> | { connectors?: Array<Record<string, unknown>> }>("/v1/enterprise/connectors");
-        const list = Array.isArray(res) ? res : res.connectors ?? [];
-        return list.length ? list.map(normalizeConnector) : DEMO_CONNECTORS;
-      },
-      DEMO_CONNECTORS
-    ),
+    wrapResult<UniversalConnector[]>(async () => {
+      const res = await enterpriseFetch<
+        Array<Record<string, unknown>> | { connectors?: Array<Record<string, unknown>> }
+      >("/v1/enterprise/connectors");
+      const list = Array.isArray(res) ? res : res.connectors ?? [];
+      return list.map(normalizeConnector);
+    }, []),
 
-  createConnector: (payload: Partial<UniversalConnector>) =>
-    enterpriseFetch<UniversalConnector>("/v1/enterprise/connectors", {
+  createConnector: (payload: {
+    name: string;
+    gateway_id?: string;
+    protocol: string;
+    endpoint: string;
+    mode?: string;
+    polling_ms?: number;
+  }) =>
+    enterpriseFetch<Record<string, unknown>>("/v1/enterprise/connectors", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -1313,55 +942,69 @@ export const enterpriseApi = {
     ),
 
   discoverConnector: (id: string) =>
-    enterpriseFetch<{ signals?: Array<{ name: string; unit: string; type: string; address?: string }>; discovered_assets?: unknown[]; assets?: unknown[] }>(
-      `/v1/enterprise/connectors/${encodeURIComponent(id)}/discover`,
-      { method: "POST" }
-    ),
+    enterpriseFetch<{
+      signals?: Array<{ name: string; unit: string; type: string; address?: string }>;
+      discovered_assets?: unknown[];
+      assets?: unknown[];
+    }>(`/v1/enterprise/connectors/${encodeURIComponent(id)}/discover`, { method: "POST" }),
 
   getRoles: () =>
-    withFallback<RoleRecord[]>(
-      async () => {
-        const res = await enterpriseFetch<Array<Record<string, unknown>> | { roles?: Array<Record<string, unknown>> }>("/v1/enterprise/governance/roles");
-        const list = Array.isArray(res) ? res : res.roles ?? [];
-        return list.length ? list.map(normalizeRole) : DEMO_ROLES;
-      },
-      DEMO_ROLES
-    ),
+    wrapResult<RoleRecord[]>(async () => {
+      const res = await enterpriseFetch<
+        Array<Record<string, unknown>> | { roles?: Array<Record<string, unknown>> }
+      >("/v1/enterprise/governance/roles");
+      const list = Array.isArray(res) ? res : res.roles ?? [];
+      return list.map(normalizeRole);
+    }, []),
 
   saveRoles: (roles: RoleRecord[]) =>
     enterpriseFetch<{ ok: boolean }>("/v1/enterprise/governance/roles", {
       method: "PUT",
-      body: JSON.stringify({ roles }),
+      body: JSON.stringify({
+        roles: roles.map((r) => ({
+          role_key: r.id,
+          display_name: r.name,
+          description: r.description,
+          permissions: r.permissions,
+        })),
+      }),
     }),
 
   getPolicies: () =>
-    withFallback<ApprovalPolicy[]>(
-      async () => {
-        const res = await enterpriseFetch<Array<Record<string, unknown>> | { policies?: Array<Record<string, unknown>> }>("/v1/enterprise/governance/policies");
-        const list = Array.isArray(res) ? res : res.policies ?? [];
-        return list.length ? list.map(normalizePolicy) : DEMO_POLICIES;
-      },
-      DEMO_POLICIES
-    ),
+    wrapResult<ApprovalPolicy[]>(async () => {
+      const res = await enterpriseFetch<
+        Array<Record<string, unknown>> | { policies?: Array<Record<string, unknown>> }
+      >("/v1/enterprise/governance/policies");
+      const list = Array.isArray(res) ? res : res.policies ?? [];
+      return list.map(normalizePolicy);
+    }, []),
 
   savePolicies: (policies: ApprovalPolicy[]) =>
     enterpriseFetch<{ ok: boolean }>("/v1/enterprise/governance/policies", {
       method: "PUT",
-      body: JSON.stringify({ policies }),
+      body: JSON.stringify({
+        policies: policies.map((p) => ({
+          policy_key: p.id,
+          name: p.name,
+          resource_type: p.resource,
+          required_roles: p.required_roles,
+          min_approvers: p.min_approvers,
+          no_self_approval: p.no_self_approval,
+          enabled: p.enabled,
+          description: p.description,
+        })),
+      }),
     }),
 
   getAudit: (query?: string) =>
-    withFallback<AuditEntry[]>(
-      async () => {
-        const qs = query ? `?q=${encodeURIComponent(query)}` : "";
-        const res = await enterpriseFetch<Array<Record<string, unknown>> | { entries?: Array<Record<string, unknown>>; audit?: Array<Record<string, unknown>> }>(
-          `/v1/enterprise/audit${qs}`
-        );
-        const list = Array.isArray(res) ? res : res.entries ?? res.audit ?? [];
-        return list.length ? list.map(normalizeAudit) : DEMO_AUDIT;
-      },
-      DEMO_AUDIT
-    ),
+    wrapResult<AuditEntry[]>(async () => {
+      const qs = query ? `?q=${encodeURIComponent(query)}` : "";
+      const res = await enterpriseFetch<
+        Array<Record<string, unknown>> | { entries?: Array<Record<string, unknown>>; audit?: Array<Record<string, unknown>> }
+      >(`/v1/enterprise/audit${qs}`);
+      const list = Array.isArray(res) ? res : res.entries ?? res.audit ?? [];
+      return list.map(normalizeAudit);
+    }, []),
 
   simulatorControl: (payload: { action: string; asset_id?: string; fault?: string; industry?: string }) =>
     enterpriseFetch<Record<string, unknown>>("/v1/enterprise/simulator/control", {
@@ -1370,22 +1013,35 @@ export const enterpriseApi = {
     }),
 
   voiceCommand: (payload: { text: string; language: string; asset_id?: string }) =>
-    withFallback<VoiceCommandResponse>(
-      () =>
-        enterpriseFetch<VoiceCommandResponse>("/v1/enterprise/ai/voice/command", {
-          method: "POST",
-          body: JSON.stringify(payload),
-        }),
+    enterpriseFetch<VoiceCommandResponse>("/v1/enterprise/ai/voice/command", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  extractDocument: (payload: { title: string; content: string; language?: string; doc_type?: string }) =>
+    enterpriseFetch<Record<string, unknown>>("/v1/enterprise/ai/documents/extract", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  proposeAdaptation: (payload: Record<string, unknown>) =>
+    enterpriseFetch<Record<string, unknown>>("/v1/enterprise/ai/adapt/propose", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  synthesizeTwin: (payload: {
+    description?: string;
+    language?: string;
+    image_base64?: string;
+    image_filename?: string;
+    industry?: string;
+  }) =>
+    enterpriseFetch<{ provider?: string; machines?: SynthesizedMachine[] }>(
+      "/v1/enterprise/twins/synthesize",
       {
-        intent: "create_monitoring_workflow",
-        provider: "demo_fallback",
-        language: payload.language,
-        transcript: payload.text,
-        readback:
-          "Compiled draft rule for M-12 (sustained 5m excursion check). Pending replay simulation and independent supervisor approval — AI cannot self-approve or invent operating limits.",
-        workflow_id: "wf-draft-m12",
-        requires_approval: true,
-        safety_checks: ["ai_cannot_self_approve", "ai_cannot_invent_limits", "plc_write_forbidden"],
+        method: "POST",
+        body: JSON.stringify(payload),
       }
     ),
 };
