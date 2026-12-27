@@ -1,5 +1,20 @@
 # Spatial revamp status
 
+## Phase 13 — Unify incident presentation while preserving records
+
+**Result: PARTIAL.** The opt-in unified incident presentation (`IncidentSlot`, `IncidentOverview`, `incidents.ts`) is mounted on `/incidents` and `/operations` (and preview-gated for `/incidents/[id]`, `/process`, `/process-twin`). Classic remains the default. Isolated unit tests and `tsc --noEmit` passed. Signed-in browser click-through was not run.
+
+| Gate | State | Why |
+| --- | --- | --- |
+| Capability matrix & strict source separation | PASS as unit | `INCIDENT_CAPABILITY_MATRIX` maps ack, ownership, diagnosis, notes, closure, technician-only closure, ERP, and alert playback per source; Enterprise and Operations records are never merged by title, asset, or timestamp |
+| First-line summary & observed vs advisory | PASS as unit | `formatIncidentFirstLine` states what, where, when, owner, and offline asset state; observed facts remain distinct from advisory predictions |
+| Queue ordering & zero filter duplication | PASS as unit | `sortIncidentQueue` orders urgent unresolved -> awaiting ack -> unassigned -> recently updated; `filterIncidentQueue` deduplicates strictly by `(source, id)` |
+| Role checks, technician-only closure & ERP safety | PASS as unit | Operators cannot close technician-only Ops records; SAP drafts cannot auto-convert to sent ERP tickets; HTTP timeout marks `uncertain-timeout` instead of success |
+| Read-only failure snapshot & scope reset | PASS as unit | `handleSourceFailure` retains timestamped read-only snapshot without substituting demo data; `resetSessionOnScopeSwitch` revokes deep links, clears audio, and closes dialogs immediately |
+| Protected paths & classic default | PASS | No backend/worker/db/contracts/package.json changes; `spatial` flag default OFF |
+| Signed-in click-through | NOT RUN | No live workspace session opened in this run |
+
+
 ## Phase 12 — Preserve both advanced automation systems and approval gates
 
 **Result: PARTIAL.** The opt-in automation governance preview (`AutomationSlot`, `AutomationOverview`, `automation.ts`) is mounted on `/ops/pipelines` and `/agent-studio`. Classic remains the default. Isolated unit tests and `tsc --noEmit` passed. Signed-in browser click-through was not run.

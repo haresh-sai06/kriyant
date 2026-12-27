@@ -18,6 +18,8 @@ import {
   parseFilters,
   visibleIds,
 } from "@/lib/ops/triage";
+import { IncidentSlot } from "@/components/spatial/IncidentSlot";
+import type { UnifiedIncidentRecord } from "@/lib/spatial/incidents";
 import styles from "./ops.module.css";
 
 export function IncidentQueue() {
@@ -101,7 +103,44 @@ export function IncidentQueue() {
   const shown = filterIncidents(rows, filters, now, persona.subject, null, lines);
   const owners = [...new Map(rows.filter((row) => row.ownerId).map((row) => [row.ownerId, ownerLabel(row)])).entries()];
 
+  const spatialIncidents: UnifiedIncidentRecord[] = shown.map((item) => ({
+    id: item.incidentId,
+    source: "ops",
+    scopeId: persona.subject,
+    revision: 1,
+    title: item.incidentId,
+    whatHappened: item.signalId ? `Signal ${item.signalId} incident` : "Recorded incident",
+    assetId: item.assetId || "unknown-asset",
+    assetName: item.assetId || "Unknown asset",
+    assetOnline: true,
+    lineOrArea: (item.assetId && lines[item.assetId]) || "Line",
+    evidenceTime: item.openedAt || loadedAt || "",
+    updatedAt: item.openedAt || loadedAt || "",
+    freshness: unknown ? "stale" : "fresh",
+    severity: item.status === "open" ? "high" : "medium",
+    lifecycleState: item.status === "closed" ? "closed" : item.acknowledgement?.acknowledged ? "acknowledged" : "open",
+    ownerId: item.ownerId ?? null,
+    ownerLabel: item.ownerId ? ownerLabel(item) : null,
+    technicianOnlyClose: true,
+    observedFacts: [],
+    advisories: [],
+    supportingLessonIds: [],
+    findings: null,
+    erpTicketState: item.ticketStatus === "sent" ? "sent" : item.ticketStatus === "queued" ? "queued" : "none",
+    erpTicketRef: null,
+    traceHref: item.assetId ? `/ops/machines/${item.assetId}` : null,
+    deepLinkHref: incidentHref(item.incidentId, filters),
+    isDemoFixture: demo,
+  }));
+
   return (
+    <IncidentSlot
+      records={spatialIncidents}
+      scopeLabel={persona.label}
+      sourceHeading="Operations Incidents (/v1/incidents)"
+      readOnlySnapshot={Boolean(error && rows.length > 0)}
+      snapshotCapturedAt={loadedAt || null}
+    >
     <div className={styles.stack}>
       <form className={styles.filters} onSubmit={(event) => event.preventDefault()} aria-label="Incident filters">
         <label className={styles.field}>
@@ -229,5 +268,6 @@ export function IncidentQueue() {
         ))}
       </ul>
     </div>
+    </IncidentSlot>
   );
 }

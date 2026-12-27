@@ -15,6 +15,8 @@ import {
   type HandoverRecord,
   type IncidentRecord,
 } from "@/lib/twinApi";
+import { IncidentSlot } from "@/components/spatial/IncidentSlot";
+import type { UnifiedIncidentRecord } from "@/lib/spatial/incidents";
 import styles from "@/components/twins/twins.module.css";
 
 export default function OperationsPage() {
@@ -91,7 +93,54 @@ export default function OperationsPage() {
   const openCount = incidents.filter((i) => i.status === "open").length;
   const ackCount = incidents.filter((i) => i.status === "acknowledged").length;
 
+  const spatialIncidents: UnifiedIncidentRecord[] = incidents.map((inc) => ({
+    id: inc.id,
+    source: "enterprise",
+    scopeId: "enterprise-org",
+    revision: 1,
+    title: inc.title,
+    whatHappened: inc.title,
+    assetId: inc.assetId,
+    assetName: inc.assetName || inc.assetId,
+    assetOnline: source === "LIVE",
+    lineOrArea: "Enterprise",
+    evidenceTime: inc.detectedAt,
+    updatedAt: inc.detectedAt,
+    freshness: source === "LIVE" ? "fresh" : "offline-evidence",
+    severity: inc.severity === "critical" ? "critical" : inc.severity === "high" ? "high" : "medium",
+    lifecycleState:
+      inc.status === "resolved"
+        ? "resolved"
+        : inc.status === "acknowledged"
+          ? "acknowledged"
+          : "open",
+    ownerId: inc.assignedTo || null,
+    ownerLabel: inc.assignedTo || null,
+    technicianOnlyClose: false,
+    observedFacts: [],
+    advisories: inc.triggerReason
+      ? [{ kind: "suggested-explanation", text: inc.triggerReason, sourceLabel: "Enterprise trigger summary" }]
+      : [],
+    supportingLessonIds: [],
+    findings: null,
+    erpTicketState:
+      inc.sapSyncStatus === "synced"
+        ? "synced"
+        : inc.sapNotificationId
+          ? "sap-draft"
+          : "none",
+    erpTicketRef: inc.sapNotificationId ?? null,
+    traceHref: `/machine-twin?asset=${encodeURIComponent(inc.assetId)}`,
+    deepLinkHref: "/operations",
+    isDemoFixture: false,
+  }));
+
   return (
+    <IncidentSlot
+      records={spatialIncidents}
+      scopeLabel={`Enterprise (${source})`}
+      sourceHeading="Enterprise Incidents (/v1/enterprise/incidents)"
+    >
     <div className={styles.page}>
       <header className={styles.header}>
         <div>
@@ -225,5 +274,6 @@ export default function OperationsPage() {
         </div>
       </div>
     </div>
+    </IncidentSlot>
   );
 }
