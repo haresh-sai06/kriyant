@@ -5,8 +5,10 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from typing import Any, Literal
+from urllib.parse import urlparse
+import uuid
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 SUPPORTED_PROTOCOLS = (
     "opc_ua",
@@ -108,7 +110,44 @@ class ConnectorConfig(BaseModel):
     read_only: bool = True
     enabled: bool = True
     asset_id: str | None = None
+    asset_bindings: list[str] = Field(default_factory=list)
+    mode: str | None = None
     options: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_onboarding_payload(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        payload = dict(data)
+        # Accept `id` alias from Core API onboarding / integrations payloads
+        if not payload.get("connector_id"):
+            if payload.get("id"):
+                payload["connector_id"] = str(payload["id"])
+            else:
+                payload["connector_id"] = f"conn-{uuid.uuid4().hex[:8]}"
+
+        bindings = payload.get("asset_bindings")
+        if isinstance(bindings, list) and bindings:
+            clean_bindings = [str(a) for a in bindings if a]
+            payload["asset_bindings"] = clean_bindings
+            if not payload.get("asset_id") and clean_bindings:
+                payload["asset_id"] = clean_bindings[0]
+
+        # Parse host/port from endpoint string (e.g. "127.0.0.1:5020" or "modbus+tcp://127.0.0.1:5020")
+        endpoint = payload.get("endpoint")
+        if isinstance(endpoint, str) and endpoint.strip():
+            raw_ep = endpoint.strip()
+            candidate = raw_ep if "://" in raw_ep else f"//{raw_ep}"
+            try:
+                parsed = urlparse(candidate)
+                if parsed.hostname and ("host" not in payload or not payload.get("host")):
+                    payload["host"] = parsed.hostname
+                if parsed.port is not None and payload.get("port") is None:
+                    payload["port"] = int(parsed.port)
+            except ValueError:
+                pass
+        return payload
 
 
 class UniversalConnectorAdapter(ABC):
