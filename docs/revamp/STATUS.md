@@ -1,5 +1,20 @@
 # Spatial revamp status
 
+## Phase 17 — Stress-test the interface, languages and performance
+
+**Result: PARTIAL.** Created `docs/revamp/QA.md` and the isolated regression harness (`qaStress.ts`, `qaStress.test.ts`). Exercised the coverage matrix, keyboard/a11y invariants, all 23 languages in `languages.ts` (including Tamil, RTL Perso-Arabic `ur-IN`/`ks-IN`/`sd-IN`, fallback voices, missing provider, and numeric precision), 10-cycle lifecycle cleanup, all 12 fault-injection scenarios, and disposable backend/service pytest suites (`backend`, `agent_service`, `edge_gateway`, `machine_simulator`). Zero phase-authored regressions or P0 defects found. Live Chromium GPU profiling, live Sarvam provider calls, and `psutil` IT-host discovery remain honestly recorded as unrun/skipped/pre-existing.
+
+| Gate | State | Why |
+| --- | --- | --- |
+| Coverage matrix (classic/preview, themes, viewports, mfg/IT, roles, freshness, linkage, Studio & Ops) | PASS as unit | `QA_MATRIX_ENTRIES` covers all required dimensions with explicit `direct-unit`, `sampled-unit`, and `browser-unrun` labels |
+| Keyboard-only & accessibility invariants (no WebGL/audio/mouse, 200% zoom, reduced motion, dialog focus) | PASS as unit | `KEYBOARD_JOURNEY_STOPS` and `verifyAccessibilityInvariants` pass; live screen-reader/browser zoom noted as unrun |
+| 23-language registry, RTL, Tamil, fallback voice & numeric precision | PASS as unit | Audited real `SUPPORTED_LANGUAGES` (23 total, 11 native TTS, 12 valid fallbacks, 3 RTL Perso-Arabic); UI selection kept distinct from live Sarvam provider verification |
+| 10-cycle mount/unmount lifecycle & visibility throttling | PASS as unit | `simulateMountCycles(10)` confirms ≤1 active renderer, 0 leaked canvases/listeners/audio tracks, 0 hidden animation loops; live GPU frame-time noted as unrun |
+| 12 fault-injection scenarios & zero preview-off server activity | PASS as unit | `runFaultInjectionScenarios` passes all 12 scenarios with 0 unintended server activity |
+| Disposable backend & service regression suites | PASS (baseline parity) | `backend`: 166 passed, 22 skipped (paid Sarvam), 1 pre-existing `it-host` failure (missing `psutil`); `agent_service`: 16/16; `edge_gateway`: 8/8; `machine_simulator`: 4/4 |
+| Live browser GPU/screenshot stress run | NOT RUN | Headless sandbox without signed-in browser session |
+
+
 ## Phase 16 — Finish the remaining workspace surfaces
 
 **Result: PARTIAL.** Explicit dispositions for every Phase 00 route are encoded in `workspaceSurfaces.ts`, opt-in `WorkspaceSurfaceSlot` framing is mounted on `/administration`, `/inventory`, `/overview`, `/process-twin`, and `/process`, and safe classic recovery (`/?spatial=0` + clearing `kriyant.spatial.*` session keys without stack traces) is wired into `error.tsx`, `global-error.tsx`, and `not-found.tsx`. Classic remains default OFF. Isolated unit tests and `tsc --noEmit` passed. Live signed-in browser screenshots were not captured in this headless run.
