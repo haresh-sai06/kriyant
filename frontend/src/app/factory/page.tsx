@@ -11,6 +11,7 @@ import TelemetryChart from "@/components/twins/TelemetryChart";
 import TwinSynthesizer from "@/components/twins/TwinSynthesizer";
 import {
   fetchBlastRadius,
+  fetchIncidents,
   fetchKnowledgeGraph,
   fetchMachines,
   formatInr,
@@ -21,9 +22,20 @@ import {
   type MachineAsset,
 } from "@/lib/twinApi";
 import {
+  latestEvidenceRaw,
+  readSelectionId,
+  revalidateSelection,
+  selectionHistory,
+  signalFromFactoryFields,
+  writeSelectionId,
+  type FloorIncidentRow,
+} from "@/lib/spatial/floor";
+import {
   FACTORY_TITLE_ID,
   PREVIEW_CHUNK_FAILURE,
+  PREVIEW_FLAG_KEY,
   applyFocusRing,
+  hrefWithSearch,
   presentFactoryAsset,
 } from "@/lib/spatial/preview";
 import { PreviewSearchSync } from "@/lib/spatial/usePreview";
@@ -32,7 +44,8 @@ import styles from "@/components/twins/twins.module.css";
 type ViewMode = "3d" | "graph" | "split";
 
 export default function FactoryPage() {
-  const { orgId } = useEnterprise();
+  const { orgId, orgs } = useEnterprise();
+  const orgName = orgs.find((org) => org.id === orgId)?.name ?? "Workspace";
   const [machines, setMachines] = useState<MachineAsset[]>([]);
   const [graph, setGraph] = useState<KnowledgeGraphData>({ nodes: [], edges: [], source: "LIVE" });
   const [source, setSource] = useState<DataSourceMode>("LIVE");
@@ -54,8 +67,19 @@ export default function FactoryPage() {
   const [storageNotice, setStorageNotice] = useState<string | null>(null);
   const [chunkFailed, setChunkFailed] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const [incidentFeed, setIncidentFeed] = useState<{ state: "idle" | "ready" | "unavailable"; rows: FloorIncidentRow[] }>({
+    state: "idle",
+    rows: [],
+  });
+  const [floorReload, setFloorReload] = useState(0);
   const disableRef = useRef<(() => void) | null>(null);
   const restoreFocus = useRef(false);
+  const previewRef = useRef(false);
+  const machinesRef = useRef(machines);
+  const loadingRef = useRef(loading);
+  previewRef.current = previewOn;
+  machinesRef.current = machines;
+  loadingRef.current = loading;
   const onActive = useCallback((active: boolean) => {
     setPreviewOn(active);
   }, []);
@@ -87,9 +111,24 @@ export default function FactoryPage() {
     setGraph(gRes);
     setSource(mRes.source === "OFFLINE" || gRes.source === "OFFLINE" ? "OFFLINE" : "LIVE");
     setErrorMsg(mRes.error ?? gRes.error ?? null);
-    setSelectedId((prev) =>
-      mRes.machines.some((m) => m.id === prev) ? prev : mRes.machines[0]?.id ?? ""
-    );
+    setSelectedId((prev) => {
+      if (prev && mRes.machines.some((machine) => machine.id === prev)) return prev;
+      let preview = previewRef.current;
+      if (!preview && typeof window !== "undefined") {
+        try {
+          preview = window.sessionStorage.getItem(PREVIEW_FLAG_KEY) === "1";
+        } catch {
+          preview = false;
+        }
+      }
+      if (preview) {
+        const requested = typeof window !== "undefined" ? readSelectionId(window.location.search) : null;
+        if (requested && mRes.machines.some((machine) => machine.id === requested)) return requested;
+        return "";
+      }
+      return mRes.machines[0]?.id ?? "";
+    });
+    setFloorReload((value) => value + 1);
     setLoading(false);
   }, []);
 
@@ -101,6 +140,95 @@ export default function FactoryPage() {
       void loadData();
     });
   }, [loadData]);
+
+  const selectMachine = useCallback((id: string) => {
+    setSelectedId(id);
+    if (!previewRef.current || typeof window === "undefined") return;
+    const current = readSelectionId(window.location.search);
+    const nextId = id || null;
+    const write = selectionHistory("user", current, nextId);
+    if (write === "none") return;
+    const next = writeSelectionId(window.location.search, nextId);
+    const href = hrefWithSearch(window.location.pathname, next, window.location.hash);
+    if (write === "push") window.history.pushState(window.history.state, "", href);
+    else window.history.replaceState(window.history.state, "", href);
+  }, []);
+
+  useEffect(() => {
+    if (!previewOn) {
+      setIncidentFeed({ state: "idle", rows: [] });
+      return;
+    }
+    let cancelled = false;
+    const scope = orgId;
+    setIncidentFeed({ state: "idle", rows: [] });
+    void fetchIncidents()
+      .then((result) => {
+        if (cancelled || scope !== orgId) return;
+        if (result.source !== "LIVE") {
+          setIncidentFeed({ state: "unavailable", rows: [] });
+          return;
+        }
+        setIncidentFeed({
+          state: "ready",
+          rows: result.incidents.map((row) => ({ id: row.id, assetId: row.assetId, status: row.status })),
+        });
+      })
+      .catch(() => {
+        if (cancelled || scope !== orgId) return;
+        setIncidentFeed({ state: "unavailable", rows: [] });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [previewOn, orgId, floorReload]);
+
+  useEffect(() => {
+    if (!previewOn) return;
+    function onPop() {
+      const requested = readSelectionId(window.location.search);
+      const decision = revalidateSelection({
+        requestedId: requested,
+        knownIds: machinesRef.current.map((machine) => machine.id),
+        scopeReady: !loadingRef.current,
+      });
+      setSelectedId(decision.id ?? "");
+      if (decision.write === "replace") {
+        const next = writeSelectionId(window.location.search, null);
+        window.history.replaceState(
+          window.history.state,
+          "",
+          hrefWithSearch(window.location.pathname, next, window.location.hash),
+        );
+      }
+    }
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [previewOn]);
+
+  useEffect(() => {
+    if (!previewOn || loading) return;
+    const requested = readSelectionId(window.location.search);
+    const decision = revalidateSelection({
+      requestedId: requested,
+      knownIds: machines.map((machine) => machine.id),
+      scopeReady: true,
+    });
+    setSelectedId((current) => {
+      if (decision.reason === "kept") return decision.id ?? "";
+      if (decision.reason === "missing") return "";
+      if (current && machines.some((machine) => machine.id === current)) return current;
+      return "";
+    });
+    if (decision.write === "replace") {
+      const next = writeSelectionId(window.location.search, null);
+      window.history.replaceState(
+        window.history.state,
+        "",
+        hrefWithSearch(window.location.pathname, next, window.location.hash),
+      );
+    }
+  }, [previewOn, loading, machines]);
 
   useEffect(() => {
     if (!blastAssetId) {
@@ -139,6 +267,46 @@ export default function FactoryPage() {
     selectedId ? machines.find((machine) => machine.id === selectedId) ?? null : null,
   );
   const fetchMode = loading && machines.length === 0 ? "LOADING" as const : source;
+  const floorAssets = useMemo(() => {
+    const openByAsset = new Map<string, string[]>();
+    if (incidentFeed.state === "ready") {
+      for (const row of incidentFeed.rows) {
+        if (row.status !== "open" && row.status !== "acknowledged") continue;
+        const list = openByAsset.get(row.assetId) ?? [];
+        list.push(row.id);
+        openByAsset.set(row.assetId, list);
+      }
+    }
+    return machines.map((machine) => ({
+      id: machine.id,
+      code: machine.code,
+      name: machine.name,
+      lineId: machine.line || null,
+      lineLabel: machine.line || null,
+      verified: null,
+      signal: signalFromFactoryFields({
+        status: machine.status,
+        lastSeen: machine.lastSeen,
+        signals: machine.signals.map((signal) => ({ value: signal.value, historyLength: signal.history.length })),
+      }),
+      warning: false,
+      openIncidentIds: openByAsset.get(machine.id) ?? [],
+    }));
+  }, [machines, incidentFeed]);
+  const floorEdges = useMemo(
+    () => graph.edges.map((edge) => ({ id: edge.id, source: edge.source, target: edge.target, relation: edge.relation })),
+    [graph.edges],
+  );
+  const floorNodes = useMemo(
+    () => graph.nodes.map((node) => ({ id: node.id, label: node.label, kind: node.kind })),
+    [graph.nodes],
+  );
+  const updatedRaw = useMemo(() => latestEvidenceRaw(machines.map((machine) => machine.lastSeen)), [machines]);
+  const incidentProp = !previewOn || incidentFeed.state === "idle"
+    ? "loading" as const
+    : incidentFeed.state === "unavailable"
+      ? "unavailable" as const
+      : incidentFeed.rows;
 
   return (
     <>
@@ -148,9 +316,22 @@ export default function FactoryPage() {
       <SpatialPreviewSlot
         enabled={previewOn}
         orgId={orgId}
+        orgName={orgName}
         asset={previewAsset}
         fetchMode={fetchMode}
         onClassic={exitPreview}
+        onSelect={selectMachine}
+        onShowLine={() => selectMachine("")}
+        onRetry={() => void loadData()}
+        demo={false}
+        assets={floorAssets}
+        edges={floorEdges}
+        nodes={floorNodes}
+        graph={graph}
+        selectedId={selectedId || null}
+        incidents={incidentProp}
+        updatedRaw={updatedRaw}
+        errorDetail={errorMsg}
         loadAttempt={loadAttempt}
         onUnavailable={onChunkUnavailable}
         onReady={onPreviewReady}
@@ -292,7 +473,7 @@ export default function FactoryPage() {
                     <Factory3DCanvas
                       machines={machines}
                       selectedId={selected?.id ?? ""}
-                      onSelect={setSelectedId}
+                      onSelect={selectMachine}
                       highlightedIds={highlightedIds}
                       compact
                     />
@@ -306,7 +487,7 @@ export default function FactoryPage() {
                       graph={graph}
                       selectedId={selected?.id}
                       onSelectNode={(id, kind) => {
-                        if (kind === "machine" && machines.some((m) => m.id === id)) setSelectedId(id);
+                        if (kind === "machine" && machines.some((m) => m.id === id)) selectMachine(id);
                       }}
                       blastRootId={blastAssetId}
                       compact
@@ -322,7 +503,7 @@ export default function FactoryPage() {
                   <Factory3DCanvas
                     machines={machines}
                     selectedId={selected?.id ?? ""}
-                    onSelect={setSelectedId}
+                    onSelect={selectMachine}
                     highlightedIds={highlightedIds}
                   />
                 </div>
@@ -336,7 +517,7 @@ export default function FactoryPage() {
                     graph={graph}
                     selectedId={selected?.id}
                     onSelectNode={(id, kind) => {
-                      if (kind === "machine" && machines.some((m) => m.id === id)) setSelectedId(id);
+                      if (kind === "machine" && machines.some((m) => m.id === id)) selectMachine(id);
                     }}
                     blastRootId={blastAssetId}
                   />

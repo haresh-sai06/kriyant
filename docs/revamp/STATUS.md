@@ -1,8 +1,107 @@
 # Spatial revamp status
 
+## Phase 03 — Factory graph as a spatial workspace
+
+**Result: PARTIAL.** The preview floor, list, and dependency presentations are in the working tree. Isolated tests, `tsc --noEmit`, and `npm run build` passed. Classic stays the default. No signed-in browser session was available, so ribbon pixels, keyboard click-through, and live `/factory` screenshots were not run. Those gates stay open.
+
+| Gate | State | Why |
+| --- | --- | --- |
+| Floor is the default preview presentation | PASS as code | `FactoryPreview` starts on `floor`. Floor, List, and Dependencies are the upper-right selector. Advanced remounts the existing factory canvases and hides the spatial floor, so two floor scenes are not mounted together. Not clicked in a browser |
+| Title, source, and updated time | PASS as code | Upper left uses the organisation name, `lineHeading` from line labels, `SourceLabel`, and `EvidenceTime` from the latest parsed `lastSeen`. A placeholder such as `Synced` is not an evidence time |
+| Active incidents and unavailable machines are derived | PASS | `floorCensus` counts assets whose signal is not `present`, and counts only `open` or `acknowledged` incident rows whose `assetId` is in the current list. `loading` and `unavailable` are not rendered as zero. The copy does not say running. Fixture inputs produced `5 assets · 3 no signal · 1 active incident` |
+| Verified coordinates, otherwise illustrative placement | PASS | `layoutFloor` keeps a finite surveyed point and does not draw `contains` or `requires_part` as flow lines. Disconnected assets stay unplaced. Cycles, parallel lanes, and 1, 4, 25, and 100 assets are tested. The factory page passes `verified: null` for every asset (G21) |
+| Camera fits on first entry or Fit only | PASS as code | `cameraDecision` fits when the scope key changes or Fit is pressed. The scene effect depends on the position signature, theme, and WebGL failure, not on a telemetry render. A later pass with the same positions does not write a new pose. Not observed against a live socket |
+| One selection, including back and forward | PASS as code and unit | Mesh, label, list row, and machine graph node call `selectMachine`. While preview is on, a user change pushes `?asset=` and leaves other query parameters and the hash. Popstate and an unchanged id do not write history. A missing id uses `replaceState` and returns to the line. Not exercised with browser back/forward |
+| Labels, collision, and keyboard order | PASS as code and unit | `placeLabels` keeps the selected label, hides the overlapping one, and still returns every id. Arrow keys use `selectionStep` on the same id order as the list. The full list is the List presentation, and below 768 px the floor also shows that list. Not pressed on a keyboard in the app |
+| Empty, failed, and demo states | PASS as code and unit | No assets and a live fetch link to `/?view=connect`, or `/?view=new` when there is no organisation. A failed fetch offers retry and does not add machines. `demo={false}` because the normalized twin list has no demo flag (G21) |
+| A site with no geometry stays usable | PASS as code | Zero placed assets skip WebGL and keep the list. One disconnected asset is unplaced. WebGL context loss leaves the list |
+| Picture 01 screenshots | PARTIAL | Signed-in `/factory` was not opened. `SessionGate` requires an account, and this phase did not create one. Headless Chrome captured a local fixture that runs `layoutFloor`, `cameraOffset`, and the same block/outline drawing. Files are under `docs/revamp/evidence/phase-03/`. The fixture is not the app, has no enterprise ribbon, and does not run label collision |
+| Isolated tests | PASS | 78 passed, 0 failed. 15 are floor tests, including evidence-time parity with `readEvidenceTime`. 12 are the Phase 02 preview tests. 16 are the Phase 01 display tests. 35 are the existing ops and language tests |
+| Typecheck | PASS | `npx tsc --noEmit` exit 0 after `npm run build` |
+| Production build | PASS | `npm run build` exit 0. Compiled successfully. 29 static pages. `/factory` remains static. First-load JS for `/factory` is 432 kB. The preview chunk is `9186.71cc322c859f0a04.js` plus `static/css/465d4fa7b03666b5.css` |
+| Protected paths | PASS | No phase-authored diff under backend, workers, edge, contracts, db, `frontend/package.json`, `frontend/package-lock.json`, `layout.tsx`, or `EnterpriseShell.tsx` |
+| Browser click-through and ribbon height | NOT RUN | Phase 00 blockers remain. `--sp-chrome-offset` is 240 px, 280 px below 1100 px, and 360 px below 768 px. That is a CSS estimate, not a measurement of `.kr-header` |
+
+### Commit and files
+
+- Starting commit: `64f6e8ee6020ae610f14baee0a67981531ff8bf5` (`feat(spatial): Phase 02`)
+- HEAD at handoff: `64f6e8ee6020ae610f14baee0a67981531ff8bf5`. This phase did not commit or push
+- Branch: `main`
+
+New files:
+
+- `frontend/src/lib/spatial/floor.ts` — placement, selection history, camera pose, labels, census. No fetch and no Three.js
+- `frontend/src/lib/spatial/floor.test.ts` — `node:test`
+- `frontend/src/components/spatial/SpatialFloor.tsx` — floor, list, and dependency presentations
+- `docs/revamp/evidence/phase-03/fixture-1440x900.png`
+- `docs/revamp/evidence/phase-03/fixture-390x844.png`
+- `docs/revamp/evidence/phase-03/fixture-1280x720.png`
+- `docs/revamp/evidence/phase-03/fixture-768x1024.png`
+- `docs/revamp/evidence/phase-03/fixture-720x450-zoom-standin.png` — CSS viewport 720×450, a stand-in for 200% zoom of 1440×900. Not a zoom of the signed-in app
+
+Integration edits:
+
+- `frontend/src/app/factory/page.tsx` — passes the machines and graph already loaded by `loadData` into the preview slot. `verified` is null. `warning` is false. `demo` is false. While preview is on, one `fetchIncidents` runs when preview turns on and again when `loadData` finishes. Classic mode does not call it. `selectMachine` is the only history writer, and only while preview is on. Classic still assigns the first machine when the previous id is absent and preview is off.
+- `frontend/src/components/spatial/FactoryPreview.tsx` — floor header and presentation switch. Advanced renders the existing page children. The spatial floor is unmounted in that mode.
+- `frontend/src/components/spatial/SpatialPreviewSlot.tsx` — passes the floor props. `if (!enabled)` still returns the classic children before the preview chunk is used.
+- `frontend/src/components/spatial/spatial.module.css` — floor layout. New stacking values are 0 and 1. Breakpoints stay 1099 px and 767 px.
+- `docs/revamp/PREVIEW.md`, `docs/revamp/ROUTES.md`, `docs/revamp/GAPS.md` — Phase 03 behavior, the `asset` query, and G21.
+
+`Factory3DCanvas`, `KnowledgeGraphCanvas`, `DynamicMeshBuilder`, and `twinApi.ts` were not edited. The classic canvas API is unchanged.
+
+Protected paths with phase-authored changes: none.
+
+### Routes and contracts
+
+No route was added or renamed. `/factory?spatial=1` still only enables the session preview. While that preview is on, `?asset=<id>` records the selected machine. Details are in `PREVIEW.md` and `ROUTES.md`.
+
+Factory reads stay `fetchMachines`, `fetchKnowledgeGraph`, and `fetchBlastRadius`. The preview adds `fetchIncidents` (`GET /v1/enterprise/incidents`) only while it is on. There is no interval. A thrown request is shown as incidents unavailable. The floor does not read `/v1/enterprise/live/*` and does not treat a Home reading as a factory mesh.
+
+`MachineAsset.position`, `status`, and `archetype` are not placement or health. A mint mark means a timestamped sample with history is on file. It does not mean the motor is running. An incident mark comes only from an open or acknowledged incident row for that asset id.
+
+The camera eye is `cameraOffset`: yaw 0 and pitch 0 sit on +z, and `lookAt` faces the target. Drag and Fit change that same pose. The animation loop does not call `onSelect`.
+
+### Tests and commands
+
+Environment: Node v24.24.0, repo `/tmp/kriyant-spatial`, `TMPDIR=/tmp`, `NPM_CONFIG_CACHE=/tmp/npm-cache`. No production database, credential, or signed-in session. Headless Chrome was used only against `http://127.0.0.1:8877/`, a fixture server in `/tmp/phase03-fixture`. That server is not the Next app.
+
+| Command | Result |
+| --- | --- |
+| `node --experimental-strip-types --test src/lib/spatial/floor.test.ts src/lib/spatial/preview.test.ts src/lib/spatial/display.test.ts src/lib/ops/*.test.ts src/lib/languages.test.ts` from `frontend` | Exit 0. 78 passed, 0 failed. Duration about 357 ms |
+| `npx tsc --noEmit` from `frontend`, after `npm run build` | Exit 0 |
+| `npm run build` from `frontend` | Exit 0. Compiled successfully in about 4.3 s. 29/29 static pages. `/factory` first-load JS 432 kB |
+
+Backend pytest, IT discover, and signed-in browser checks were not run.
+
+### Evidence
+
+Fixture screenshots, not the signed-in product:
+
+- `docs/revamp/evidence/phase-03/fixture-1440x900.png` — four illustrative blocks, teal outline on Press only, flow line along `feeds`, labels for signal and incident, Fit and the illustrative caption. Loose crate is not drawn.
+- `docs/revamp/evidence/phase-03/fixture-390x844.png` — same line, with the asset list under the stage and Press selected.
+- `docs/revamp/evidence/phase-03/fixture-1280x720.png`, `fixture-768x1024.png`, and `fixture-720x450-zoom-standin.png` — the other requested viewports of that same fixture.
+
+Picture 01 still shows a concept ribbon, a metre ruler, a voice dock, glow on the press, and a "running" count. This phase does not copy those. The real ribbon stays in `EnterpriseRibbon`. Its pixel height is still unmeasured (G15).
+
+### Unresolved risks
+
+- G15 ribbon height and G16 terracotta `--accent` remain. Selection uses `#006e65`, not `--accent`.
+- G20 and G21: there is still no surveyed coordinate on the normalized machine, so a live plant is illustrative until a survey exists.
+- `fetchIncidents` can coerce a missing status to `open` before this phase sees the row. That client was not changed.
+- Label collision, focus, and 200% zoom were not measured inside the Next page.
+- `loadData` can still apply a slower response after a fast organisation change. That race was already in the factory page. The incident effect drops a cancelled response. Organisation changes still remount `main` from the shell.
+
+### Rollback
+
+Restore `frontend/src/app/factory/page.tsx`, `FactoryPreview.tsx`, `SpatialPreviewSlot.tsx`, and `spatial.module.css` from `64f6e8ee`. Remove `SpatialFloor.tsx`, `floor.ts`, `floor.test.ts`, and `docs/revamp/evidence/phase-03/`. Set `spatial=0` or use Classic view. No server data is written by the floor.
+
+### Next dependency
+
+Phase 04 is not started. It can use the scoped `asset` selection from this floor. It must not treat an illustrative block as a surveyed part, and it must not infer a failing component from vibration alone.
+
 ## Phase 02 — Reversible design layer inside EnterpriseShell
 
-**Result: PARTIAL.** The opt-in preview switch, scoped frame, and factory mount are in the working tree. Unit tests, `tsc --noEmit`, and `npm run build` passed. Classic stays the default. No browser session was available, so overflow, focus, ribbon height, and click-through were not measured. Those gates stay open. Phase 03 was not started.
+**Result: PARTIAL.** The opt-in preview switch, scoped frame, and factory mount are in the working tree. Unit tests, `tsc --noEmit`, and `npm run build` passed. Classic stays the default. No browser session was available, so overflow, focus, ribbon height, and click-through were not measured. Those gates stay open. Phase 03 is recorded above. This section is the Phase 02 handoff and was not rewritten.
 
 | Gate | State | Why |
 | --- | --- | --- |

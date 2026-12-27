@@ -1,26 +1,43 @@
 "use client";
 
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
+import type {
+  FloorAssetInput,
+  FloorEdgeInput,
+  FloorGraphView,
+  FloorIncidentRow,
+  FloorNodeInput,
+} from "@/lib/spatial/floor";
 import type { PreviewAssetRef, TwinFetchMode } from "@/lib/spatial/preview";
 
 type FrameProps = {
   orgId: string;
+  orgName: string;
   asset: PreviewAssetRef | null;
   fetchMode: TwinFetchMode;
   onClassic: () => void;
+  onSelect: (id: string) => void;
+  onShowLine: () => void;
+  onRetry: () => void;
+  demo: boolean;
+  assets: readonly FloorAssetInput[];
+  edges: readonly FloorEdgeInput[];
+  nodes: readonly FloorNodeInput[];
+  graph: FloorGraphView;
+  selectedId: string | null;
+  incidents: "loading" | "unavailable" | readonly FloorIncidentRow[];
+  updatedRaw: string | null;
+  errorDetail: string | null;
   children: ReactNode;
 };
 
 export function SpatialPreviewSlot({
   enabled,
-  orgId,
-  asset,
-  fetchMode,
-  onClassic,
   loadAttempt,
   onUnavailable,
   onReady,
   children,
+  ...frameProps
 }: FrameProps & {
   enabled: boolean;
   loadAttempt: number;
@@ -52,9 +69,5 @@ export function SpatialPreviewSlot({
   }, [enabled, loadAttempt, onReady, onUnavailable]);
 
   if (!enabled || !Frame) return children;
-  return (
-    <Frame orgId={orgId} asset={asset} fetchMode={fetchMode} onClassic={onClassic}>
-      {children}
-    </Frame>
-  );
+  return <Frame {...frameProps}>{children}</Frame>;
 }

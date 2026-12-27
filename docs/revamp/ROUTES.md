@@ -78,7 +78,9 @@ Factory ids, units, and timestamps come from `/v1/enterprise/twins/machines` and
 
 ## Factory preview query
 
-`/factory?spatial=1` is not a new route. It is a session presentation flag read by `PreviewSearchSync` on the existing factory page. `spatial=0` clears it. The parameter is removed from the address after it is applied. Unrelated query parameters and the hash stay. No other page mounts the preview frame. The factory reads are unchanged: `fetchMachines`, `fetchKnowledgeGraph`, and `fetchBlastRadius`. Details are in `PREVIEW.md`.
+`/factory?spatial=1` is not a new route. It is a session presentation flag read by `PreviewSearchSync` on the existing factory page. `spatial=0` clears it. The parameter is removed from the address after it is applied. Unrelated query parameters and the hash stay. No other page mounts the preview frame. The factory reads remain `fetchMachines`, `fetchKnowledgeGraph`, and `fetchBlastRadius`. While the preview is on, the page also calls existing `fetchIncidents` once per preview entry and once each time that factory load finishes. It does not poll. Details are in `PREVIEW.md`.
+
+`/factory?asset=<machine id>` is not a new route. The preview writes it with `history.pushState` when the user selects a mesh, label, list row, or machine node, and removes it when the user returns to the line. Back and forward read it from `popstate`. A deleted id is removed with `replaceState`. Classic factory does not write `asset`. The shell organisation key still remounts the page.
 
 ## Original Studio routes
 

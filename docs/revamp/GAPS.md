@@ -159,6 +159,19 @@ Phase 02 adds the switch, default classic. Entry is `/factory?spatial=1`. Exit i
 - **Phase 01:** `adaptEnterpriseTwinNodes` reads the wire node and does not call `normalizeMachine`. `adaptEnterpriseMachineAsset` refuses the coerced fields: family `unknown`, health `none`/`missing` when `healthScore` is null, placement `unsurveyed`, signals untimed. Tests cover an unknown archetype and a `MachineAsset` whose status is `healthy` with a null score.
 - **Acceptance for a later screen:** Do not adapt `MachineAsset.archetype`, `MachineAsset.status`, or `MachineAsset.position`. Keep using the wire node, or show those three fields as unavailable.
 
+### G21. The factory floor has no survey, and the incident client can invent `open`
+
+Phase 03 draws the preview floor from `fetchMachines` and `fetchKnowledgeGraph`. It does not read `MachineAsset.position`.
+
+- **Request:** the factory page passes `verified: null` on every floor asset. There is no surveyed flag after `normalizeMachine`. A finite `verified` point is honored only if a later caller supplies one.
+- **Response:** machines and graph edges already loaded by the factory page. Illustrative coordinates are grouped by line and ordered with `feeds`, `supplies`, `depends_on`, `drives`, and `outputs_to`. `contains` can name a line. It is not drawn as a conveyor. Disconnected assets stay unplaced.
+- **Owner:** factory client. Permission is the enterprise session that can call `GET /v1/enterprise/twins/machines` and `GET /v1/enterprise/graph` (`twins:read`).
+- **Provenance:** line labels and production edges come from that payload. Positions for unverified assets are computed in `layoutFloor` and labeled illustrative.
+- **Failure:** an empty or refused fetch does not add stand-in machines. The normalized list has no demo flag, so the preview passes `demo={false}` and does not show a demo chip.
+- **Incidents:** while preview is on, the page calls existing `fetchIncidents` (`GET /v1/enterprise/incidents`). Classic `loadData` does not. Counts use `open` and `acknowledged` rows whose `assetId` is in the current machine list. `loading` and a non-LIVE result stay `Incidents loading` or `Incidents unavailable`, not zero. `fetchIncidents` still does `String(x.status ?? "open")` before the preview sees the row, so a missing status can become `open`. That helper was not changed.
+- **Signal:** a mint "Signal on file" mark requires a timestamp accepted by the same rules as `readEvidenceTime` and a finite sample with history. `MachineAsset.status === "healthy"` does not create that mark. The page passes `warning: false`, so coerced status does not paint amber.
+- **Acceptance:** do not treat illustrative coordinates as a plant survey. Do not treat the mint mark as a running motor. A later phase that needs a real warning or a surveyed point needs a field the client does not invent.
+
 ## Not gaps
 
 - Live connect, rules, pause, and members exist under `/v1/enterprise/live` and are what home calls.

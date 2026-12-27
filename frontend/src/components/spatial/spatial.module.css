@@ -265,7 +265,9 @@
   .barButton,
   .textButton,
   .recovery button,
-  .sheet {
+  .sheet,
+  .machineLabel,
+  .assetButton {
     transition: none;
   }
 }
@@ -282,5 +284,364 @@
 
   .swatch {
     border-color: CanvasText;
+  }
+
+  .machineLabel,
+  .assetButton,
+  .demoChip {
+    border-color: CanvasText;
+  }
+}
+
+/*
+  Floor workspace. Ribbon height is not measured in a browser here.
+  From workspace.css at the desktop rules: title bar min-height 48px,
+  tab row about 40px, expanded command row about 73px. Expanded chrome
+  is about 161px and collapsed chrome is about 88px. The stage offset
+  leaves room for that ribbon plus this preview bar.
+*/
+
+.floorHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.identity {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.lineTitle {
+  margin: 0;
+  font-size: 1.375rem;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.metaRow,
+.switcher,
+.stageTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.switcher {
+  justify-content: flex-end;
+  flex: 1 1 280px;
+}
+
+.census {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+.demoChip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 2px 8px;
+  border: 1px solid var(--sp-line);
+  border-radius: 4px;
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.segOn {
+  border-color: var(--sp-select, var(--teal, #006e65));
+  box-shadow: inset 0 0 0 1px var(--sp-select, var(--teal, #006e65));
+}
+
+.floorWorkspace {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.floorStage {
+  --sp-chrome-offset: 240px;
+  position: relative;
+  min-height: 360px;
+  height: calc(100dvh - var(--sp-chrome-offset));
+  max-height: 760px;
+  border: 1px solid var(--sp-line);
+  background: var(--sp-bg);
+  overflow: hidden;
+}
+
+.stageHit,
+.stageMount,
+.labelLayer {
+  position: absolute;
+  inset: 0;
+}
+
+.stageHit {
+  z-index: 1;
+}
+
+.stageHit:focus-visible {
+  outline: 2px solid var(--sp-text);
+  outline-offset: -2px;
+}
+
+.stageMount {
+  z-index: 0;
+}
+
+.labelLayer {
+  z-index: 1;
+  pointer-events: none;
+}
+
+.stageFallback {
+  margin: 16px;
+  max-width: 36rem;
+}
+
+.machineLabel {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(240px, 70vw);
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--sp-line);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--sp-surface) 94%, transparent);
+  color: var(--sp-text);
+  font: inherit;
+  font-size: 0.8125rem;
+  line-height: 1.3;
+  pointer-events: auto;
+  white-space: nowrap;
+}
+
+.machineLabel[data-selected="true"] {
+  outline: 2px solid var(--sp-select, var(--teal, #006e65));
+  outline-offset: 2px;
+}
+
+.machineLabel[data-collision="hide"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.machineLabel:focus-visible,
+.assetButton:focus-visible,
+.switcher .barButton:focus-visible {
+  outline: 2px solid var(--sp-text);
+  outline-offset: 2px;
+}
+
+.mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.markText {
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.mark[data-marker="healthy"] {
+  color: var(--ok, #1b6b4a);
+}
+
+.mark[data-marker="warning"] {
+  color: var(--warn-tone, #9a5b0a);
+}
+
+.mark[data-marker="incident"] {
+  color: var(--crit, #a12424);
+}
+
+.mark[data-marker="no-signal"] {
+  color: var(--muted, #535e65);
+}
+
+.stageTools {
+  position: absolute;
+  z-index: 1;
+  right: 8px;
+  bottom: 8px;
+  left: 8px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.stageTools .barButton,
+.stageTools .caption {
+  pointer-events: auto;
+}
+
+.caption {
+  margin: 0;
+  max-width: 36rem;
+  padding: 8px;
+  border: 1px solid var(--sp-line);
+  background: color-mix(in srgb, var(--sp-surface) 94%, transparent);
+  color: var(--sp-text);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.assetList,
+.emptyBlock,
+.inlineNote,
+.linkList {
+  min-width: 0;
+  padding: 8px 0;
+}
+
+.emptyBlock h2,
+.listHeading {
+  margin: 0 0 8px;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.emptyBlock p,
+.inlineNote p {
+  margin: 0 0 8px;
+  max-width: 42rem;
+  line-height: 1.45;
+}
+
+.assetRows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.assetButton,
+.linkRow {
+  width: 100%;
+  min-height: 44px;
+}
+
+.assetButton {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--sp-line);
+  border-radius: 4px;
+  background: var(--sp-surface);
+  color: var(--sp-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.assetButton[aria-pressed="true"] {
+  outline: 2px solid var(--sp-select, var(--teal, #006e65));
+  outline-offset: 2px;
+}
+
+.assetName {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.assetMeta {
+  color: var(--sp-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.linkRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.dependencyLayout {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.altList {
+  display: none;
+}
+
+.unplacedBlock {
+  display: block;
+}
+
+.inlineNote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--sp-line);
+}
+
+@media (max-width: 1099px) {
+  .floorStage {
+    --sp-chrome-offset: 280px;
+    max-height: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .floorHead,
+  .switcher {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .lineTitle {
+    font-size: 1.25rem;
+  }
+
+  .floorStage {
+    --sp-chrome-offset: 360px;
+    height: 42dvh;
+    min-height: 220px;
+  }
+
+  .altList {
+    display: block;
+  }
+
+  .unplacedBlock {
+    display: none;
+  }
+
+  .stageTools {
+    position: static;
+    padding: 8px;
+  }
+
+  .machineLabel {
+    white-space: normal;
   }
 }

@@ -47,6 +47,18 @@ The keydown listener is added only while the inspector is open and is removed wh
 
 Closing the inspector focuses `#spatial-inspect-selection`. Classic view focuses `#factory-floor-title` and draws a two-pixel outline until that title blurs.
 
+## Phase 03 floor
+
+While preview is on, the frame replaces the classic canvases with one spatial floor. Floor is the initial presentation. List and Dependencies keep the same selected id. Advanced mounts the existing factory page, including its split view and graph controls, and unmounts the spatial floor.
+
+The upper left shows the organisation name, a line title from the loaded line labels, the factory fetch mode, and the latest parsed evidence time. The upper right is Floor, List, Dependencies, Advanced, Classic view, and Inspect selection. Counts are derived: assets with no timestamped sample, and open or acknowledged incidents linked to those asset ids. Loading and a failed incident fetch are not shown as zero.
+
+The floor uses surveyed coordinates only when the caller passes a finite `verified` point. The factory page does not. Other connected assets get a stable illustrative line, labeled as such. Assets with no production link stay in an unplaced list and are not joined by a conveyor. The camera fits when the organisation scope is first ready, or when Fit is pressed. A telemetry update that does not change positions does not move it.
+
+Selection is one id. The preview stores it in `?asset=`. Empty selection is the line, not the first machine. Classic mode still selects the first machine when the previous id is gone, and it does not write `asset`.
+
+No second machine poller is started. The preview does not call `getUserMedia`, and it does not download a model.
+
 ## Rollback
 
-Remove `frontend/src/components/spatial/`, `frontend/src/lib/spatial/preview.ts`, `frontend/src/lib/spatial/usePreview.tsx`, and `frontend/src/lib/spatial/preview.test.ts`. Restore `frontend/src/app/factory/page.tsx` and `frontend/src/components/Session.tsx`. The session flag can be removed by signing out or by setting `spatial=0`. No server data is written by the switch.
+Remove `frontend/src/components/spatial/`, `frontend/src/lib/spatial/preview.ts`, `frontend/src/lib/spatial/usePreview.tsx`, `frontend/src/lib/spatial/preview.test.ts`, `frontend/src/lib/spatial/floor.ts`, and `frontend/src/lib/spatial/floor.test.ts`. Restore `frontend/src/app/factory/page.tsx` and `frontend/src/components/Session.tsx`. The session flag can be removed by signing out or by setting `spatial=0`. No server data is written by the switch or by the floor.
