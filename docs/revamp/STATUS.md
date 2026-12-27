@@ -1,5 +1,100 @@
 # Spatial revamp status
 
+## Phase 06 — Let a spoken question control the view
+
+**Result: PARTIAL.** The opt-in factory preview has a typed question dock with a closed command list, grounded answers, and an optional browser playback button. Isolated tests, `tsc --noEmit`, and `npm run build` passed. Speech-to-text is not connected (G25). A live factory machine still cannot claim a current reading or a part (G23, G24). Headless Chrome did not write viewport screenshots. The signed-in `/factory` page was not opened.
+
+| Gate | State | Why |
+| --- | --- | --- |
+| Typed input, mic, cancel, transcript, Ask, stop, keyboard | PASS as code and unit | The field submits on Enter. Escape during recording cancels the clip and does not close the inspector. The microphone button is the only `getUserMedia({ audio: true })` call. Not clicked in the signed-in app |
+| Mic only after a gesture; tracks stop on cancel, unmount, language, and identity | PASS as code | `beginMic` is the click handler. Effects and unmount stop tracks and cancel `speechSynthesis`. The dock key is organisation, user, role, and dev role, so those changes remount it. A browser denial was not exercised |
+| One turn, not a continuous listener | PASS | A second `beginRecording` is busy. Stopping a clip does not start another. The recording line says it is one clip |
+| Transcription, intent, evidence, and playback stay distinct | PASS | Microphone denial, a discarded clip, an organisation change, and missing browser speech use those four error kinds. Intent misses are answers, not a fake transcript |
+| Closed intents only | PASS | Eight intents. Raw routes, shell text, ticket acknowledgement, handover, simulator, gateway, approval, and workflow or rule saves are refused. `writes` is always empty. The dock label says it is a fixed list, not a conversation |
+| “Which machine needs me?”, “Show me why”, “What changed?”, “Which machines depend on it?”, “Go back” | PASS as unit | Attention is an open or acknowledged incident. Several matches ask for a choice and do not focus. “It” is the current selection. Go back clears it. Dependencies use loaded production links and do not call blast radius |
+| Ambiguous “press” | PASS | Hydraulic press and Press 2 stay unfocused until a later name. “pressure” is not that word match |
+| Scope loss drops pronouns and old audio | PASS as unit for `changeScope` and a stale organisation | A late transcript cannot answer. The same id in another organisation is not “it”. Rapid workspace change was not clicked |
+| Grounded value and time | PASS for the fixture; factory stays unknown | A supplied fresh sample says “M-12 is at 6.5 mm/s, below its 7.5 mm/s limit.” A rise needs two timestamped points. `voiceWorldFromFactory` drops time, approved limit, and history, so a live machine is not called current (G24). No part is named (G23) |
+| Camera starts when the target is resolved | PASS as code | `ask` calls `applyEffect` before any playback. Play is a separate button. Asset intents set presentation `floor`, so the 3D stage stays mounted. Not watched in WebGL |
+| Interrupt playback | PASS as unit | A new question bumps the playback token. An old end does not stop the new token. The dock also calls `speechSynthesis.cancel` before the next question or recording |
+| Tamil, English, code switching, fallback speech, captions | PASS as unit | `en-IN` and `ta-IN` stay native codes. The code-switched attention phrases match. `as-IN` plans `bn-IN` and says Studio translate was not called. `or-IN` is outside the registry and plans `en-IN`. The caption is the English answer. Browser speech was not heard |
+| No persisted audio and no autoplay | PASS as code | Chunks are cleared. Nothing is written to storage. Play does not run by itself |
+| Unauthorized operation writes nothing | PASS | “Create a rule” and the other refusal phrases leave `writes` empty and do not set a link. “Prepare a draft” only links to `/overview#quick-voice-input` |
+| Real speech round trip | NOT RUN | `has_live_sarvam_key` is false: a key is present in the process environment and is not a placeholder, but `DEMO_MOCK_AI` is unset and `demo_mock_ai` defaults to true. No request was sent. The dock does not call Studio speech or `POST /v1/enterprise/ai/voice/command`. Voice stays partial (G25) |
+| Empty, loading, unavailable, offline, stale | PASS as unit | An empty asset list names the connect link and says the question did not connect a source. A loading or unavailable incident list is not zero and does not name a machine. An offline graph is not an empty dependency set. A mismatched organisation drops the answer |
+| Classic path stays quiet | PASS as code | `spatial=0` does not import `FactoryPreview`. `factory/page.tsx` does not mention `VoiceDock`. The dock does not fetch. Existing preview, floor, and focus scans still pass |
+| Isolated tests | PASS | 123 passed, 0 failed, from `frontend`. 15 are voice tests. The previous focus, floor, preview, display, hero, ops, and language tests still pass |
+| Typecheck | PASS | `npx tsc --noEmit` exit 0 |
+| Production build | PASS | `npm run build` exit 0. Compiled successfully. 29 static pages. `/factory` first-load JS 440 kB |
+| Protected paths | PASS | No phase-authored diff under backend, workers, edge, contracts, db, `frontend/package.json`, `frontend/package-lock.json`, `layout.tsx`, or `EnterpriseShell.tsx` |
+| Signed-in click-through, ribbon height, and viewport screenshots | NOT RUN | `SessionGate` still requires an account. This phase did not create one. `--sp-chrome-offset` is still the Phase 03 estimate (G15). Headless Chrome reached “Created TensorFlow Lite XNNPACK delegate for CPU” and did not write a PNG within 40 seconds |
+
+### Commit and files
+
+- Starting commit: `16de438584f1f1786fe382f42bc072ad5594c7ef` (Phase 05). The Phase 05 section below was written before that commit and still names `4dbbb9a`
+- HEAD at handoff: `16de438584f1f1786fe382f42bc072ad5594c7ef`. This phase did not commit or push
+- Branch: `main`
+- Working tree was clean at the start
+
+New files:
+
+- `frontend/src/lib/spatial/voice.ts` — phrase matcher, session, and factory adapter. No fetch, microphone, or speech synthesis
+- `frontend/src/lib/spatial/voice.test.ts` — `node:test`
+- `frontend/src/components/spatial/VoiceDock.tsx` — typed dock. Microphone only from the button. Clip discarded
+- `docs/revamp/evidence/phase-06/answers.html` — composer fixture, not the signed-in page
+- `docs/revamp/evidence/phase-06/answers.json` — the same sentences
+
+Integration edits:
+
+- `frontend/src/components/spatial/FactoryPreview.tsx` — builds the voice world from machines already loaded, remounts the dock on organisation, user, and role, and renders it under the stage. `choosePresentation` leaves Advanced so a focus can show the floor. No new fetch and no second keydown listener
+- `frontend/src/components/spatial/spatial.module.css` — in-flow dock, 680 px max width, safe-area inset, warning border on the recording line. No new stacking value
+- `docs/revamp/PREVIEW.md`, `docs/revamp/GAPS.md` — Phase 06 behavior and G25
+
+`factory/page.tsx`, `layout.tsx`, `EnterpriseShell.tsx`, and `twinApi.ts` were not edited.
+
+Protected paths with phase-authored changes: none.
+
+### Routes and contracts
+
+No route was added or renamed. `/factory?spatial=1` is still the only preview entry. Classic remains the default.
+
+The dock reads the factory list the page already loaded. It does not call `/v1/enterprise/live/*`, `fetchMachines`, `fetchKnowledgeGraph`, or `fetchBlastRadius`. It does not call `POST /api/voice/transcribe-audio`, `POST /api/voice/speak`, or `POST /v1/enterprise/ai/voice/command`. A Home reading is not a factory mesh. The machine-twin link does not gain an id. “Prepare a draft” navigates to the existing overview voice field and does not post.
+
+Transcription provider for this dock is `unavailable`. Optional playback provider is `browser` or `unavailable`. It is not `sarvam_bulbul_live` and not `browser_tts_fallback` from Studio, because Studio speak was not called.
+
+### Tests and commands
+
+Environment: Node v24.24.0, repo `/tmp/kriyant-spatial`, `TMPDIR=/tmp`, `NPM_CONFIG_CACHE=/tmp/npm-cache`. No production database and no signed-in session. The Sarvam key was not printed and no speech HTTP call was made. Backend pytest was not run.
+
+| Command | Result |
+| --- | --- |
+| `node --experimental-strip-types --test src/lib/spatial/voice.test.ts src/lib/spatial/focus.test.ts src/lib/spatial/hero.test.ts src/lib/spatial/floor.test.ts src/lib/spatial/preview.test.ts src/lib/spatial/display.test.ts src/lib/ops/*.test.ts src/lib/languages.test.ts` from `frontend` | Exit 0. 123 passed, 0 failed |
+| `npx tsc --noEmit` from `frontend` | Exit 0 |
+| `npm run build` from `frontend` | Exit 0. Compiled successfully. 29 static pages. `/factory` first-load JS 440 kB |
+
+### Evidence
+
+`docs/revamp/evidence/phase-06/answers.json` is the composer output for this fixture. The current-sample sentence is “M-12 is at 6.5 mm/s, below its 7.5 mm/s limit. Sample time 2026-06-15T12:00:00.000Z.” The factory-adapter sentence says the 6.5 mm/s value is on record, with no sample time and no approved limit. Ambiguous “press” names M-12 · Hydraulic press and PRS-2 · Press 2 and does not focus. “Create a rule” writes nothing. Assamese playback is planned as `bn-IN`. Tamil stays `ta-IN`. `answers.html` is that fixture in a dark page. It is not the Next app and it has no enterprise ribbon.
+
+Headless Chrome was started three times for 1440×900, 1280×720, 768×1024, 390×844, and a 720×450 scale-2 stand-in. Each run logged the TensorFlow Lite delegate line and did not write a PNG. The last attempt exited 124 after 40 seconds. Those screenshots are not in the tree.
+
+### Unresolved risks
+
+- G23, G24, and G25 remain. A signed-in factory answer cannot state a current reading, an approved limit, a part, or a real transcript.
+- The dock’s playback was not heard. A browser without `speechSynthesis` keeps the caption and reports playback unavailable. That branch was unit-tested, not clicked.
+- Ribbon height is still the Phase 03 CSS estimate (G15).
+- List and Dependencies still unmount the floor stage. A question sets presentation to `floor` so the camera can mount. The dependencies themselves are named in the answer, not drawn as a blast-radius score.
+- Phase 05 said not to start this phase until G23 and G24 existed. This run was ordered explicitly. Those gaps were not invented around.
+
+### Rollback
+
+Restore `FactoryPreview.tsx` and `spatial.module.css` from `16de438` and delete `frontend/src/lib/spatial/voice.ts`, `frontend/src/lib/spatial/voice.test.ts`, `frontend/src/components/spatial/VoiceDock.tsx`, and `docs/revamp/evidence/phase-06/`. `spatial=0` or Classic view leaves the original factory page and does not load the dock. No server data is written by a question.
+
+### Next dependency
+
+Do not start Phase 07 from this handoff. A later spoken or replay surface still needs a verified part map (G23), a factory sample time plus an approved limit that is not `proposed_limit` (G24), and a factory speech contract that is not Studio transcribe or the workflow compiler (G25). Ribbon measurement remains G15.
+
+
 ## Phase 05 — Focus a machine and explain its evidence
 
 **Result: PARTIAL.** The opt-in floor can frame a selected asset, move the camera along a cleared arc, and open a read-only evidence sheet. Isolated tests, `tsc --noEmit`, and `npm run build` passed. Headless Chrome captured the four evidence conditions from the composer. The signed-in `/factory` page was not opened. A live factory machine still cannot show a fresh normal reading or a verified part (G23, G24).

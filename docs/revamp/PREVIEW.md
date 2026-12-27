@@ -41,7 +41,7 @@ Classic view, Inspect selection, and Close are in the page flow. Below 1100 px t
 | Spatial inspector | `FactoryPreview`, only while the sheet is open | none | Closes the sheet and focuses Inspect selection | 2, inside the stage |
 | Factory page | existing factory controls | none added | none | 1 |
 
-Spatial registers no global chord. `SPATIAL_GLOBAL_CHORDS` is empty. The microphone has no chord. This phase does not call `getUserMedia`. The ribbon voice action still navigates to `/overview#quick-voice-input`. There is no capture to stop when a dialog opens.
+Spatial registers no global chord. `SPATIAL_GLOBAL_CHORDS` is empty. The microphone has no chord. The ribbon voice action still navigates to `/overview#quick-voice-input`. Phase 06 calls `getUserMedia` only from the Microphone button in `VoiceDock`, and only after preview has mounted that dock. Classic mode does not load the dock. Escape during a recording cancels the clip and stops the tracks. It does not close the inspector. There is still no microphone shortcut.
 
 The keydown listener is added only while the inspector is open and is removed when it closes or the frame unmounts. If the account dialog, palette, or terminal is open, the listener does not call `preventDefault`.
 
@@ -79,8 +79,20 @@ Inspection clones materials on the selected asset and fades the others. Leaving 
 
 While the sheet is open, the factory page calls the existing `fetchBlastRadius` for that asset. That call does not set `blastAssetId` and does not change the classic blast toggle. A non-live result is unavailable. Downstream rows are possible impact, not observed incidents. Severity, exposure, and estimated hours are not shown. A failed impact query leaves the machine panel as it was.
 
-The detail link is still `/machine-twin` with no asset id. The preview does not add a poller, a microphone, or a model download.
+The detail link is still `/machine-twin` with no asset id. Phase 05 does not add a poller or a model download.
+
+## Phase 06 questions
+
+While preview is on, a question dock sits in the page flow under the stage. It is not `position: fixed`. Its width is at most 680 px, with a safe-area inset at the bottom. Classic view, Inspect selection, and Fit stay in the stage tools above it.
+
+The field is typed first. Microphone, Cancel recording, Stop recording, Ask, and Stop audio are separate buttons. The microphone starts only on that button. One clip is recorded. Stopping it discards the bytes: factory speech-to-text is not connected (G25). The transcript field is what Ask submits. Play answer is optional and does not start by itself. Captions stay on screen when speech is unavailable.
+
+The matcher is a fixed phrase list, including Tamil and code-switched lines. It is not a conversation. Supported commands are listed in the dock. “Which machine needs me?” uses open or acknowledged incidents already loaded. Several matches ask for a choice and do not move the camera. “Show me why”, “What changed?”, and “Which machines depend on it?” use the current selection for “it”. An organisation, user, or role change remounts the dock and drops that memory. A focus moves the existing factory camera when the target is resolved. Playback does not gate that move.
+
+A live factory machine still has no sample time and no approved limit after `normalizeMachine` (G24). The dock says so. The sentence “M-12 is at 6.5 mm/s, below its 7.5 mm/s limit” is only for a caller that supplies a timestamp, a matching unit, and a freshness window. No part is named (G23). Dependencies are named from the graph already loaded. The dock does not call `fetchBlastRadius`. “Prepare a draft” is a link to `/overview#quick-voice-input` and does not submit a rule. Routes, shell commands, acknowledgements, handovers, simulators, gateways, and workflow saves are refused and write nothing.
+
+Play uses `window.speechSynthesis` when the browser has it, with the language registry’s spoken code. Tamil stays `ta-IN`. Assamese asks the browser for `bn-IN`. The enterprise ribbon code `or-IN` is not in the registry, so that plan says playback would use `en-IN`. Studio translate and Bulbul are not called.
 
 ## Rollback
 
-Remove `frontend/src/components/spatial/`, `frontend/src/lib/spatial/preview.ts`, `frontend/src/lib/spatial/usePreview.tsx`, `frontend/src/lib/spatial/preview.test.ts`, `frontend/src/lib/spatial/floor.ts`, `frontend/src/lib/spatial/floor.test.ts`, `frontend/src/lib/spatial/hero.ts`, `frontend/src/lib/spatial/hero.test.ts`, `frontend/src/lib/spatial/focus.ts`, and `frontend/src/lib/spatial/focus.test.ts`. Restore `frontend/src/app/factory/page.tsx`, `frontend/src/components/Session.tsx`, and `frontend/tsconfig.json`. The session flag can be removed by signing out or by setting `spatial=0`. No server data is written by the switch, the floor, the line stage, or the evidence sheet.
+Remove `frontend/src/components/spatial/`, `frontend/src/lib/spatial/preview.ts`, `frontend/src/lib/spatial/usePreview.tsx`, `frontend/src/lib/spatial/preview.test.ts`, `frontend/src/lib/spatial/floor.ts`, `frontend/src/lib/spatial/floor.test.ts`, `frontend/src/lib/spatial/hero.ts`, `frontend/src/lib/spatial/hero.test.ts`, `frontend/src/lib/spatial/focus.ts`, `frontend/src/lib/spatial/focus.test.ts`, `frontend/src/lib/spatial/voice.ts`, and `frontend/src/lib/spatial/voice.test.ts`. Restore `frontend/src/app/factory/page.tsx`, `frontend/src/components/Session.tsx`, and `frontend/tsconfig.json`. The session flag can be removed by signing out or by setting `spatial=0`. No server data is written by the switch, the floor, the line stage, the evidence sheet, or a factory question.

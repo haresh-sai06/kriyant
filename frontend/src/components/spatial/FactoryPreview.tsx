@@ -31,12 +31,14 @@ import {
   type PreviewAssetRef,
   type TwinFetchMode,
 } from "@/lib/spatial/preview";
+import { voiceWorldFromFactory } from "@/lib/spatial/voice";
 import { EvidenceInspector } from "./EvidenceInspector";
 import { EvidenceTime } from "./EvidenceTime";
 import { InspectorSheet } from "./InspectorSheet";
 import { SourceLabel } from "./SourceLabel";
 import { SpatialFloor } from "./SpatialFloor";
 import { StageFrame } from "./StageFrame";
+import { VoiceDock } from "./VoiceDock";
 import styles from "./spatial.module.css";
 
 const PRESENTATIONS: { id: FloorPresentation; label: string }[] = [
@@ -92,7 +94,7 @@ export function FactoryPreview({
   knownIds: readonly string[];
   children: ReactNode;
 }) {
-  const { commandOpen, terminalOpen } = useEnterprise();
+  const { commandOpen, terminalOpen, session, devRole, language } = useEnterprise();
   const [bound, setBound] = useState<{ orgId: string; droppedId: string | null }>({ orgId, droppedId: null });
   const [open, setOpen] = useState(false);
   const [presentation, setPresentation] = useState<FloorPresentation>("floor");
@@ -129,6 +131,20 @@ export function FactoryPreview({
   });
   const demoLabel = demoNote(demo);
   const line = lineHeading(assets);
+  const voiceWorld = useMemo(() => voiceWorldFromFactory({
+    orgId,
+    fetchMode,
+    machines,
+    incidents,
+    edges,
+    graphSource: graph.source,
+  }), [orgId, fetchMode, machines, incidents, edges, graph.source]);
+  const voiceScope = {
+    orgId,
+    userId: session?.user_id ?? "",
+    membershipId: `${session?.role ?? ""}\u001f${devRole}`,
+  };
+  const voiceKey = `${voiceScope.orgId}\u001f${voiceScope.userId}\u001f${voiceScope.membershipId}`;
 
   useEffect(() => {
     if (!sheetOpen) return;
@@ -356,6 +372,21 @@ export function FactoryPreview({
           />
         </InspectorSheet>
       </div>
+      <VoiceDock
+        key={voiceKey}
+        scope={voiceScope}
+        world={voiceWorld}
+        language={language}
+        stageMounted
+        selectedId={scoped?.id ?? null}
+        preferredSignalByAsset={signalByAsset}
+        onFocus={onSelect}
+        onClear={onShowLine}
+        onSignal={(assetId, signalId) => {
+          setSignalByAsset((current) => ({ ...current, [assetId]: signalId }));
+        }}
+        onPresentation={choosePresentation}
+      />
     </StageFrame>
   );
 }

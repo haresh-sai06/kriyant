@@ -202,6 +202,22 @@ Phase 03 draws the preview floor from `fetchMachines` and `fetchKnowledgeGraph`.
 - **Phase 05:** `panelFromFactory` drops history, sets `approvedLimit` to null, and does not copy `lastSeen` onto the signal. The inspector says the trend is not substantiated and names the latest number without calling it current when the sample has no time. `"Synced"` is not shown as a sample time.
 - **Acceptance:** do not plot factory `history` or compare `warnLimit` until the client keeps a real timestamp and an approved-limit flag.
 
+### G25. No factory question speech contract
+
+- **Request:** A spoken factory question needs the operator’s own transcript, a closed intent over the machines already loaded for this organisation, and optional playback of that grounded caption. It must not compile a workflow or send the enterprise record through Studio.
+- **Response:** No such route exists.
+  - `POST /api/voice/transcribe-audio` (`backend/app/routes/agent.py`): multipart `language_code` (default `hi-IN`) and `file`. The handler reads at most 10 MB + 1 byte. An empty file is HTTP 400, “Record or upload an audio clip first.” A larger clip is HTTP 413, “Use an audio clip under 10 MB.” The route has no session dependency and no consent field. With audio and no live key, `sarvam.transcribe` returns provider `sarvam_saaras_demo_fallback` and a canned sample transcript. The route then returns HTTP 502 unless the provider is `sarvam_saaras_live` and the transcript is non-empty. A live key would call Sarvam speech-to-text.
+  - `POST /api/voice/transcribe`: a sample scenario or an override transcript, not this question.
+  - `POST /api/voice/speak`: `SpeakRequest.text` allows 1–2000 characters. After an optional translate, more than 490 characters is HTTP 422. A live key returns provider `sarvam_bulbul_live`. Otherwise `audio_base64` is null and the provider is `browser_tts_fallback`. That path would send the answer text through Studio.
+  - `POST /v1/enterprise/ai/voice/command`: an enterprise session (`get_enterprise_context`) proxies to `POST /ai/voice/command` on the agent service (default `http://127.0.0.1:8020`). The body can include `transcript`, `language_code`, `asset_id`, `auto_approve`, and `speak_readback`. `agent_service` runs `orchestrator.run_voice_command`, which compiles a workflow. If that service is down, the proxy returns HTTP 503 JSON with `degraded: true` and `ai_service_online: false`.
+  - Languages: the frontend registry has 23 codes. Bulbul is native for 11, including `en-IN` and `ta-IN`. `as-IN` falls back to `bn-IN`. The enterprise ribbon lists Odia as `or-IN`. The registry lists Odia as `od-IN`. Backend `resolve_tts_language` maps an unknown code to `en-IN`.
+- **Owner:** Studio voice routes are the agent router. The enterprise voice command is the enterprise proxy into the agent service. Neither is a read-only factory question.
+- **Permission:** Studio `transcribe-audio` has no auth dependency. The enterprise proxy requires an enterprise context. This dock calls neither.
+- **Provenance:** code in this checkout. Runtime this session: the process environment contains `SARVAM_API_KEY` and the value does not match the placeholder pattern. `DEMO_MOCK_AI` is unset. `Settings.demo_mock_ai` defaults to true, so `has_live_sarvam_key` is false. No speech request was sent. The key was not printed.
+- **Failure:** A demo fallback transcript would be treated as the operator’s words, or a factory answer would be sent to the workflow compiler.
+- **Phase 06:** The dock is typed first. `transcribeFactoryClip` always returns provider `unavailable` and discards the bytes. Play, if the user presses it and the browser has `speechSynthesis`, is labeled `browser` and uses the registry fallback code. The caption is shown either way. Nothing is uploaded.
+- **Acceptance:** A later contract returns the operator’s transcript or a typed failure, never a canned demo line, and it does not compile a workflow. Browser-only playback must not be labeled Bulbul.
+
 ## Not gaps
 
 - Live connect, rules, pause, and members exist under `/v1/enterprise/live` and are what home calls.
