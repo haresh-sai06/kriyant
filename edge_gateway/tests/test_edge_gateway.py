@@ -279,3 +279,72 @@ def test_default_connectors_match_core_seed_ids_and_discover_schema(tmp_path: Pa
         assert mapped_disc["assets"][0]["asset_id"] == "m-press-12"
         assert mapped_disc["assets"][0]["metadata"]["simulator_asset_id"] == "AUTO-PRESS-01"
 
+
+def test_clean_boot_zero_connectors_and_dynamic_onboarding_registration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("EDGE_SEED_DEMO", raising=False)
+    engine = SimulationEngine(industry="automotive")
+    port = find_free_port()
+    server = ModbusTCPServer(engine=engine, host="127.0.0.1", port=port)
+    bound_port = server.start()
+    try:
+        app = create_app(
+            gateway_id="gw-onboard-01",
+            buffer_path=tmp_path / "clean_boot.db",
+            enable_background_loop=False,
+        )
+        with TestClient(app) as client:
+            # Clean boot must start with 0 pre-baked fake connectors
+            assert client.get("/health").json()["connector_count"] == 0
+            assert client.get("/connectors").json()["connectors"] == []
+
+            # Register dynamically using Core onboarding payload shape (id/name/protocol/endpoint/mode/asset_bindings)
+            resp = client.post(
+                "/connectors",
+                json={
+                    "id": "conn-onboard-modbus",
+                    "name": "Plant Line 1 Press PLC",
+                    "protocol": "modbus_tcp",
+                    "endpoint": f"modbus+tcp://127.0.0.1:{bound_port}",
+                    "mode": "live",
+                    "asset_bindings": ["line1-press-01"],
+                },
+            )
+            assert resp.status_code == 200
+            conn = resp.json()["connector"]
+            assert conn["id"] == "conn-onboard-modbus"
+            assert conn["connector_id"] == "conn-onboard-modbus"
+            assert conn["host"] == "127.0.0.1"
+            assert conn["port"] == bound_port
+            assert conn["asset_id"] == "line1-press-01"
+            assert conn["asset_bindings"] == ["line1-press-01"]
+            assert conn["requested_mode"] == "live"
+
+            # Verify it immediately connects, polls real TCP registers, and buffers them
+            health = client.post("/connectors/conn-onboard-modbus/test").json()["health"]
+            assert health["connected"] is True
+            assert health["mode"] == "live"
+
+            polled = client.post("/connectors/conn-onboard-modbus/poll").json()
+            assert polled["mode"] == "live"
+            assert polled["count"] == 4
+            assert polled["buffered"] == 4
+            assert all(env["asset_id"] == "line1-press-01" for env in polled["envelopes"])
+            assert client.get("/buffer/stats").json()["pending_records"] == 4
+    finally:
+        server.stop()
+
+
+def test_edge_seed_demo_env_enables_default_connectors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("EDGE_SEED_DEMO", "1")
+    app = create_app(
+        gateway_id="gw-demo-01",
+        buffer_path=tmp_path / "env_seed.db",
+        enable_background_loop=False,
+    )
+    with TestClient(app) as client:
+        assert client.get("/health").json()["connector_count"] == 4
+

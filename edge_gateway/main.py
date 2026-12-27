@@ -128,7 +128,10 @@ class GatewayRuntime:
 
     def _serialize_connector(self, adapter: UniversalConnectorAdapter) -> dict[str, Any]:
         cfg = adapter.config
+        bindings = list(cfg.asset_bindings) if cfg.asset_bindings else ([cfg.asset_id] if cfg.asset_id else [])
+        reported_mode = adapter._mode if adapter._mode != "offline" else (cfg.mode or "offline")
         return {
+            "id": cfg.connector_id,
             "connector_id": cfg.connector_id,
             "name": cfg.name or cfg.connector_id,
             "protocol": cfg.protocol,
@@ -138,10 +141,12 @@ class GatewayRuntime:
             "endpoint": cfg.endpoint,
             "unit_id": cfg.unit_id,
             "asset_id": cfg.asset_id,
+            "asset_bindings": bindings,
             "enabled": cfg.enabled,
             "read_only": cfg.read_only,
             "connected": adapter._connected,
-            "mode": adapter._mode,
+            "mode": reported_mode,
+            "requested_mode": cfg.mode,
             "last_error": adapter._last_error,
             "last_latency_ms": adapter._last_latency_ms,
         }
@@ -175,7 +180,7 @@ def create_app(
     core_api_url: str | None = None,
     max_buffer_records: int = 50_000,
     enable_background_loop: bool | None = None,
-    seed_defaults: bool = True,
+    seed_defaults: bool | None = None,
     http_client: httpx.Client | None = None,
 ) -> FastAPI:
     gw_id = gateway_id or os.getenv("GATEWAY_ID", "gw-chennai-01")
@@ -187,6 +192,11 @@ def create_app(
         enable_background_loop
         if enable_background_loop is not None
         else os.getenv("GATEWAY_DISABLE_LOOP", "0") != "1"
+    )
+    should_seed = (
+        seed_defaults
+        if seed_defaults is not None
+        else os.getenv("EDGE_SEED_DEMO") == "1"
     )
 
     buffer = OfflineRingBuffer(db_path=buffer_path, max_records=max_buffer_records)
@@ -200,7 +210,7 @@ def create_app(
         gateway_id=gw_id,
         buffer=buffer,
         sync_worker=sync_worker,
-        initial_connectors=_default_connectors(sim_url, modbus_host, modbus_port) if seed_defaults else [],
+        initial_connectors=_default_connectors(sim_url, modbus_host, modbus_port) if should_seed else [],
     )
 
     async def _poll_and_sync_loop() -> None:
