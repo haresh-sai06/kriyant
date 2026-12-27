@@ -1,5 +1,22 @@
 # Spatial revamp status
 
+## Phase 16 — Finish the remaining workspace surfaces
+
+**Result: PARTIAL.** Explicit dispositions for every Phase 00 route are encoded in `workspaceSurfaces.ts`, opt-in `WorkspaceSurfaceSlot` framing is mounted on `/administration`, `/inventory`, `/overview`, `/process-twin`, and `/process`, and safe classic recovery (`/?spatial=0` + clearing `kriyant.spatial.*` session keys without stack traces) is wired into `error.tsx`, `global-error.tsx`, and `not-found.tsx`. Classic remains default OFF. Isolated unit tests and `tsc --noEmit` passed. Live signed-in browser screenshots were not captured in this headless run.
+
+| Gate | State | Why |
+| --- | --- | --- |
+| Explicit Phase 00 route matrix disposition & task parity | PASS as unit | `PHASE_00_ROUTE_DISPOSITIONS` covers all 34 routes/boundaries (pre-auth, Enterprise, Studio, Operations, CommandPalette/Terminal, error boundaries) with primary task parity |
+| Pre-auth boundary & login privacy | PASS as unit | Classic `SessionGate` unchanged before auth; `evaluateAuthBoundary` enforces 0 private asset fetches before authorization, server-gated registration, login rejection copy, and org-switch flash suppression |
+| Administration governance & membership safety | PASS as unit | `buildAdministrationSummary` prioritizes org, verbatim role ID, server-enforced effective permissions (`clientIsAuthority: false`), missing-membership alert, and approval/audit consequences |
+| Inventory provenance & SAP selection guard | PASS as unit | `normalizeInventoryOverview` distinguishes `confirmed`, `draft`, `cached`, `simulated`, and `unavailable` (disconnected `OFFLINE`); `onModelSelectionInventoryGuard` guarantees no automatic SAP/supplier calls on model selection |
+| Integrations security, terminal voice block & native error safety | PASS as unit | `sanitizeIntegrationConnection` keeps endpoints/IPs/credentials server-side; `isTerminalAllowedInVoiceIntent` blocks terminal from voice; `sanitizeNativeError` preserves message + trace ID while stripping stack traces |
+| Navigation consolidation, palette scope & safe error recovery | PASS as unit | Single `EnterpriseRibbon` with no extra sidebar; `validatePaletteShortcut` checks org/permission scope; `error.tsx`, `global-error.tsx`, and `not-found.tsx` clear `kriyant.spatial.*` and return to `/?spatial=0` |
+| Long translated label safety | PASS as unit | `formatSurfaceLabel` preserves full accessible text (`title`/`aria-label`) and wrap-safe display for long Tamil/translated strings |
+| Protected paths & classic default | PASS | No backend/worker/db/contracts/package.json changes; `spatial` flag default OFF |
+| Live signed-in browser screenshots | NOT RUN | No live workspace session or browser opened in this headless run (explicit limitation) |
+
+
 ## Phase 15 — Reconstruct a shift from recorded evidence
 
 **Result: PARTIAL.** The opt-in read-only shift replay view (`ShiftReplaySlot`, `ShiftReplayView`, `shiftReplay.ts`) is mounted on `/handover` (and preview-gated for `/operations`). Classic remains the default. Isolated unit tests, `tsc --noEmit`, and full `npm run build` passed. Signed-in browser click-through was not run.

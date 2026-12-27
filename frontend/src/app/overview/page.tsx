@@ -39,6 +39,7 @@ import {
 } from "@/lib/enterpriseApi";
 import { useEnterprise } from "@/components/chrome/EnterpriseProvider";
 import { ENTERPRISE_TABS } from "@/components/chrome/EnterpriseRibbon";
+import { WorkspaceSurfaceSlot } from "@/components/spatial/WorkspaceSurfaceSlot";
 
 const MODULE_DESCRIPTIONS: Record<string, string> = {
   home: "Executive KPI strip, voice dispatch, drift alerts & module launcher.",
@@ -293,6 +294,11 @@ export default function HomePage() {
 
   return (
     <div className="ent-page">
+      <WorkspaceSurfaceSlot
+        surface="overview"
+        title="Enterprise Command Overview"
+        subtitle="Consolidated workspace summary with direct access to Enterprise, Studio, and Operations dashboards."
+      >
       {/* Bold Architectural Header */}
       <header className="ent-header">
         <div>
@@ -709,6 +715,7 @@ export default function HomePage() {
           })}
         </div>
       </section>
+      </WorkspaceSurfaceSlot>
     </div>
   );
 }

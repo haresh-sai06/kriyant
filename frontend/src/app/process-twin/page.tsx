@@ -12,6 +12,7 @@ import {
   type ProcessTwinData,
 } from "@/lib/twinApi";
 import styles from "@/components/twins/twins.module.css";
+import { WorkspaceSurfaceSlot } from "@/components/spatial/WorkspaceSurfaceSlot";
 
 export default function ProcessTwinPage() {
   const [data, setData] = useState<ProcessTwinData>({
@@ -101,6 +102,11 @@ export default function ProcessTwinPage() {
 
   return (
     <div className={styles.page}>
+      <WorkspaceSurfaceSlot
+        surface="process-twin"
+        title="Enterprise Process Twin"
+        subtitle="Shift schedules and production orders scoped to the active Enterprise organisation (distinct from Studio /process)."
+      >
       <header className={styles.header}>
         <div>
           <div className={styles.kicker}>
@@ -224,6 +230,7 @@ export default function ProcessTwinPage() {
           )}
         </div>
       </div>
+      </WorkspaceSurfaceSlot>
     </div>
   );
 }

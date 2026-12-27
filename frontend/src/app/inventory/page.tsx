@@ -13,6 +13,8 @@ import {
   type SparePartRecord,
 } from "@/lib/twinApi";
 import styles from "@/components/twins/twins.module.css";
+import { WorkspaceSurfaceSlot } from "@/components/spatial/WorkspaceSurfaceSlot";
+import { normalizeInventoryOverview } from "@/lib/spatial/workspaceSurfaces";
 
 export default function InventoryPage() {
   const [parts, setParts] = useState<SparePartRecord[]>([]);
@@ -89,8 +91,30 @@ export default function InventoryPage() {
   const lowCount = parts.filter((p) => p.status === "low" || p.status === "critical").length;
   const stockValue = parts.reduce((sum, p) => sum + p.inStock * p.unitCostInr, 0);
 
+  const inventoryModel = normalizeInventoryOverview(
+    parts.map((p) => ({
+      id: p.id,
+      sku: p.sku,
+      name: p.name,
+      category: p.category,
+      quantityOnHand: p.inStock,
+      minQuantity: p.minStock,
+      linkedAssetId: p.linkedAssetIds?.[0] ?? null,
+      sapMaterialNo: p.sapMaterialId || null,
+      updatedAt: p.lastChecked || null,
+      isDraft: p.sapSyncStatus === "draft_po" || p.sapSyncStatus === "pending",
+    })),
+    source === "LIVE" ? "LIVE" : "OFFLINE",
+  );
+
   return (
     <div className={styles.page}>
+      <WorkspaceSurfaceSlot
+        surface="inventory"
+        title="Spare Parts Inventory & Procurement"
+        subtitle="Part identity, availability, equipment linkage, source provenance, and explicit SAP stock guard."
+        inventoryModel={inventoryModel}
+      >
       <header className={styles.header}>
         <div>
           <div className={styles.kicker}>
@@ -183,6 +207,7 @@ export default function InventoryPage() {
           </div>
         )}
       </div>
+      </WorkspaceSurfaceSlot>
     </div>
   );
 }

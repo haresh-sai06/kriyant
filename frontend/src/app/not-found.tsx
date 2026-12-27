@@ -11,8 +11,8 @@ export default function NotFound() {
           The link may be outdated or point to an asset outside your active organisation.
         </p>
         <div className="ent-row ent-center ent-mt-md">
-          <Link href="/" className="ent-btn primary">
-            Return to Command Center
+          <Link href="/?spatial=0" className="ent-btn primary">
+            Return to Classic Command Center
           </Link>
           <Link href="/organisation" className="ent-btn">
             Open Organisation & Setup

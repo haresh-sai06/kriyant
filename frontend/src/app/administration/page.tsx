@@ -21,6 +21,8 @@ import {
   enterpriseApi,
 } from "@/lib/enterpriseApi";
 import { useEnterprise } from "@/components/chrome/EnterpriseProvider";
+import { WorkspaceSurfaceSlot } from "@/components/spatial/WorkspaceSurfaceSlot";
+import { buildAdministrationSummary } from "@/lib/spatial/workspaceSurfaces";
 
 const SAFETY_INVARIANTS = [
   {
@@ -163,8 +165,25 @@ export default function AdministrationPage() {
     );
   });
 
+  const adminSummary = buildAdministrationSummary({
+    activeOrgId: orgId ?? null,
+    activeOrgName: activeOrg?.name ?? null,
+    membershipPresent: Boolean(orgId && activeOrg),
+    roleId: session?.role ?? devRole ?? null,
+    effectivePermissions: session?.permissions ?? [],
+    roles: roles.map((r) => ({ id: r.id, name: r.name, permissions: r.permissions })),
+    approvalPolicyCount: policies.length,
+    auditEntryCount: audit.length,
+  });
+
   return (
     <div className="ent-page">
+      <WorkspaceSurfaceSlot
+        surface="administration"
+        title="Administration & Governance"
+        subtitle="Current organisation scope, server-enforced effective role, membership status, and audit consequences."
+        adminSummary={adminSummary}
+      >
       <header className="ent-header">
         <div>
           <div className="ent-eyebrow">
@@ -471,6 +490,7 @@ export default function AdministrationPage() {
           </div>
         )}
       </section>
+      </WorkspaceSurfaceSlot>
     </div>
   );
 }

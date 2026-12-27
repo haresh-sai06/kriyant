@@ -1,6 +1,12 @@
 "use client";
 
 import React from "react";
+import { browserSessionStorage } from "@/lib/spatial/preview";
+import {
+  buildSafeClassicRecoveryUrl,
+  clearSpatialPreviewKeys,
+  sanitizeNativeError,
+} from "@/lib/spatial/workspaceSurfaces";
 
 export default function GlobalError({
   error,
@@ -9,28 +15,34 @@ export default function GlobalError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const safeErr = sanitizeNativeError(error.message, error.digest);
+
+  function handleReturnClassic() {
+    clearSpatialPreviewKeys(browserSessionStorage());
+    if (typeof window !== "undefined") {
+      window.location.assign(buildSafeClassicRecoveryUrl("/"));
+    }
+  }
+
   return (
     <html lang="en">
       <body
         style={{
           margin: 0,
-          minHeight: "100dvh",
-          display: "grid",
-          placeItems: "center",
-          padding: 24,
-          background: "var(--paper, #f6f6f3)",
-          color: "var(--ink, #191d20)",
+          padding: 32,
           fontFamily: "system-ui, -apple-system, sans-serif",
+          background: "var(--canvas, #f4f6f7)",
+          color: "var(--ink, #191d20)",
         }}
       >
         <main
           role="alert"
           style={{
-            maxWidth: 520,
-            width: "100%",
-            border: "1px solid var(--rule, #ccd0ce)",
-            background: "var(--tile, #ffffff)",
+            maxWidth: 560,
+            margin: "48px auto",
             padding: 24,
+            background: "var(--tile, #ffffff)",
+            border: "1px solid var(--line, #d4d8dc)",
             borderRadius: 6,
           }}
         >
@@ -39,9 +51,14 @@ export default function GlobalError({
           </div>
           <h1 style={{ fontSize: 22, fontWeight: 600, margin: "8px 0" }}>Application Shell Fault</h1>
           <p style={{ fontSize: 13, lineHeight: 1.5, color: "var(--muted, #535e65)", margin: 0 }}>
-            {error.message || "A fatal rendering fault occurred. Reload to restore the workspace."}
+            {safeErr.message}
           </p>
-          <div style={{ marginTop: 16 }}>
+          {safeErr.traceId && (
+            <div style={{ fontSize: 11, marginTop: 8, color: "var(--muted, #535e65)" }}>
+              Reference: {safeErr.traceId}
+            </div>
+          )}
+          <div style={{ marginTop: 16, display: "flex", gap: 10, flexWrap: "wrap" }}>
             <button
               type="button"
               onClick={reset}
@@ -57,6 +74,22 @@ export default function GlobalError({
               }}
             >
               Reload Kriyant
+            </button>
+            <button
+              type="button"
+              onClick={handleReturnClassic}
+              style={{
+                padding: "8px 14px",
+                borderRadius: 4,
+                border: "1px solid var(--line, #cbd5e1)",
+                background: "transparent",
+                color: "var(--ink, #191d20)",
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Return to Classic View
             </button>
           </div>
         </main>
