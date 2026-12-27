@@ -7,6 +7,8 @@ import { ConfirmDialog } from "@/components/ops/ConfirmDialog";
 import { ackBadge, ownerBadge, ticketBadge, usePersona } from "@/components/ops/OpsChrome";
 import { TelemetryChart } from "@/components/ops/TelemetryChart";
 import { TimeLabel } from "@/components/ops/TimeLabel";
+import { API_BASE_URL } from "@/lib/api";
+import { LANGUAGE_LABELS } from "@/lib/languages";
 import { liveGet, livePost, postAdvisoryFeedback } from "@/lib/ops/client";
 import { plantZone } from "@/lib/ops/machine";
 import {
@@ -57,6 +59,7 @@ export function IncidentDesk({ id }: { id: string }) {
   const [confirm, setConfirm] = useState<null | "assign" | "close">(null);
   const [keys, setKeys] = useState({ ack: "", assign: "", close: "" });
   const [voiceNote, setVoiceNote] = useState("");
+  const [speechLanguage, setSpeechLanguage] = useState("ta-IN");
   const [rating, setRating] = useState<"useful" | "incorrect" | "unclear">("useful");
   const [findingRef, setFindingRef] = useState("");
   const [feedbackNote, setFeedbackNote] = useState("");
@@ -200,11 +203,53 @@ export function IncidentDesk({ id }: { id: string }) {
     }
   }
 
+  function voiceStatus(label: string, mode: "server" | "browser" | "unavailable") {
+    setVoiceNote(mode === "unavailable" ? "Voice playback is unavailable. The written alert remains on screen." : `Playing ${label} (${mode}).`);
+  }
+
   async function play(language: "ta" | "en") {
     const text = language === "ta" ? primary?.summary.ta : primary?.summary.en;
     if (!text) return;
     const mode = await speakAlert(text, language === "ta" ? "ta-IN" : "en-IN");
-    setVoiceNote(mode === "unavailable" ? "Voice playback is unavailable. The written alert remains on screen." : `Playing ${language === "ta" ? "Tamil" : "English"} (${mode}).`);
+    voiceStatus(language === "ta" ? "Tamil" : "English", mode);
+  }
+
+  async function playSelected(code: string) {
+    const english = primary?.summary.en;
+    if (!english) return;
+    const label = LANGUAGE_LABELS[code] ?? code;
+    if (code === "en-IN") {
+      voiceStatus(label, await speakAlert(english, "en-IN"));
+      return;
+    }
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/voice/speak`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ text: english, language_code: code, translate_from_english: true }),
+      });
+      if (response.ok) {
+        const payload = (await response.json()) as { audio_base64?: string | null; text?: string };
+        if (payload.audio_base64 && typeof Audio !== "undefined") {
+          const audio = new Audio(`data:audio/wav;base64,${payload.audio_base64}`);
+          await audio.play();
+          voiceStatus(label, "server");
+          return;
+        }
+        if (typeof window !== "undefined" && window.speechSynthesis) {
+          window.speechSynthesis.cancel();
+          const utterance = new SpeechSynthesisUtterance(payload.text || english);
+          utterance.lang = code;
+          window.speechSynthesis.speak(utterance);
+          voiceStatus(label, "browser");
+          return;
+        }
+      }
+    } catch {
+      /* speakAlert below covers a translation or network miss */
+    }
+    voiceStatus(label, await speakAlert(english, code));
   }
 
   async function sendFeedback(event: FormEvent) {
@@ -320,6 +365,12 @@ export function IncidentDesk({ id }: { id: string }) {
             <p className={styles.alertText} lang="ta">{primary?.summary.ta || "தமிழ் எச்சரிக்கை இன்னும் இல்லை."}</p>
             <p className={styles.alertText} lang="en">{primary?.summary.en || "English summary is not available yet."}</p>
             <div className={styles.tagRow}>
+              <label className={`${styles.field} ${styles.languagePick}`}>Read aloud in
+                <select aria-label="Alert language" value={speechLanguage} onChange={(event) => setSpeechLanguage(event.target.value)}>
+                  {Object.entries(LANGUAGE_LABELS).map(([code, name]) => <option value={code} key={code}>{name}</option>)}
+                </select>
+              </label>
+              <button type="button" className={styles.secondaryBtn} onClick={() => void playSelected(speechLanguage)}>Play selected language</button>
               <button type="button" className={styles.secondaryBtn} onClick={() => void play("ta")}>Play Tamil audio</button>
               <button type="button" className={styles.secondaryBtn} onClick={() => void play("en")}>Play English audio</button>
               <button type="button" className={styles.secondaryBtn} onClick={stopSpeech}>Pause speech</button>

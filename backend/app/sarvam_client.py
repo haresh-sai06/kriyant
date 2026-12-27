@@ -5,6 +5,7 @@ from typing import Any
 import httpx
 
 from app.config import Settings, get_settings
+from app.languages import get_language_prompt_label, resolve_tts_language
 
 SAMPLE_TRANSCRIPTS: dict[str, dict[str, str]] = {
     "hi-IN": {
@@ -124,8 +125,7 @@ class SarvamClient:
             except Exception:
                 pass
 
-        lang_pack = SAMPLE_TRANSCRIPTS.get(language_code, SAMPLE_TRANSCRIPTS["en-IN"])
-        transcript = lang_pack.get(sample_scenario, lang_pack["ravi_complete_rule"])
+        transcript = _sample_transcript(language_code, sample_scenario)
         return {
             "transcript": transcript,
             "language_code": language_code,
@@ -229,19 +229,7 @@ class SarvamClient:
                     "api-subscription-key": self.settings.sarvam_api_key,
                     "Content-Type": "application/json",
                 }
-                language = {
-                    "ta-IN": "Tamil in Tamil script (தமிழில் மட்டும் எழுதவும்)",
-                    "hi-IN": "Hindi in Devanagari script",
-                    "kn-IN": "Kannada in Kannada script",
-                    "te-IN": "Telugu in Telugu script",
-                    "ml-IN": "Malayalam in Malayalam script",
-                    "mr-IN": "Marathi in Devanagari script",
-                    "bn-IN": "Bengali in Bengali script",
-                    "gu-IN": "Gujarati in Gujarati script",
-                    "pa-IN": "Punjabi in Gurmukhi script",
-                    "od-IN": "Odia in Odia script",
-                    "en-IN": "English",
-                }.get(language_code, "English")
+                language = get_language_prompt_label(language_code)
                 prompt = (
                     "Create a concise, grounded 3-sentence factory shift handover briefing "
                     f"in {language} only. Do not transliterate. Keep the text under 420 characters. "
@@ -327,6 +315,8 @@ class SarvamClient:
     def synthesize_speech_bulbul(self, *, text: str, language_code: str = "hi-IN") -> dict[str, Any]:
         """Synthesize spoken readback or shift handover audio via Sarvam Bulbul TTS."""
         clipped = (text or "").strip()[:490]
+        tts_code = resolve_tts_language(language_code)
+        speaker = self.settings.sarvam_bulbul_speaker
         if clipped and self.settings.has_live_sarvam_key:
             try:
                 url = f"{self.settings.sarvam_base_url.rstrip('/')}/text-to-speech"
@@ -336,8 +326,8 @@ class SarvamClient:
                 }
                 payload = {
                     "text": clipped,
-                    "target_language_code": language_code,
-                    "speaker": self.settings.sarvam_bulbul_speaker,
+                    "target_language_code": tts_code,
+                    "speaker": speaker,
                     "model": self.settings.sarvam_bulbul_model,
                 }
                 with httpx.Client(timeout=25.0) as client:
@@ -348,9 +338,11 @@ class SarvamClient:
                         return {
                             "text": clipped,
                             "language_code": language_code,
+                            "tts_language_code": tts_code,
                             "audio_base64": audios[0],
                             "provider": "sarvam_bulbul_live",
                             "model": self.settings.sarvam_bulbul_model,
+                            "speaker": speaker,
                         }
             except Exception:
                 pass
@@ -358,10 +350,21 @@ class SarvamClient:
         return {
             "text": clipped,
             "language_code": language_code,
+            "tts_language_code": tts_code,
             "audio_base64": None,
             "provider": "browser_tts_fallback",
             "model": self.settings.sarvam_bulbul_model,
+            "speaker": speaker,
         }
+
+
+def _sample_transcript(language_code: str, sample_scenario: str) -> str:
+    """Use a language-specific demo line, or the Indian English sample when none is stored."""
+    pack = SAMPLE_TRANSCRIPTS.get(language_code) or SAMPLE_TRANSCRIPTS["en-IN"]
+    if sample_scenario in pack:
+        return pack[sample_scenario]
+    english = SAMPLE_TRANSCRIPTS["en-IN"]
+    return english.get(sample_scenario, english["ravi_complete_rule"])
 
 
 def _extract_json_object(text: str) -> dict[str, Any] | None:

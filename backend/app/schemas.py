@@ -6,8 +6,7 @@ from typing import Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-
-LanguageCode = Literal["ta-IN", "hi-IN", "kn-IN", "te-IN", "ml-IN", "mr-IN", "bn-IN", "gu-IN", "pa-IN", "od-IN", "en-IN"]
+from app.languages import LanguageCode
 
 
 class TranscribeRequest(BaseModel):

@@ -19,7 +19,7 @@
   min-height: 100dvh;
   background: var(--ops-canvas);
   color: var(--ops-ink);
-  font-family: "Noto Sans", "Noto Sans Tamil", "Noto Sans Devanagari", "Segoe UI", sans-serif;
+  font-family: "Noto Sans", "Noto Sans Devanagari", "Noto Sans Bengali", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Kannada", "Noto Sans Malayalam", "Noto Sans Gujarati", "Noto Sans Gurmukhi", "Noto Sans Oriya", "Noto Sans Arabic", "Noto Sans Ol Chiki", "Segoe UI", sans-serif;
   font-size: 14px;
   line-height: 21px;
   font-variant-numeric: tabular-nums;
@@ -1270,6 +1270,12 @@
 
 .inlineError {
   border-color: var(--ops-fault);
+}
+
+.languagePick {
+  align-self: center;
+  min-width: 220px;
+  max-width: 340px;
 }
 
 .tagRow,
