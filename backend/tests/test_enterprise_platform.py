@@ -353,3 +353,176 @@ def test_gateways_buffer_shape_discover_keys_and_unique_operation_ids(ent_client
         app.openapi()
     dup_warnings = [str(w.message) for w in caught if "Duplicate Operation ID" in str(w.message)]
     assert dup_warnings == []
+
+
+def test_clean_zero_seed_real_onboarding_journey(monkeypatch):
+    """Verify Kriyant boots with 0 rows, reports onboarding_required=true, and runs real 8-step onboarding."""
+    monkeypatch.setenv("KRIYANT_LOCAL_OPEN", "1")
+    monkeypatch.delenv("RENDER", raising=False)
+    monkeypatch.setenv("AGENT_SERVICE_URL", "http://127.0.0.1:19999")
+    monkeypatch.setenv("EDGE_GATEWAY_URL", "http://127.0.0.1:19997")
+    monkeypatch.setenv("MOCK_ERP_URL", "http://127.0.0.1:19998")
+
+    empty_engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+        future=True,
+    )
+    Base.metadata.create_all(bind=empty_engine)
+    EmptySession = sessionmaker(bind=empty_engine, autoflush=False, autocommit=False, expire_on_commit=False)
+
+    with EmptySession() as db:
+        def override_get_db():
+            yield db
+
+        app.dependency_overrides[get_db] = override_get_db
+        try:
+            client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
+
+            # 1. Clean 0-row DB state: onboarding_required=True, all list endpoints honest []
+            sess = client.get("/v1/enterprise/session").json()
+            assert sess["onboarding_required"] is True
+            assert sess["org_id"] == ""
+            assert sess["org"] is None
+            assert sess["orgs"] == []
+
+            for path, key in [
+                ("/v1/enterprise/orgs", "organisations"),
+                ("/v1/enterprise/graph", "nodes"),
+                ("/v1/enterprise/twins/machines", "machines"),
+                ("/v1/enterprise/twins/experience", "documents"),
+                ("/v1/enterprise/gateways", "gateways"),
+                ("/v1/enterprise/connectors", "connectors"),
+                ("/v1/enterprise/workflows", "workflows"),
+                ("/v1/enterprise/incidents", "incidents"),
+                ("/v1/enterprise/handovers", "handovers"),
+                ("/v1/enterprise/inventory", "parts"),
+                ("/v1/enterprise/intelligence/predictions", "predictions"),
+                ("/v1/enterprise/governance/roles", "roles"),
+                ("/v1/enterprise/governance/policies", "policies"),
+                ("/v1/enterprise/audit", "entries"),
+            ]:
+                resp = client.get(path)
+                assert resp.status_code == 200, f"{path} failed: {resp.text}"
+                assert resp.json()[key] == [], f"{path} should be empty on clean boot"
+
+            # 2. Run full 8-step onboarding
+            onboard_resp = client.post(
+                "/v1/enterprise/orgs/onboard",
+                json={
+                    "organisation": {
+                        "name": "Deccan Precision Forgings",
+                        "industry": "automotive",
+                        "region": "Coimbatore, IN",
+                        "default_language": "ta-IN",
+                        "languages": ["ta-IN", "en-IN"],
+                        "deployment_mode": "local_dev",
+                    },
+                    "factory": {
+                        "name": "Coimbatore Forge 1",
+                        "departments": ["Press Shop", "Quality"],
+                        "lines": ["Forge Line Alpha"],
+                        "workstations": [{"name": "Bay 1"}],
+                        "warehouses": [{"name": "Central Spares"}],
+                        "shifts": [{"name": "Morning A", "start_time": "06:00", "end_time": "14:00", "lead": "Senthil"}],
+                    },
+                    "gateway": {"name": "Coimbatore Edge GW", "site_label": "OT-LAN-FORGE", "buffer_capacity": 25000},
+                    "connectors": [{"name": "Press Modbus", "protocol": "modbus_tcp", "endpoint": "127.0.0.1:5020", "mode": "simulated"}],
+                    "assets": [
+                        {
+                            "id": "dpf-press-01",
+                            "name": "1600T Forging Press 01",
+                            "line": "Forge Line Alpha",
+                            "archetype": "press",
+                            "geometry_spec": {
+                                "name": "1600T Press",
+                                "archetype": "press",
+                                "primitives": [{"id": "p1", "name": "Base", "shape": "box", "dimensions": [3, 0.5, 2], "position": [0, 0.25, 0], "rotation": [0, 0, 0], "material": "cast_iron", "animation": "none"}],
+                                "sensor_pins": [{"signal_name": "vibration_mm_s", "unit": "mm/s", "label": "Vib", "position": [0, 1.5, 0.5]}],
+                                "bounding_box": [3, 4, 2],
+                            },
+                            "signals": [{"name": "vibration_mm_s", "unit": "mm/s", "proposed_limit": 4.5}],
+                        }
+                    ],
+                    "documents": [{"title": "Forging Press LOTO SOP", "doc_type": "sop", "content": "Isolate hydraulic accumulator before entry.", "language": "ta-IN"}],
+                    "adaptation_approved": True,
+                    "initial_workflow": {
+                        "name": "Press 01 Vibration Guard",
+                        "instruction": "Notify maintenance if Press 01 vibration > 4.5 mm/s for 5 min",
+                        "language": "ta-IN",
+                        "rule_spec": {"asset_id": "dpf-press-01", "signal": "vibration_mm_s", "threshold": 4.5, "duration_seconds": 300},
+                    },
+                    "roles": [
+                        {"name": "Plant Admin", "slug": "org_admin", "permissions": ["org:manage", "hierarchy:write", "twins:read", "twins:write", "connectors:manage", "workflows:create", "workflows:approve", "incidents:manage", "handovers:create", "inventory:manage", "audit:read", "terminal:exec"]},
+                        {"name": "Line Engineer", "slug": "engineer", "permissions": ["twins:read", "twins:write", "workflows:create", "workflows:approve"]},
+                    ],
+                    "policies": [
+                        {"name": "Workflow Gate", "action_type": "workflow", "required_roles": ["org_admin", "engineer"], "min_approvals": 1, "no_self_approval": True},
+                    ],
+                },
+            )
+            assert onboard_resp.status_code == 201, onboard_resp.text
+            created = onboard_resp.json()
+            org_id = created["org_id"]
+            assert created["status"] == "onboarded"
+            assert created["assets"] == ["dpf-press-01"]
+            assert created["gateway_id"].startswith("gw-")
+            assert len(created["connectors"]) == 1
+            assert len(created["documents"]) == 1
+            assert created["workflow_id"] is not None
+            assert set(created["roles"]) == {"org_admin", "engineer"}
+
+            # 3. Verify session & all GETs return ONLY the newly onboarded org's real data
+            headers = {"X-Org-Id": org_id, "X-Dev-Role": "org_admin"}
+            sess2 = client.get("/v1/enterprise/session", headers=headers).json()
+            assert sess2["onboarding_required"] is False
+            assert sess2["org_id"] == org_id
+            assert sess2["org"]["name"] == "Deccan Precision Forgings"
+
+            machines = client.get("/v1/enterprise/twins/machines", headers=headers).json()["machines"]
+            assert [m["id"] for m in machines] == ["dpf-press-01"]
+            assert machines[0]["geometry_spec"] is not None
+            assert machines[0]["properties"]["limits_pending_engineer_approval"] is True
+
+            roles = client.get("/v1/enterprise/governance/roles", headers=headers).json()["roles"]
+            assert {r["role_key"] for r in roles} == {"org_admin", "engineer"}
+            assert "org:manage" in roles[0]["permissions"] or "twins:read" in roles[0]["permissions"]
+
+            # 4. Create records on freshly onboarded org (inventory, process, experience)
+            assert client.post("/v1/enterprise/inventory", headers=headers, json={"sku": "DPF-BRG-01", "name": "Press Bearing", "quantity_on_hand": 1, "reorder_point": 2}).status_code == 201
+            assert client.post("/v1/enterprise/twins/process", headers=headers, json={"record_type": "production_order", "data": {"order_no": "PO-DPF-1", "product_name": "Knuckle Forging"}}).status_code == 201
+            assert client.post("/v1/enterprise/twins/experience", headers=headers, json={"title": "Seal check note", "content": "Inspect ram seal every shift.", "asset_id": "dpf-press-01"}).status_code == 201
+
+            # 5. Ingest real telemetry batch -> real RUL forecast + proactive draft SAP notification
+            now = datetime.now(timezone.utc)
+            ingest = client.post(
+                "/v1/enterprise/ingest/batches",
+                headers=headers,
+                json={
+                    "gateway_id": created["gateway_id"],
+                    "batch_id": "real-onboard-batch-1",
+                    "readings": [
+                        {
+                            "asset_id": "dpf-press-01",
+                            "signal_name": "vibration_mm_s",
+                            "value": round(2.2 + i * 0.52, 2),
+                            "unit": "mm/s",
+                            "timestamp": (now - timedelta(minutes=(12 - i) * 5)).isoformat(),
+                            "quality": "good",
+                            "protocol": "modbus_tcp",
+                        }
+                        for i in range(12)
+                    ],
+                },
+            )
+            assert ingest.status_code == 200
+            fc = ingest.json()["forecasts"][0]
+            assert fc["severity"] in {"high", "critical"}
+            assert fc["draft_sap_notification_id"] is not None
+
+            # Verify strict X-Org-Id does NOT fall back to another org when unknown
+            unknown_machines = client.get("/v1/enterprise/twins/machines", headers={"X-Org-Id": "org-does-not-exist"}).json()["machines"]
+            assert unknown_machines == []
+        finally:
+            app.dependency_overrides.clear()

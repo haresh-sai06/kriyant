@@ -45,10 +45,13 @@ def run_operations(stop: Event):
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    import os
+
     init_db()
     init_v1()
     with SessionLocal() as db:
-        seed_enterprise_data(db)
+        if os.environ.get("KRIYANT_SEED_DEMO") == "1":
+            seed_enterprise_data(db)
         if not auth.LOCAL_OPEN:
             seed_demo_data(db)
             bootstrap_accounts(db)
