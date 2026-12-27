@@ -7,6 +7,12 @@ Modes:
 - ``enterprise``: requires a valid Argon2 session cookie (``kriyant_session`` /
   ``kriyant_dev_session``) or signed Bearer JWT. Enforces strict ``org_id`` isolation.
 
+Empty-DB Contract:
+- When the ``organisations`` table is empty, ``get_enterprise_context`` returns
+  ``org_id=""`` and ``onboarding_required=True`` without inventing any fake org ID.
+- When ``X-Org-Id`` is explicitly supplied, it is honored strictly without silently
+  falling back to a different organisation.
+
 Platform safety invariants are immutable and cannot be overridden by any org role
 or approval policy.
 """
@@ -35,6 +41,50 @@ from app.enterprise.models import (
     new_id,
 )
 from app.models import Account, LoginSession
+
+# Canonical colon-delimited permission keys shared across Backend & UI
+CANONICAL_PERMISSIONS: list[str] = [
+    "org:manage",
+    "hierarchy:write",
+    "twins:read",
+    "twins:write",
+    "connectors:manage",
+    "workflows:create",
+    "workflows:approve",
+    "incidents:manage",
+    "handovers:create",
+    "inventory:manage",
+    "audit:read",
+    "terminal:exec",
+]
+
+# Backward-compatible aliases mapping legacy/internal checks to canonical keys
+_PERMISSION_ALIASES: dict[str, tuple[str, ...]] = {
+    "governance:write": ("org:manage",),
+    "org:manage": ("governance:write",),
+    "org:read": ("twins:read", "org:manage"),
+    "graph:read": ("twins:read",),
+    "graph:write": ("twins:write", "hierarchy:write"),
+    "connectors:read": ("connectors:manage", "twins:read"),
+    "connectors:write": ("connectors:manage",),
+    "experience:read": ("twins:read",),
+    "experience:write": ("twins:write",),
+    "experience:review": ("workflows:approve", "org:manage"),
+    "workflows:read": ("twins:read", "workflows:create"),
+    "workflows:write": ("workflows:create",),
+    "workflows:activate": ("workflows:approve",),
+    "incidents:read": ("incidents:manage", "twins:read"),
+    "incidents:write": ("incidents:manage",),
+    "handovers:read": ("handovers:create", "twins:read"),
+    "handovers:write": ("handovers:create",),
+    "inventory:read": ("inventory:manage", "twins:read"),
+    "sap:read": ("inventory:manage", "incidents:manage", "twins:read"),
+    "sap:write": ("inventory:manage", "incidents:manage"),
+    "intelligence:read": ("twins:read",),
+    "simulator:control": ("twins:write", "incidents:manage"),
+    "terminal:ops": ("terminal:exec",),
+    "ai:use": ("twins:read", "workflows:create"),
+}
 
 # Non-overridable platform safety invariants
 SAFETY_INVARIANTS: dict[str, bool] = {
@@ -67,7 +117,6 @@ SAFETY_INVARIANT_DESCRIPTIONS: list[dict[str, Any]] = [
     },
 ]
 
-DEFAULT_ORG_ID = "org-chennai-auto"
 LOCALHOST_HOSTS = frozenset({"127.0.0.1", "::1"})
 LOCALHOST_NAMES = frozenset({"localhost", "127.0.0.1", "::1"})
 
@@ -151,40 +200,52 @@ class EnterpriseContext:
     mode: str
     permissions: set[str] = field(default_factory=set)
     auth_method: str = "local_dev"
+    onboarding_required: bool = False
 
     def has_permission(self, permission: str) -> bool:
         if "*" in self.permissions:
             return True
-        return permission in self.permissions
+        if permission in self.permissions:
+            return True
+        for alias in _PERMISSION_ALIASES.get(permission, ()):
+            if alias in self.permissions:
+                return True
+        return False
 
 
 def set_rls_org_context(db: Session, org_id: str) -> None:
     """Apply PostgreSQL Row-Level Security tenant context when running on Postgres."""
+    if not org_id:
+        return
     bind = db.get_bind()
     if bind is not None and bind.dialect.name == "postgresql":
         db.execute(text("SELECT set_config('app.current_org_id', :org_id, true)"), {"org_id": org_id})
 
 
 def _resolve_permissions(db: Session, org_id: str, role_key: str) -> set[str]:
+    if not org_id:
+        # Clean zero-seed boot: allow local setup/onboarding before first org exists
+        return {"*"} if role_key == "org_admin" else {"org:manage", "twins:read"}
     role = db.scalar(
         select(OrgRole).where(OrgRole.org_id == org_id, OrgRole.role_key == role_key)
     )
     if role is not None:
         return set(role.permissions_json or [])
-    # Fallback only if org has not seeded this role yet: grant read-only view
     return set()
 
 
-def _resolve_default_org(db: Session, requested_org_id: str | None) -> str:
+def _resolve_active_org(db: Session, requested_org_id: str | None) -> tuple[str, bool]:
+    """Resolve active organisation strictly without inventing fake default IDs.
+
+    Returns ``(org_id, onboarding_required)``.
+    """
+    any_org = db.scalar(select(Organisation).order_by(Organisation.created_at.asc()).limit(1))
+    if any_org is None:
+        return "", True
     if requested_org_id:
-        exists = db.get(Organisation, requested_org_id)
-        if exists is not None:
-            return exists.id
-    default_org = db.get(Organisation, DEFAULT_ORG_ID)
-    if default_org is not None:
-        return default_org.id
-    first = db.scalar(select(Organisation).limit(1))
-    return first.id if first is not None else (requested_org_id or DEFAULT_ORG_ID)
+        # Honor explicit X-Org-Id strictly — never silently fall back to another org
+        return requested_org_id, False
+    return any_org.id, False
 
 
 def get_enterprise_context(
@@ -199,10 +260,10 @@ def get_enterprise_context(
             raise HTTPException(status_code=403, detail="Local dev mode allows localhost requests only.")
         role_key = (request.headers.get("X-Dev-Role") or "org_admin").strip()
         requested_org = (request.headers.get("X-Org-Id") or "").strip() or None
-        org_id = _resolve_default_org(db, requested_org)
-        set_rls_org_context(db, org_id)
+        org_id, onboarding_required = _resolve_active_org(db, requested_org)
+        if org_id:
+            set_rls_org_context(db, org_id)
         perms = _resolve_permissions(db, org_id, role_key)
-        # If local dev requests an unknown org or brand new org without roles, deny write unless seeded
         return EnterpriseContext(
             user_id=f"local:{role_key}",
             name=f"Local {role_key.replace('_', ' ').title()}",
@@ -211,6 +272,7 @@ def get_enterprise_context(
             mode="local_dev",
             permissions=perms,
             auth_method="local_dev",
+            onboarding_required=onboarding_required,
         )
 
     # Enterprise mode: check Bearer JWT first, then Argon2 session cookie
@@ -233,6 +295,7 @@ def get_enterprise_context(
             mode="enterprise",
             permissions=perms,
             auth_method="jwt",
+            onboarding_required=False,
         )
 
     cookie_token = request.cookies.get("kriyant_dev_session") or request.cookies.get("kriyant_session")
@@ -244,8 +307,11 @@ def get_enterprise_context(
             .where(LoginSession.digest == digest, LoginSession.expires > int(time.time()))
         )
         if account:
-            org_id = _resolve_default_org(db, (request.headers.get("X-Org-Id") or "").strip() or None)
-            set_rls_org_context(db, org_id)
+            org_id, onboarding_required = _resolve_active_org(
+                db, (request.headers.get("X-Org-Id") or "").strip() or None
+            )
+            if org_id:
+                set_rls_org_context(db, org_id)
             perms = _resolve_permissions(db, org_id, account.role)
             return EnterpriseContext(
                 user_id=account.email,
@@ -255,6 +321,7 @@ def get_enterprise_context(
                 mode="enterprise",
                 permissions=perms,
                 auth_method="session_cookie",
+                onboarding_required=onboarding_required,
             )
 
     raise HTTPException(status_code=401, detail="Enterprise authentication required.")

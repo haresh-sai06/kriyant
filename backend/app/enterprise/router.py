@@ -42,6 +42,7 @@ from app.enterprise.models import (
     EnterpriseTelemetry,
     EnterpriseWorkflow,
     ExperienceDocument,
+    KGEdge,
     KGNode,
     OrgRole,
     Organisation,
@@ -87,16 +88,28 @@ class OrgCreateIn(BaseModel):
     industry: str = "automotive"
     region: str = "IN"
     default_language: str = "en-IN"
+    languages: list[str] = Field(default_factory=list)
+    deployment_mode: str | None = None
     settings: dict[str, Any] = Field(default_factory=dict)
 
 
 class OrgOnboardIn(BaseModel):
     organisation: OrgCreateIn
     site_name: str = "Primary Plant"
-    departments: list[str] = Field(default_factory=lambda: ["Production", "Maintenance"])
-    lines: list[str] = Field(default_factory=lambda: ["Line 1"])
-    assets: list[dict[str, Any]] = Field(default_factory=list)
+    factory: dict[str, Any] = Field(default_factory=dict)
+    departments: list[str] = Field(default_factory=list)
+    lines: list[str] = Field(default_factory=list)
+    workstations: list[Any] = Field(default_factory=list)
+    warehouses: list[Any] = Field(default_factory=list)
+    shifts: list[dict[str, Any]] = Field(default_factory=list)
+    gateway: dict[str, Any] = Field(default_factory=dict)
     connectors: list[dict[str, Any]] = Field(default_factory=list)
+    assets: list[dict[str, Any]] = Field(default_factory=list)
+    documents: list[dict[str, Any]] = Field(default_factory=list)
+    adaptation_approved: bool = False
+    initial_workflow: dict[str, Any] | None = None
+    roles: list[dict[str, Any]] = Field(default_factory=list)
+    policies: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class RoleUpdateIn(BaseModel):
@@ -297,15 +310,46 @@ def get_session(
     ctx: EnterpriseContext = Depends(get_enterprise_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    org = db.get(Organisation, ctx.org_id)
-    roles = list(db.scalars(select(OrgRole).where(OrgRole.org_id == ctx.org_id)).all())
+    org = db.get(Organisation, ctx.org_id) if ctx.org_id else None
+    all_orgs = (
+        list(db.scalars(select(Organisation).order_by(Organisation.created_at.asc())).all())
+        if ctx.mode == "local_dev"
+        else ([org] if org else [])
+    )
+    roles = list(db.scalars(select(OrgRole).where(OrgRole.org_id == ctx.org_id)).all()) if ctx.org_id else []
+    org_summary = (
+        {
+            "id": org.id,
+            "slug": org.slug,
+            "name": org.name,
+            "industry": org.industry,
+            "region": org.region,
+            "default_language": org.default_language,
+            "operating_mode": org.operating_mode,
+        }
+        if org
+        else None
+    )
     return {
         "user_id": ctx.user_id,
         "name": ctx.name,
         "role": ctx.role,
         "org_id": ctx.org_id,
-        "org_name": org.name if org else ctx.org_id,
-        "industry": org.industry if org else "automotive",
+        "org_name": org.name if org else "",
+        "industry": org.industry if org else "",
+        "onboarding_required": ctx.onboarding_required or len(all_orgs) == 0,
+        "org": org_summary,
+        "orgs": [
+            {
+                "id": o.id,
+                "slug": o.slug,
+                "name": o.name,
+                "industry": o.industry,
+                "region": o.region,
+                "default_language": o.default_language,
+            }
+            for o in all_orgs
+        ],
         "mode": ctx.mode,
         "auth_method": ctx.auth_method,
         "permissions": sorted(ctx.permissions),
@@ -385,100 +429,435 @@ def onboard_org(
     ctx: EnterpriseContext = Depends(get_enterprise_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    import re
+
+    org_name = (body.organisation.name or "").strip()
+    if not org_name:
+        raise HTTPException(status_code=422, detail="Organisation name is required.")
+
     org_id = new_id("org")
-    slug = (body.organisation.slug or body.organisation.name.lower().replace(" ", "-"))[:68]
+    raw_slug = body.organisation.slug or org_name.lower()
+    slug = re.sub(r"[^a-z0-9-]+", "-", raw_slug).strip("-")[:68] or org_id
     if db.scalar(select(Organisation).where(Organisation.slug == slug)) is not None:
-        slug = f"{slug}-{org_id[-4:]}"
+        slug = f"{slug[:60]}-{org_id[-4:]}"
+
+    org_settings = dict(body.organisation.settings or {})
+    if body.organisation.languages:
+        org_settings["languages"] = list(body.organisation.languages)
+    if body.organisation.deployment_mode:
+        org_settings["deployment_mode"] = body.organisation.deployment_mode
+    org_settings["adaptation_approved"] = bool(body.adaptation_approved)
+
     org = Organisation(
         id=org_id,
         slug=slug,
-        name=body.organisation.name,
-        industry=body.organisation.industry,
-        region=body.organisation.region,
-        default_language=body.organisation.default_language,
-        operating_mode=ctx.mode,
-        settings_json=body.organisation.settings,
+        name=org_name,
+        industry=body.organisation.industry or "automotive",
+        region=body.organisation.region or "IN",
+        default_language=body.organisation.default_language or "en-IN",
+        operating_mode=body.organisation.deployment_mode or ctx.mode,
+        settings_json=org_settings,
     )
     db.add(org)
     db.flush()
-    seed_org_governance(db, org_id)
 
+    # Step 8: Custom roles & policies (always enforcing immutable safety invariants)
+    created_roles: list[str] = []
+    if body.roles:
+        for role_item in body.roles:
+            assert_safety_invariants(role_item)
+            r_name = str(role_item.get("display_name") or role_item.get("name") or role_item.get("role_key") or "").strip()
+            if not r_name:
+                continue
+            r_key = str(role_item.get("role_key") or role_item.get("slug") or re.sub(r"[^a-z0-9_]+", "_", r_name.lower())).strip("_")
+            if not r_key:
+                r_key = new_id("role")[-6:]
+            perms = [str(p) for p in (role_item.get("permissions") or [])]
+            existing_r = db.scalar(select(OrgRole).where(OrgRole.org_id == org_id, OrgRole.role_key == r_key))
+            if existing_r is None:
+                db.add(
+                    OrgRole(
+                        id=f"role-{org_id[-6:]}-{r_key}"[:64],
+                        org_id=org_id,
+                        role_key=r_key,
+                        display_name=r_name,
+                        description=str(role_item.get("description") or ""),
+                        permissions_json=perms,
+                        is_system=(r_key == "org_admin"),
+                        updated_by=ctx.user_id,
+                    )
+                )
+                created_roles.append(r_key)
+    else:
+        seed_org_governance(db, org_id)
+        created_roles = [r.role_key for r in db.scalars(select(OrgRole).where(OrgRole.org_id == org_id)).all()]
+
+    created_policies: list[str] = []
+    if body.policies:
+        for pol_item in body.policies:
+            assert_safety_invariants(pol_item)
+            if pol_item.get("prevent_self_approval") is False or pol_item.get("no_self_approval") is False:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Safety invariant 'ai_cannot_self_approve': prevent_self_approval cannot be disabled.",
+                )
+            p_name = str(pol_item.get("name") or pol_item.get("policy_key") or "Approval Policy").strip()
+            p_key = str(pol_item.get("policy_key") or re.sub(r"[^a-z0-9_]+", "_", p_name.lower())).strip("_")
+            req_roles = list(pol_item.get("required_roles") or ["org_admin", "engineer"])
+            min_app = max(1, int(pol_item.get("min_approvals") or pol_item.get("min_approvers") or 1))
+            db.add(
+                ApprovalPolicy(
+                    id=f"pol-{org_id[-6:]}-{p_key}"[:64],
+                    org_id=org_id,
+                    policy_key=p_key,
+                    name=p_name,
+                    resource_type=str(pol_item.get("resource_type") or pol_item.get("action_type") or "workflow"),
+                    required_roles_json=req_roles,
+                    min_approvers=min_app,
+                    prevent_self_approval=True,
+                    require_simulation=bool(pol_item.get("require_simulation", True)),
+                    auto_escalate_minutes=int(pol_item.get("auto_escalate_minutes", 60)),
+                    enabled=True,
+                    updated_by=ctx.user_id,
+                )
+            )
+            created_policies.append(p_key)
+    else:
+        existing_pols = list(db.scalars(select(ApprovalPolicy).where(ApprovalPolicy.org_id == org_id)).all())
+        if not existing_pols:
+            from app.enterprise.seed import DEFAULT_APPROVAL_POLICIES
+
+            for pol in DEFAULT_APPROVAL_POLICIES:
+                db.add(
+                    ApprovalPolicy(
+                        id=f"pol-{org_id[-6:]}-{pol['policy_key']}"[:64],
+                        org_id=org_id,
+                        policy_key=pol["policy_key"],
+                        name=pol["name"],
+                        resource_type=pol["resource_type"],
+                        required_roles_json=list(pol["required_roles"]),
+                        min_approvers=pol["min_approvers"],
+                        prevent_self_approval=True,
+                        require_simulation=pol["require_simulation"],
+                        auto_escalate_minutes=pol["auto_escalate_minutes"],
+                        enabled=True,
+                    )
+                )
+                created_policies.append(pol["policy_key"])
+        else:
+            created_policies = [p.policy_key for p in existing_pols]
+
+    # Step 2: Factory hierarchy (accept nested factory.* or top-level keys)
+    fac = body.factory or {}
+    site_name = str(fac.get("name") or body.site_name or f"{org_name} Plant").strip()
     site_id = f"site-{org_id[-6:]}"
     org_node_id = f"kg-org-{org_id}"
-    db.add(KGNode(id=org_node_id, org_id=org_id, node_type="org", label=org.name, site_id=site_id))
+    site_node_id = f"kg-{site_id}"
 
-    for dept_name in body.departments:
-        db.add(
-            Department(
-                id=new_id("dept"),
-                org_id=org_id,
-                site_id=site_id,
-                name=dept_name,
-                code=dept_name[:6].upper().replace(" ", ""),
-            )
-        )
+    db.add(KGNode(id=org_node_id, org_id=org_id, node_type="org", label=org_name, site_id=site_id))
+    db.add(KGNode(id=site_node_id, org_id=org_id, node_type="site", label=site_name, parent_id=org_node_id, site_id=site_id))
+    db.flush()
+    db.add(KGEdge(id=new_id("edge"), org_id=org_id, source_id=org_node_id, target_id=site_node_id, relation="contains", weight=1.0))
 
-    line_ids = []
-    for idx, line_name in enumerate(body.lines):
+    raw_depts = fac.get("departments") if fac.get("departments") is not None else body.departments
+    dept_ids: dict[str, str] = {}
+    for dept_item in (raw_depts or []):
+        d_name = str(dept_item.get("name") if isinstance(dept_item, dict) else dept_item).strip()
+        if not d_name:
+            continue
+        did = new_id("dept")
+        db.add(Department(id=did, org_id=org_id, site_id=site_id, name=d_name, code=re.sub(r"[^A-Z0-9]", "", d_name.upper())[:8] or "DEPT"))
+        db.add(KGNode(id=did, org_id=org_id, node_type="department", label=d_name, parent_id=site_node_id, site_id=site_id))
+        dept_ids[d_name.lower()] = did
+
+    raw_lines = fac.get("lines") if fac.get("lines") is not None else body.lines
+    line_ids: list[str] = []
+    line_map: dict[str, str] = {}
+    for idx, line_item in enumerate(raw_lines or ["Primary Line"]):
+        l_name = str(line_item.get("name") if isinstance(line_item, dict) else line_item).strip()
+        if not l_name:
+            continue
         lid = f"line-{org_id[-6:]}-{idx + 1}"
         line_ids.append(lid)
+        line_map[l_name.lower()] = lid
         db.add(
             KGNode(
                 id=lid,
                 org_id=org_id,
                 node_type="line",
-                label=line_name,
-                parent_id=org_node_id,
+                label=l_name,
+                parent_id=site_node_id,
                 site_id=site_id,
                 line_id=lid,
+                pos_y=120.0,
+            )
+        )
+        db.flush()
+        db.add(KGEdge(id=new_id("edge"), org_id=org_id, source_id=site_node_id, target_id=lid, relation="contains", weight=1.0))
+
+    default_line_id = line_ids[0] if line_ids else site_node_id
+
+    raw_ws = fac.get("workstations") if fac.get("workstations") is not None else body.workstations
+    for ws_item in (raw_ws or []):
+        w_name = str(ws_item.get("name") if isinstance(ws_item, dict) else ws_item).strip()
+        if not w_name:
+            continue
+        wid = new_id("ws")
+        db.add(Workstation(id=wid, org_id=org_id, site_id=site_id, line_id=default_line_id, name=w_name))
+        db.add(KGNode(id=wid, org_id=org_id, node_type="workstation", label=w_name, parent_id=default_line_id, site_id=site_id, line_id=default_line_id))
+
+    raw_wh = fac.get("warehouses") if fac.get("warehouses") is not None else body.warehouses
+    for wh_item in (raw_wh or []):
+        h_name = str(wh_item.get("name") if isinstance(wh_item, dict) else wh_item).strip()
+        if not h_name:
+            continue
+        hid = new_id("wh")
+        db.add(Warehouse(id=hid, org_id=org_id, site_id=site_id, code=re.sub(r"[^A-Z0-9]", "", h_name.upper())[:8] or "WH", name=h_name))
+        db.add(KGNode(id=hid, org_id=org_id, node_type="warehouse", label=h_name, parent_id=site_node_id, site_id=site_id))
+
+    raw_shifts = fac.get("shifts") if fac.get("shifts") is not None else body.shifts
+    for idx, sh in enumerate(raw_shifts or []):
+        if not isinstance(sh, dict):
+            continue
+        s_name = str(sh.get("name") or sh.get("shift_name") or f"Shift {idx + 1}").strip()
+        db.add(
+            ShiftSchedule(
+                id=new_id("shift"),
+                org_id=org_id,
+                site_id=site_id,
+                line_id=default_line_id,
+                shift_name=s_name,
+                start_time=str(sh.get("start_time") or "06:00"),
+                end_time=str(sh.get("end_time") or "14:00"),
+                lead_name=str(sh.get("lead") or sh.get("lead_name") or ctx.name),
+                on_shift_technicians_json=list(sh.get("on_shift_technicians") or []),
+                qualifications_json=list(sh.get("qualifications") or []),
+                is_current=(idx == 0),
             )
         )
 
-    created_assets = []
-    for idx, asset in enumerate(body.assets):
-        aid = asset.get("id") or f"asset-{org_id[-5:]}-{idx + 1}"
-        line_id = line_ids[0] if line_ids else "line-1"
-        db.add(
-            KGNode(
-                id=aid,
-                org_id=org_id,
-                node_type="asset",
-                label=asset.get("name", aid),
-                parent_id=line_id,
-                site_id=site_id,
-                line_id=line_id,
-                archetype=asset.get("archetype", "press"),
-                status="nominal",
-                health_score=95.0,
-                pos_x=float(idx * 4),
-                properties_json={"limits": {}, "limits_pending_engineer_approval": True},
-            )
+    # Step 3: Edge Gateway
+    gw_cfg = body.gateway or {}
+    gw_id = new_id("gw")
+    gw_name = str(gw_cfg.get("name") or f"{site_name} Edge Gateway").strip()
+    db.add(
+        EdgeGateway(
+            id=gw_id,
+            org_id=org_id,
+            site_id=site_id,
+            name=gw_name,
+            endpoint_url=str(gw_cfg.get("endpoint_url") or GATEWAY_URL()),
+            zone=str(gw_cfg.get("site_label") or gw_cfg.get("zone") or "OT-LAN-01"),
+            status="online",
+            buffer_capacity=max(100, int(gw_cfg.get("buffer_capacity") or 50000)),
+            last_heartbeat_at=utcnow(),
         )
+    )
+    db.flush()
+
+    # Step 4: Assets w/ optional geometry_spec and proposed signals (unapproved!)
+    created_assets: list[str] = []
+    for idx, asset in enumerate(body.assets or []):
+        assert_safety_invariants(asset)
+        raw_id = str(asset.get("id") or asset.get("asset_code") or "").strip()
+        aid = raw_id if (raw_id and db.get(KGNode, raw_id) is None) else f"asset-{org_id[-5:]}-{idx + 1}"
+        target_line_name = str(asset.get("line") or "").strip().lower()
+        target_line_id = line_map.get(target_line_name, default_line_id)
+        floor_pos = asset.get("floor_position") or [idx * 4.0, 0.0]
+        pos_x = float(floor_pos[0]) if len(floor_pos) >= 1 else float(idx * 4)
+        pos_z = float(floor_pos[1]) if len(floor_pos) >= 2 else 0.0
+
+        limits_map: dict[str, Any] = {}
+        for sig in asset.get("signals") or []:
+            if not isinstance(sig, dict):
+                continue
+            s_name = str(sig.get("name") or "").strip()
+            if not s_name:
+                continue
+            prop = sig.get("proposed_limit")
+            limits_map[s_name] = {
+                "unit": str(sig.get("unit") or ""),
+                "proposed_warning": float(prop) if prop is not None else None,
+                "status": "pending_engineer_approval",
+            }
+
+        node = KGNode(
+            id=aid,
+            org_id=org_id,
+            node_type="asset",
+            label=str(asset.get("name") or aid),
+            parent_id=target_line_id,
+            site_id=site_id,
+            line_id=target_line_id,
+            archetype=str(asset.get("archetype") or "press"),
+            status="nominal",
+            health_score=100.0,
+            pos_x=pos_x,
+            pos_y=0.0,
+            pos_z=pos_z,
+            geometry_spec=asset.get("geometry_spec"),
+            properties_json={
+                "limits": limits_map,
+                "limits_pending_engineer_approval": True,
+                "read_only": True,
+                "industry": org.industry,
+            },
+        )
+        db.add(node)
+        db.flush()
+        db.add(KGEdge(id=new_id("edge"), org_id=org_id, source_id=target_line_id, target_id=aid, relation="contains", weight=1.0))
         created_assets.append(aid)
 
-    for conn in body.connectors:
+    # Step 3b: Universal Connectors (best-effort push to live Edge Gateway)
+    created_connectors: list[str] = []
+    for conn in body.connectors or []:
         assert_safety_invariants(conn)
+        cid = new_id("conn")
+        proto = str(conn.get("protocol") or "opc_ua")
+        if proto not in SUPPORTED_PROTOCOLS:
+            proto = "csv_sql_rest"
+        bindings = list(conn.get("asset_bindings") or created_assets)
+        endpoint = str(conn.get("endpoint") or "opc.tcp://127.0.0.1:4840")
+        c_name = str(conn.get("name") or f"{proto} Connector")
+        c_mode = str(conn.get("mode") or "simulated")
         db.add(
             UniversalConnector(
-                id=new_id("conn"),
+                id=cid,
                 org_id=org_id,
-                name=conn.get("name", "Onboarded Connector"),
-                protocol=conn.get("protocol", "opc_ua"),
-                endpoint=conn.get("endpoint", "opc.tcp://127.0.0.1:4840"),
-                mode="simulated",
+                gateway_id=gw_id,
+                name=c_name,
+                protocol=proto,
+                endpoint=endpoint,
+                mode=c_mode,
+                status="connected",
                 read_only=True,
-                asset_bindings_json=created_assets,
+                polling_ms=int(conn.get("polling_ms") or 1000),
+                asset_bindings_json=bindings,
+            )
+        )
+        created_connectors.append(cid)
+        try:
+            with httpx.Client(timeout=1.2) as client:
+                client.post(
+                    f"{GATEWAY_URL()}/connectors",
+                    json={
+                        "id": cid,
+                        "name": c_name,
+                        "protocol": proto,
+                        "endpoint": endpoint,
+                        "mode": c_mode,
+                        "read_only": True,
+                        "asset_bindings": bindings,
+                    },
+                )
+        except Exception:
+            pass
+
+    # Step 5: Experience Twin Documents
+    created_docs: list[str] = []
+    for doc_item in body.documents or []:
+        d_title = str(doc_item.get("title") or "").strip()
+        if not d_title:
+            continue
+        did = new_id("exp")
+        d_content = str(doc_item.get("content") or d_title)
+        asset_ref = doc_item.get("asset_id")
+        db.add(
+            ExperienceDocument(
+                id=did,
+                org_id=org_id,
+                asset_id=asset_ref if asset_ref in created_assets else (created_assets[0] if created_assets else None),
+                doc_type=str(doc_item.get("doc_type") or "sop"),
+                title=d_title,
+                content=d_content,
+                summary=str(doc_item.get("summary") or d_content[:200]),
+                language_code=str(doc_item.get("language") or org.default_language),
+                tags_json=list(doc_item.get("tags") or ["onboarding"]),
+                consent_granted=True,
+                status="pending_review",
+                author_name=ctx.name,
+            )
+        )
+        db.add(KGNode(id=did, org_id=org_id, node_type="experience", label=d_title, site_id=site_id))
+        if asset_ref and asset_ref in created_assets:
+            db.flush()
+            db.add(KGEdge(id=new_id("edge"), org_id=org_id, source_id=asset_ref, target_id=did, relation="documented_by", weight=1.0))
+        created_docs.append(did)
+
+    # Step 7: Optional initial draft workflow (never auto-approved!)
+    workflow_id: str | None = None
+    if body.initial_workflow and (body.initial_workflow.get("name") or body.initial_workflow.get("instruction")):
+        iw = body.initial_workflow
+        wf_rule = dict(iw.get("rule_spec") or {})
+        assert_safety_invariants(wf_rule)
+        wf_rule["plc_write"] = False
+        wf_graph = iw.get("dag") or iw.get("graph") or {"nodes": [], "edges": []}
+        workflow_id = new_id("wf")
+        wf_name = str(iw.get("name") or "Initial Monitoring Workflow")
+        wf_desc = str(iw.get("instruction") or iw.get("description") or "")
+        wf_asset = iw.get("asset_id") or (created_assets[0] if created_assets else None)
+        db.add(
+            EnterpriseWorkflow(
+                id=workflow_id,
+                org_id=org_id,
+                name=wf_name,
+                description=wf_desc,
+                asset_id=wf_asset,
+                language_code=str(iw.get("language") or org.default_language),
+                status="draft",
+                current_version=1,
+                created_by=ctx.user_id,
+                graph_json=wf_graph,
+                rule_spec_json=wf_rule,
+            )
+        )
+        db.flush()
+        db.add(
+            WorkflowVersion(
+                id=f"wfv-{workflow_id}-1",
+                org_id=org_id,
+                workflow_id=workflow_id,
+                version=1,
+                status="draft",
+                graph_json=wf_graph,
+                rule_spec_json=wf_rule,
+                created_by=ctx.user_id,
+                change_note="Initial draft created during organisation onboarding.",
             )
         )
 
-    record_audit(db, ctx, org_id, "org.onboarded", "organisation", org_id, details={"assets": len(created_assets)})
+    record_audit(
+        db,
+        ctx,
+        org_id,
+        "org.onboarded",
+        "organisation",
+        org_id,
+        details={
+            "site_name": site_name,
+            "lines": len(line_ids),
+            "assets": len(created_assets),
+            "connectors": len(created_connectors),
+            "documents": len(created_docs),
+            "roles": len(created_roles),
+            "policies": len(created_policies),
+            "workflow_id": workflow_id,
+        },
+    )
     db.commit()
     return {
         "org_id": org_id,
         "slug": org.slug,
+        "name": org.name,
         "site_id": site_id,
+        "gateway_id": gw_id,
+        "connectors": created_connectors,
         "lines": line_ids,
         "assets": created_assets,
+        "documents": created_docs,
+        "roles": created_roles,
+        "policies": created_policies,
+        "workflow_id": workflow_id,
         "safety_invariants": SAFETY_INVARIANTS,
         "status": "onboarded",
     }

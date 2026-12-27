@@ -28,9 +28,8 @@ from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
 from app.enterprise.auth import (
-    DEFAULT_ORG_ID,
     EnterpriseContext,
-    _resolve_default_org,
+    _resolve_active_org,
     _resolve_permissions,
     is_local_request,
     operating_mode,
@@ -190,8 +189,10 @@ def _resolve_ws_context(ws: WebSocket, db: Session) -> EnterpriseContext | None:
         if not is_local_request(host, hostname):
             return None
         role_key = ws.query_params.get("role") or ws.headers.get("X-Dev-Role") or "org_admin"
-        org_id = _resolve_default_org(db, ws.query_params.get("org_id") or ws.headers.get("X-Org-Id") or DEFAULT_ORG_ID)
-        set_rls_org_context(db, org_id)
+        requested_org = (ws.query_params.get("org_id") or ws.headers.get("X-Org-Id") or "").strip() or None
+        org_id, onboarding_required = _resolve_active_org(db, requested_org)
+        if org_id:
+            set_rls_org_context(db, org_id)
         return EnterpriseContext(
             user_id=f"local:{role_key}",
             name=f"Local {role_key}",
@@ -200,6 +201,7 @@ def _resolve_ws_context(ws: WebSocket, db: Session) -> EnterpriseContext | None:
             mode="local_dev",
             permissions=_resolve_permissions(db, org_id, role_key),
             auth_method="local_dev",
+            onboarding_required=onboarding_required,
         )
 
     token = ws.query_params.get("token")
