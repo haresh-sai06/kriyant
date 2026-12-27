@@ -37,7 +37,7 @@ if HOSTED and not SUBJECTS:
 LOCAL_OPEN = not INTEGRATED and environ.get("KRIYANT_LOCAL_OPEN") == "1"
 PUBLIC_DEMO = INTEGRATED and (HOSTED or environ.get("PUBLIC_DEMO") == "1")
 DEMO_TOKEN = "preview-" + token_urlsafe(32)
-COOKIE_PATH = "/" if INTEGRATED else "/api"
+COOKIE_PATH = "/"
 
 
 def subject(user):
@@ -140,6 +140,39 @@ def start_session(user: Account, request: Request, response: Response, db: Sessi
                         secure=request.url.scheme == "https", path=COOKIE_PATH)
     response.headers["Cache-Control"] = "no-store"
     return identity(user)
+
+
+class Registration(Login):
+    name: str = Field(min_length=1, max_length=80)
+    password: SecretStr = Field(min_length=12, max_length=256)
+
+
+@router.get("/options")
+def options(request: Request):
+    from app.enterprise.auth import is_local_request
+    local = is_local_request(request.client.host if request.client else None, request.url.hostname)
+    return {"registration": local and not INTEGRATED and environ.get("KRIYANT_WORKSTATION") == "1"}
+
+
+@router.post("/register", dependencies=[Depends(check_origin)], status_code=201)
+def register(body: Registration, request: Request, response: Response, db: Session = Depends(get_db)):
+    import re
+    from sqlalchemy.exc import IntegrityError
+
+    if not options(request)["registration"]:
+        raise HTTPException(403, "Contact your administrator for access.")
+    email = body.email.strip().lower()
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+[.][^@\s]+", email) or not body.name.strip():
+        raise HTTPException(422, "Enter a name and valid email address.")
+    user = Account(email=email, name=body.name.strip(), role="operator",
+                   password_hash=hasher.hash(body.password.get_secret_value()))
+    db.add(user)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Account already exists. Sign in instead.") from None
+    return start_session(user, request, response, db)
 
 
 @router.post("/login", dependencies=[Depends(check_origin)])

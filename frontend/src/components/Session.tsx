@@ -5,7 +5,7 @@ import { AudioLines, ArrowRight, CircleUserRound, LogOut, X } from "lucide-react
 import { bindAccountSubject } from "@/lib/v1Api";
 import { apiRequest } from "@/lib/api";
 
-export const localOpen = process.env.NEXT_PUBLIC_LOCAL_OPEN === "1";
+export const localOpen = false;
 type User = { preview?:boolean; subject?:string; site?:string; line?:string; email:string; name:string; role:"operator" | "supervisor" | "technician" | "local" };
 const Session = createContext<User | null>(null);
 export function useAccount() {
@@ -21,21 +21,23 @@ function submit<T>(action:string, fields:FormData) {
 }
 
 export function SessionGate({children}:{children:ReactNode}) {
-  if(localOpen) return <Session.Provider value={{email:"",name:"Local workspace",role:"local"}}>{children}</Session.Provider>;
   return <AuthenticatedSession>{children}</AuthenticatedSession>;
 }
 
 function AuthenticatedSession({children}:{children:ReactNode}) {
+  const [canRegister,setCanRegister]=useState(false);
+  const [register,setRegister]=useState(false);
   const [user,setUser]=useState<User|null>(null);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
-  const [demo,setDemo]=useState(false);
+
   const [pending,setPending]=useState(false);
   useEffect(()=>{
     let mounted=true;
-    const expire=()=>{setUser(null);setError("Session ended. Sign in again.")};
+    const expire=()=>{setUser(null);setRegister(false);setError("Session ended. Sign in again.")};
     window.addEventListener("session-ended",expire);
-    apiRequest<{public_demo:boolean}>("/api/health").then(h=>{if(mounted)setDemo(h.public_demo)}).catch(()=>{});
+    apiRequest<{registration:boolean}>("/api/auth/options")
+      .then(o=>{if(mounted)setCanRegister(o.registration)}).catch(()=>{});
     apiRequest<User>("/api/auth/me").then(u=>{if(mounted){bindAccountSubject(u.subject);setUser(u)}})
       .catch(e=>{if(mounted && e.message!=="Sign in to continue.")setError("Unable to connect to the API.")})
       .finally(()=>{if(mounted)setLoading(false)});
@@ -46,44 +48,41 @@ function AuthenticatedSession({children}:{children:ReactNode}) {
     event.preventDefault();
     setPending(true);
     setError("");
-    try {const signed=await submit<User>("login",new FormData(event.currentTarget));bindAccountSubject(signed.subject);setUser(signed)}
+    try {
+      const signed=await submit<User>(register?"register":"login",new FormData(event.currentTarget));
+      window.localStorage.removeItem("kriyant-active-org-id");
+      bindAccountSubject(signed.subject);
+      setUser(signed);
+    }
     catch(e){setError(e instanceof Error ? e.message : "Sign-in failed.")}
     finally {setPending(false)}
   }
 
   if(loading)return <div className="session-loading">Opening Kriyant…</div>;
   if(user)return <Session.Provider value={user}>{children}</Session.Provider>;
-  return <main className="signin">
-    <div className="signin-visual"><div className="still" role="img" aria-label="Hydraulic spindle press"/>
-      <span>LINE B &nbsp; / &nbsp; M-12 &nbsp; · &nbsp; HYDRAULIC SPINDLE PRESS</span>
-    </div>
-    <form className="stack" onSubmit={login}>
-      <div className="brand"><AudioLines size={26}/>Kriyant</div>
-      <h1>Sign in</h1>
-      <p className="muted">Use your factory workspace account.</p>
-      <label>Email<input type="email" name="email" autoComplete="username" required/></label>
-      <label>Password<input type="password" name="password" autoComplete="current-password" required maxLength={256}/></label>
-      {error && <p className="message error" role="alert">{error}</p>}
-      <button className="button primary" disabled={pending}>{pending?"Signing in…":"Sign in"}<ArrowRight size={16}/></button>
-      {demo && <section className="demo-access" aria-label="Demo credentials">
-        <div><strong>Demo credentials</strong><span>Read-only</span></div>
-        <dl>
-          <dt>Email</dt><dd>demo@kriyant.test</dd>
-          <dt>Password</dt><dd>Explore-Kriyant</dd>
-        </dl>
-        <button type="button" className="button" disabled={pending} onClick={event=>{
-          const form=event.currentTarget.form!;
-          (form.elements.namedItem("email") as HTMLInputElement).value="demo@kriyant.test";
-          (form.elements.namedItem("password") as HTMLInputElement).value="Explore-Kriyant";
-          form.requestSubmit();
-        }}>Explore demo <ArrowRight size={16}/></button>
-      </section>}
+  return <main className="kr-login kr">
+    <form onSubmit={login}>
+      <div className="kr-brand"><svg viewBox="0 0 32 32" width="28" height="28" fill="currentColor" aria-hidden="true">
+        <path d="M3 3h6v26H3zM11 15 21 3h8L18 16l11 13h-8L11 17z"/>
+      </svg>Kriyant</div>
+      <h1>{register?"Create your account":"Sign in"}</h1>
+      <p>{register?"Use this account to create or join a workspace.":"Access your operations workspace."}</p>
+      {register&&<label>Full name<input name="name" required maxLength={80} autoComplete="name"/></label>}
+      <label>Email<input name="email" type="email" required autoComplete="username"/></label>
+      <label>Password<input key={String(register)} name="password" required type="password" minLength={register?12:1}
+        maxLength={256} autoComplete={register?"new-password":"current-password"}/></label>
+      {register&&<p>Use at least 12 characters.</p>}
+      {error&&<p role="alert">{error}</p>}
+      <button type="submit" disabled={pending} className="solid">{pending?"Please wait…":register?"Create account":"Sign in"} <ArrowRight size={16}/></button>
+      {canRegister&&<button className="kr-switch" type="button" disabled={pending} onClick={()=>{setError("");setRegister(!register);}}>
+        {register?"Back to sign in":"Create an account"}
+      </button>}
     </form>
   </main>;
 }
 
 export function AccountMenu(){
-  return localOpen ? null : <SignedInMenu/>;
+  return <SignedInMenu/>;
 }
 function SignedInMenu(){
   const user=useAccount();
@@ -101,7 +100,8 @@ function SignedInMenu(){
   async function logout(){
     try {
       await submit("logout",new FormData());
-      window.location.reload();
+      window.localStorage.removeItem("kriyant-active-org-id");
+      window.location.replace("/");
     } catch {setMessage("Unable to sign out. Check the connection.")}
   }
   return <>

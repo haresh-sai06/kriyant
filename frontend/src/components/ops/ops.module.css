@@ -1,45 +1,29 @@
 .root {
-  --ops-canvas: #f4f6f7;
-  --ops-surface: #ffffff;
-  --ops-ink: #12262b;
-  --ops-secondary: #475e66;
-  --ops-border: #d5dfe1;
-  --ops-accent: #006e65;
-  --ops-accent-ink: #ffffff;
-  --ops-ok: #0b6b4f;
-  --ops-attention: #8a5a00;
-  --ops-fault: #8e1b1b;
-  --ops-offline: #5c6b70;
-  --ops-info: #1d4e89;
+  --ops-canvas: var(--paper);
+  --ops-surface: var(--tile);
+  --ops-ink: var(--ink);
+  --ops-secondary: var(--muted);
+  --ops-border: var(--rule);
+  --ops-accent: var(--accent);
+  --ops-accent-ink: var(--accent-ink);
+  --ops-ok: var(--ok);
+  --ops-attention: var(--warn-tone);
+  --ops-fault: var(--crit);
+  --ops-offline: var(--muted);
+  --ops-info: var(--info);
   --ops-rail: 224px;
   --ops-bar: 64px;
   --ops-gutter: 24px;
   --ops-space: 8px;
   --ops-inspector: 360px;
-  min-height: 100dvh;
+  flex: 1;
+  min-width: 0;
   background: var(--ops-canvas);
   color: var(--ops-ink);
-  font-family: "Noto Sans", "Noto Sans Devanagari", "Noto Sans Bengali", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Kannada", "Noto Sans Malayalam", "Noto Sans Gujarati", "Noto Sans Gurmukhi", "Noto Sans Oriya", "Noto Sans Arabic", "Noto Sans Ol Chiki", "Segoe UI", sans-serif;
+  font-family: var(--font-sans);
   font-size: 14px;
   line-height: 21px;
   font-variant-numeric: tabular-nums;
-  color-scheme: light;
-}
-
-:global(html[data-theme="dark"]) .root {
-  --ops-canvas: #10191d;
-  --ops-surface: #17252b;
-  --ops-ink: #eaf3f3;
-  --ops-secondary: #aec3c7;
-  --ops-border: #35494f;
-  --ops-accent: #63d7c6;
-  --ops-accent-ink: #10221f;
-  --ops-ok: #8ee0c8;
-  --ops-attention: #f0c36a;
-  --ops-fault: #ffb4b0;
-  --ops-offline: #9aadaf;
-  --ops-info: #9ec5f5;
-  color-scheme: dark;
 }
 
 .root:global(.ops),
@@ -51,10 +35,11 @@
 }
 
 .root:global(.ops) :global(h1) {
-  font-size: 26px;
-  line-height: 32px;
-  letter-spacing: -0.02em;
-  font-weight: 700;
+  font-size: clamp(22px, 2.3vw, 30px);
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  font-weight: 600;
+  overflow-wrap: anywhere;
   margin: 0 0 var(--ops-space);
 }
 
@@ -343,9 +328,11 @@
   border: 1px solid var(--ops-border);
 }
 
-.kicker {
-  margin: 0 0 4px;
-  color: var(--ops-accent);
+.root:global(.ops) .kicker {
+  margin: 0 0 6px;
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+  color: var(--ops-secondary);
   font-size: 12px;
   line-height: 18px;
   font-weight: 700;
@@ -353,7 +340,8 @@
   text-transform: uppercase;
 }
 
-.lede {
+.root:global(.ops) .lede {
+  font-size: 13px;
   margin: 0 0 16px;
   max-width: 68ch;
   color: var(--ops-secondary);
@@ -476,7 +464,7 @@
 }
 
 .time {
-  font-family: ui-monospace, "Cascadia Code", "Source Code Pro", monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 18px;
   color: var(--ops-ink);
@@ -918,7 +906,7 @@
 }
 
 .tag {
-  font-family: ui-monospace, "Noto Sans Mono", monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 18px;
 }
@@ -1123,7 +1111,7 @@
 .timeline {
   margin: 0;
   padding-left: 18px;
-  font-family: ui-monospace, "Cascadia Mono", "Source Code Pro", monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 18px;
 }
@@ -1245,7 +1233,7 @@
 }
 
 .mono {
-  font-family: ui-monospace, "Cascadia Mono", "Source Code Pro", monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 18px;
   overflow-wrap: anywhere;
@@ -1274,8 +1262,15 @@
 
 .languagePick {
   align-self: center;
-  min-width: 220px;
-  max-width: 340px;
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: min(340px, 100%);
+}
+
+.languagePick select {
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
 }
 
 .tagRow,

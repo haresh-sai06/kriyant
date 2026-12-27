@@ -1,0 +1,331 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Archive, BookOpen, CheckCircle2, FileUp, Languages, Plus, Search } from "lucide-react";
+import {
+  SUPPORTED_LANGUAGES,
+  createExperience,
+  extractDocumentPreview,
+  fetchExperience,
+  reviewExperience,
+  subscribeOrgChanged,
+  translateExperience,
+  uploadExperienceFile,
+  type DataSourceMode,
+  type DocumentExtractionPreview,
+  type ExperienceRecord,
+} from "@/lib/twinApi";
+import styles from "@/components/twins/twins.module.css";
+
+export default function ExperienceTwinPage() {
+  const [records, setRecords] = useState<ExperienceRecord[]>([]);
+  const [source, setSource] = useState<DataSourceMode>("LIVE");
+  const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState("");
+  const [selectedId, setSelectedId] = useState("");
+  const [targetLang, setTargetLang] = useState("ta-IN");
+  const [translated, setTranslated] = useState<{ title?: string; summary?: string; steps?: string[]; provider?: string; error?: string } | null>(null);
+  const [translating, setTranslating] = useState(false);
+
+  const [showAdd, setShowAdd] = useState(false);
+  useEffect(() => {
+    function followRibbon() { setShowAdd(location.hash === "#upload"); }
+    followRibbon();
+    window.addEventListener("hashchange", followRibbon);
+    return () => window.removeEventListener("hashchange", followRibbon);
+  }, []);
+  const [newTitle, setNewTitle] = useState("");
+  const [newType, setNewType] = useState<"sop" | "manual" | "lesson">("lesson");
+  const [newAsset, setNewAsset] = useState("");
+  const [newLang, setNewLang] = useState("en-IN");
+  const [newContent, setNewContent] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [docPreview, setDocPreview] = useState<DocumentExtractionPreview | null>(null);
+  const [extracting, setExtracting] = useState(false);
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    const res = await fetchExperience();
+    setRecords(res.records);
+    setSource(res.source);
+    setSelectedId((prev) =>
+      res.records.some((r) => r.id === prev) ? prev : res.records[0]?.id ?? ""
+    );
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+    return subscribeOrgChanged(() => { void loadData(); });
+  }, [loadData]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return records;
+    return records.filter(
+      (r) =>
+        r.title.toLowerCase().includes(q) ||
+        r.summary.toLowerCase().includes(q) ||
+        r.faultCode.toLowerCase().includes(q) ||
+        r.assetIds.some((a) => a.toLowerCase().includes(q))
+    );
+  }, [records, query]);
+
+  const selected = useMemo(
+    () => records.find((r) => r.id === selectedId) ?? filtered[0] ?? null,
+    [records, filtered, selectedId]
+  );
+
+  useEffect(() => {
+    if (!selected) {
+      setTranslated(null);
+      return;
+    }
+    let active = true;
+    setTranslating(true);
+    void translateExperience(selected.id, targetLang).then((out) => {
+      if (!active) return;
+      setTranslated(out.ok ? out : { error: out.error });
+      setTranslating(false);
+    });
+    return () => { active = false; };
+  }, [selected, targetLang]);
+
+  const handleUpload = async (file?: File) => {
+    if (!file) return;
+    setExtracting(true);
+    setNotice(null);
+    const up = await uploadExperienceFile(file, newAsset || null, newLang);
+    if (!up.ok) {
+      setNotice(`Upload failed: ${up.error}`);
+    } else {
+      setNotice(`Uploaded "${file.name}" into Experience Twin review queue.`);
+      const text = await file.text().catch(() => "");
+      if (text) {
+        const preview = await extractDocumentPreview(file.name, text.slice(0, 4000));
+        if (!preview.error) setDocPreview(preview);
+      }
+      void loadData();
+    }
+    setExtracting(false);
+  };
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTitle.trim() || !newContent.trim()) return;
+    const res = await createExperience({
+      title: newTitle.trim(),
+      doc_type: newType,
+      asset_id: newAsset.trim() || null,
+      content: newContent.trim(),
+      summary: newContent.trim().slice(0, 200),
+      language_code: newLang,
+    });
+    if (!res.ok) {
+      setNotice(`Could not save knowledge record: ${res.error}`);
+      return;
+    }
+    setNewTitle("");
+    setNewContent("");
+    setNewAsset("");
+    setShowAdd(false);
+    setNotice("Knowledge record saved to backend review queue.");
+    void loadData();
+  };
+
+  const handleReview = async (id: string, decision: "approved" | "retired") => {
+    const res = await reviewExperience(id, decision);
+    if (!res.ok) {
+      setNotice(`Review action failed: ${res.error}`);
+      return;
+    }
+    setNotice(`Document ${decision}.`);
+    void loadData();
+  };
+
+  return (
+    <div className={styles.page}>
+      <header className={styles.header}>
+        <div>
+          <div className={styles.kicker}>
+            <span>INSTITUTIONAL KNOWLEDGE</span>
+            <span className={`${styles.badge} ${source === "LIVE" ? styles.badgeLive : styles.badgeCritical}`}>{source}</span>
+          </div>
+          <h1 className={styles.title}>Experience Twin & Multilingual SOPs</h1>
+          <p className={styles.subtitle}>
+            Upload OEM manuals or record technician lessons directly to the database, review pending drafts, and translate side-by-side in 10 Indian languages + English.
+          </p>
+        </div>
+
+        <div className={styles.headerActions}>
+          <button type="button" className={styles.btn} onClick={() => setShowAdd((v) => !v)}>
+            <Plus size={13} /> Add Lesson / SOP
+          </button>
+          <label className={`${styles.btn} ${styles.btnPrimary}`} style={{ cursor: "pointer" }}>
+            <FileUp size={13} /> {extracting ? "Uploading…" : "Upload Manual / SOP"}
+            <input type="file" accept=".pdf,.txt,.md,.csv" style={{ display: "none" }} onChange={(e) => handleUpload(e.target.files?.[0])} />
+          </label>
+        </div>
+      </header>
+
+      {notice && <div className={styles.notice} style={{ marginBottom: 14 }}><span>{notice}</span></div>}
+
+      {showAdd && (
+        <form onSubmit={handleCreate} className={styles.panel} style={{ marginBottom: 14 }}>
+          <div className={styles.panelHead}>
+            <h3 id="upload" className={styles.panelTitle}>Add Verified Lesson / SOP</h3>
+          </div>
+          <div className={styles.panelBody}>
+            <div className={styles.grid3} style={{ marginBottom: 10 }}>
+              <div>
+                <label className={styles.label}>Title</label>
+                <input className={styles.input} value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="e.g. Hydraulic Seal Inspection SOP" required />
+              </div>
+              <div>
+                <label className={styles.label}>Document Type</label>
+                <select className={styles.select} value={newType} onChange={(e) => setNewType(e.target.value as "sop" | "manual" | "lesson")}>
+                  <option value="lesson">Technician Lesson</option>
+                  <option value="sop">SOP</option>
+                  <option value="manual">OEM Manual</option>
+                </select>
+              </div>
+              <div className={styles.grid2}>
+                <div>
+                  <label className={styles.label}>Asset ID (opt.)</label>
+                  <input className={styles.input} value={newAsset} onChange={(e) => setNewAsset(e.target.value)} placeholder="Asset ID" />
+                </div>
+                <div>
+                  <label className={styles.label}>Language</label>
+                  <select className={styles.select} value={newLang} onChange={(e) => setNewLang(e.target.value)}>
+                    {SUPPORTED_LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
+                  </select>
+                </div>
+              </div>
+            </div>
+            <label className={styles.label}>Procedure / Lesson Content</label>
+            <textarea className={styles.textarea} value={newContent} onChange={(e) => setNewContent(e.target.value)} placeholder="Step-by-step checks, fault codes, lockout precautions…" required />
+            <div className={`${styles.row} ${styles.mtSm}`}>
+              <button type="submit" className={`${styles.btn} ${styles.btnPrimary}`}>Save to Database</button>
+              <button type="button" className={styles.btn} onClick={() => setShowAdd(false)}>Discard Draft</button>
+            </div>
+          </div>
+        </form>
+      )}
+
+      {docPreview && (
+        <div className={`${styles.panel} ${styles.mbMd} ${styles.hudCardAccent}`}>
+          <div className={styles.panelHead}>
+            <h3 className={styles.panelTitle}>Document Intelligence Extraction · {docPreview.fileName}</h3>
+            <span className={styles.badge}>{docPreview.provider}</span>
+          </div>
+          <div className={styles.panelBody}>
+            <p style={{ fontSize: 13, margin: "0 0 8px" }}>{docPreview.summary}</p>
+            <div className={styles.row}>
+              {docPreview.faultCodes.map((fc) => <span key={fc} className={styles.badge}>{fc}</span>)}
+              {docPreview.spareParts.map((sp) => <span key={sp} className={`${styles.badge} ${styles.badgeAccent}`}>{sp}</span>)}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {!loading && records.length === 0 ? (
+        <div className={styles.panel}>
+          <div className={styles.panelBody} style={{ padding: "48px 24px", textAlign: "center" }}>
+            <BookOpen size={28} color="var(--t-muted)" />
+            <h2 style={{ fontSize: 22, fontWeight: 600, margin: "12px 0 6px" }}>No SOPs or lessons stored yet</h2>
+            <p className={styles.muted} style={{ maxWidth: 440, margin: "0 auto 16px" }}>
+              Upload a manual or add your team&apos;s first technician lesson to populate the Experience Twin.
+            </p>
+            <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => setShowAdd(true)}>
+              <Plus size={13} /> Add First Lesson
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className={styles.splitSide}>
+          <aside className={styles.panel}>
+            <div className={styles.panelHead}>
+              <h2 className={styles.panelTitle}><BookOpen size={13} /> Knowledge Library ({filtered.length})</h2>
+            </div>
+            <div className={styles.panelBody} style={{ borderBottom: "1px solid var(--t-rule)", padding: 10 }}>
+              <div style={{ position: "relative" }}>
+                <Search size={13} style={{ position: "absolute", left: 9, top: 10, color: "var(--t-muted)" }} />
+                <input className={styles.input} style={{ paddingLeft: 28 }} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search SOPs, lessons, tags…" />
+              </div>
+            </div>
+            <div>
+              {filtered.map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  className={`${styles.listItem} ${r.id === selected?.id ? styles.listItemActive : ""}`}
+                  onClick={() => setSelectedId(r.id)}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div className={styles.row} style={{ gap: 6 }}>
+                      <span className={styles.badge}>{r.type}</span>
+                      <span className={`${styles.badge} ${r.status === "pending_review" ? styles.badgeAccent : r.status === "approved" ? styles.badgeLive : styles.badgeMuted}`}>
+                        {r.status.replace("_", " ")}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 13, marginTop: 4, fontWeight: 500 }}>{r.title}</div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </aside>
+
+          {selected && (
+            <div className={styles.panel}>
+              <div className={styles.panelHead}>
+                <div>
+                  <div className={styles.kicker} style={{ marginBottom: 2 }}>{selected.id} · {selected.language}</div>
+                  <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>{selected.title}</h2>
+                </div>
+                <div className={styles.row}>
+                  <button type="button" className={`${styles.btn} ${styles.btnSm} ${styles.btnPrimary}`} disabled={selected.status === "approved"} onClick={() => handleReview(selected.id, "approved")}>
+                    <CheckCircle2 size={11} /> Approve
+                  </button>
+                  <button type="button" className={`${styles.btn} ${styles.btnSm}`} disabled={selected.status === "retired"} onClick={() => handleReview(selected.id, "retired")}>
+                    <Archive size={11} /> Retire
+                  </button>
+                </div>
+              </div>
+              <div className={styles.panelBody}>
+                <div className={styles.between} style={{ marginBottom: 12 }}>
+                  <div className={styles.row}>
+                    <Languages size={14} color="var(--t-accent)" />
+                    <strong style={{ fontSize: 12 }}>Sarvam Translate Side-by-Side</strong>
+                  </div>
+                  <select className={styles.select} style={{ width: 190, height: 30, padding: "0 8px" }} id="translate" value={targetLang} onChange={(e) => setTargetLang(e.target.value)}>
+                    {SUPPORTED_LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
+                  </select>
+                </div>
+                <div className={styles.grid2}>
+                  <div style={{ border: "1px solid var(--t-rule)", padding: 14, background: "var(--t-subtle)" }}>
+                    <div className={styles.label}>Source ({selected.language})</div>
+                    <p style={{ fontSize: 13, lineHeight: 1.5, margin: "0 0 8px", whiteSpace: "pre-wrap" }}>{selected.content || selected.summary}</p>
+                  </div>
+                  <div style={{ border: "1px solid var(--t-ink)", padding: 14, background: "var(--t-tile)" }}>
+                    <div className={styles.label}>Translated ({targetLang})</div>
+                    {translating ? (
+                      <div className={styles.muted}>Translating…</div>
+                    ) : translated?.error ? (
+                      <div className={styles.muted}>Translation unavailable: {translated.error}</div>
+                    ) : (
+                      <>
+                        {translated?.title && <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>{translated.title}</div>}
+                        <p style={{ fontSize: 13, lineHeight: 1.55, margin: 0 }}>{translated?.summary || "—"}</p>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

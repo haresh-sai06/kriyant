@@ -20,12 +20,12 @@ export function OpsShell({
     <>
       <Ribbon view="process" plant={persona.site} status="Operations" refresh={() => window.location.reload()} />
       <div className={`${styles.root} ops`} data-ops-persona={persona.subject}>
-        <main className={styles.body}>
+        <div className={styles.body}>
           {origin.origin === "mock" && origin.message && (
             <p className={styles.banner} role="status">{origin.message}</p>
           )}
           {children}
-        </main>
+        </div>
       </div>
     </>
   );
