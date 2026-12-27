@@ -20,6 +20,8 @@ import {
   type HandoverSnapshot,
   type IncidentSummary,
 } from "@/lib/v1Api";
+import { ShiftReplaySlot } from "@/components/spatial/ShiftReplaySlot";
+import { buildHandoverComparison, buildShiftTimeline, type RawShiftEvent } from "@/lib/spatial/shiftReplay";
 import styles from "./ops.module.css";
 
 export function HandoverDesk() {
@@ -136,7 +138,48 @@ export function HandoverDesk() {
     ? handoverDelta(latest.openIncidents || [], live?.openIncidents || [])
     : null;
 
+  const replayEvents: RawShiftEvent[] = incidents.map((inc, idx) => ({
+    id: inc.incidentId,
+    source: "ops",
+    occurredAt: inc.openedAt,
+    sequence: idx,
+    title: `Incident ${inc.incidentId}`,
+    sentence: inc.alerts?.[0]?.summary?.en || `Recorded incident on ${inc.assetId}`,
+    assetId: inc.assetId,
+    assetName: inc.assetId,
+    lineOrArea: persona.site,
+    ownerLabel: inc.ownerId ? ownerLabel(inc) : null,
+  }));
+  const shiftTimeline = buildShiftTimeline({
+    source: "ops",
+    scopeId: persona.subject,
+    boundary: {
+      siteTimezone: zone?.iana || "Asia/Kolkata",
+      shiftDate: new Date().toISOString().slice(0, 10),
+      shiftStartIso: latest?.shiftEnd || new Date(Date.now() - 8 * 3600 * 1000).toISOString(),
+      shiftEndIso: latest?.shiftEnd || new Date().toISOString(),
+      overnight: false,
+    },
+    events: replayEvents,
+    snapshotOnly: replayEvents.length === 0,
+    snapshotRecap: latest
+      ? `Frozen handover ${latest.handoverId} with ${latest.incidentIds.length} outgoing item(s).`
+      : null,
+  });
+  const handoverComparison = buildHandoverComparison({
+    source: "ops",
+    handoverId: latest?.handoverId ?? null,
+    outgoingSnapshotIds: latest?.incidentIds ?? [],
+    currentlyUnresolvedIds: live?.incidentIds ?? [],
+    incomingOwner: lead,
+  });
+
   return (
+    <ShiftReplaySlot
+      timeline={shiftTimeline}
+      comparison={handoverComparison}
+      scopeLabel={persona.label}
+    >
     <div className={styles.stack}>
       {demo && <p className={styles.demoBanner} role="status">Demo fixture mode. The live handover is not mixed with these ids.</p>}
       {error && <p className={styles.inlineError} role="alert">{error}</p>}
@@ -212,5 +255,6 @@ export function HandoverDesk() {
         </ul>
       </section>
     </div>
+    </ShiftReplaySlot>
   );
 }

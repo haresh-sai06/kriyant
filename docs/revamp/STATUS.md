@@ -1,5 +1,20 @@
 # Spatial revamp status
 
+## Phase 15 — Reconstruct a shift from recorded evidence
+
+**Result: PARTIAL.** The opt-in read-only shift replay view (`ShiftReplaySlot`, `ShiftReplayView`, `shiftReplay.ts`) is mounted on `/handover` (and preview-gated for `/operations`). Classic remains the default. Isolated unit tests, `tsc --noEmit`, and full `npm run build` passed. Signed-in browser click-through was not run.
+
+| Gate | State | Why |
+| --- | --- | --- |
+| Real timestamps, overnight shifts & equal-timestamp order | PASS as unit | `buildShiftTimeline` computes explicit offset minutes across overnight boundaries, sorts equal timestamps deterministically, flags missing windows and delayed observations, and falls back to `frozen-snapshot-only` text recap with no fake playback |
+| Reconstructed label, live clock & media honesty | PASS as unit | Every chapter carries `Reconstructed from records` (never implying CCTV); waveform renders only for real audio and telemetry chart only when sampled readings exist; live clock stays visibly distinct from replay cursor |
+| Playback, seeking, pause guards & zero mutations | PASS as unit | Play/pause, step, keyboard seeking, chapter focus, auto-pause on missing evidence / user interaction / hidden tab, idempotent repeated exit restoring live selection, mid-play scope switch reset, and `replayMutationsExecuted()` empty |
+| Scoped briefing & narration safety | PASS as unit | `canInvokeBriefingNarration` blocks Operations snapshots from Studio-only endpoints and denies unauthorized speakers; every claim links to a chapter; narration failure retains verified text |
+| Handover delta & intentional acceptance | PASS as unit | `buildHandoverComparison` separates outgoing snapshot, currently unresolved, resolved-since-freeze, new-since-freeze, explicit no-incoming-lead notice, and `reviewingAcceptsShift: false` |
+| Protected paths, classic default & full Next.js build | PASS | No backend/worker/db/contracts/package.json changes; `spatial` flag default OFF; `tsc --noEmit`, unit tests, and `npm run build` passed |
+| Signed-in click-through | NOT RUN | No live workspace session opened in this run |
+
+
 ## Phase 14 — Turn recorded experience into contextual knowledge
 
 **Result: PARTIAL.** The opt-in contextual knowledge preview (`KnowledgeSlot`, `KnowledgeOverview`, `knowledge.ts`) is mounted on `/experience-twin` (and preview-gated for `/experience`). Classic remains the default. Isolated unit tests and `tsc --noEmit` passed. Signed-in browser click-through was not run.
