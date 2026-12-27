@@ -8,6 +8,7 @@ import type {
   FloorIncidentRow,
   FloorNodeInput,
 } from "@/lib/spatial/floor";
+import type { FactoryEvidenceMachine, ImpactView } from "@/lib/spatial/focus";
 import type { PreviewAssetRef, TwinFetchMode } from "@/lib/spatial/preview";
 
 type FrameProps = {
@@ -28,6 +29,10 @@ type FrameProps = {
   incidents: "loading" | "unavailable" | readonly FloorIncidentRow[];
   updatedRaw: string | null;
   errorDetail: string | null;
+  machines: readonly FactoryEvidenceMachine[];
+  impact: ImpactView;
+  onRequestImpact: (assetId: string | null) => void;
+  knownIds: readonly string[];
   children: ReactNode;
 };
 

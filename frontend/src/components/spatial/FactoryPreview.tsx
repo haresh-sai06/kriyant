@@ -1,8 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppWindow } from "lucide-react";
 import { useEnterprise } from "@/components/chrome/EnterpriseProvider";
+import {
+  panelFromFactory,
+  schematicPinsFromSpec,
+  type FactoryEvidenceMachine,
+  type FocusFilters,
+  type ImpactView,
+} from "@/lib/spatial/focus";
 import {
   censusCopy,
   demoNote,
@@ -19,20 +26,17 @@ import {
   CLASSIC_BUTTON_ID,
   INSPECTOR_ID,
   INSPECT_BUTTON_ID,
-  WITHHELD_REASON,
   escapeOwner,
   scopedPreviewAsset,
   type PreviewAssetRef,
   type TwinFetchMode,
 } from "@/lib/spatial/preview";
+import { EvidenceInspector } from "./EvidenceInspector";
 import { EvidenceTime } from "./EvidenceTime";
-import { InlineRecovery } from "./InlineRecovery";
 import { InspectorSheet } from "./InspectorSheet";
 import { SourceLabel } from "./SourceLabel";
 import { SpatialFloor } from "./SpatialFloor";
 import { StageFrame } from "./StageFrame";
-import { StateMarker } from "./StateMarker";
-import { StatusMessage } from "./StatusMessage";
 import styles from "./spatial.module.css";
 
 const PRESENTATIONS: { id: FloorPresentation; label: string }[] = [
@@ -59,6 +63,10 @@ export function FactoryPreview({
   incidents,
   updatedRaw,
   errorDetail,
+  machines,
+  impact,
+  onRequestImpact,
+  knownIds,
   children,
 }: {
   orgId: string;
@@ -78,6 +86,10 @@ export function FactoryPreview({
   incidents: "loading" | "unavailable" | readonly FloorIncidentRow[];
   updatedRaw: string | null;
   errorDetail: string | null;
+  machines: readonly FactoryEvidenceMachine[];
+  impact: ImpactView;
+  onRequestImpact: (assetId: string | null) => void;
+  knownIds: readonly string[];
   children: ReactNode;
 }) {
   const { commandOpen, terminalOpen } = useEnterprise();
@@ -86,8 +98,11 @@ export function FactoryPreview({
   const [presentation, setPresentation] = useState<FloorPresentation>("floor");
   const [advanced, setAdvanced] = useState(false);
   const [fitToken, setFitToken] = useState(0);
+  const [signalByAsset, setSignalByAsset] = useState<Record<string, string>>({});
+  const [cancelToken, setCancelToken] = useState(0);
   const openerRef = useRef<HTMLButtonElement>(null);
   const sheetRef = useRef<HTMLElement>(null);
+  const lineMemory = useRef<{ presentation: FloorPresentation; focusId: string | null } | null>(null);
 
   if (bound.orgId !== orgId) {
     setBound({ orgId, droppedId: asset?.id ?? null });
@@ -95,6 +110,9 @@ export function FactoryPreview({
     setPresentation("floor");
     setAdvanced(false);
     setFitToken(0);
+    setSignalByAsset({});
+    setCancelToken(0);
+    lineMemory.current = null;
   }
 
   const scoped = scopedPreviewAsset({
@@ -129,12 +147,87 @@ export function FactoryPreview({
       });
       if (owner !== "spatial-inspector") return;
       event.preventDefault();
+      setCancelToken((value) => value + 1);
       setOpen(false);
       openerRef.current?.focus();
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [sheetOpen, commandOpen, terminalOpen]);
+
+  const scopedId = scoped?.id ?? null;
+  useEffect(() => {
+    if (scopedId) {
+      if (!lineMemory.current) {
+        const active = document.activeElement;
+        lineMemory.current = {
+          presentation,
+          focusId: active instanceof HTMLElement && active.id ? active.id : null,
+        };
+      }
+      return;
+    }
+    const stored = lineMemory.current;
+    if (!stored) return;
+    lineMemory.current = null;
+    setPresentation(stored.presentation);
+    const node = stored.focusId ? document.getElementById(stored.focusId) : null;
+    const target = node instanceof HTMLElement ? node : document.getElementById("spatial-floor-stage");
+    target?.focus();
+  }, [scopedId, presentation]);
+
+  useEffect(() => {
+    onRequestImpact(sheetOpen ? scopedId : null);
+    return () => onRequestImpact(null);
+  }, [sheetOpen, scopedId, onRequestImpact]);
+
+  const evidenceMachine = useMemo(
+    () => (scopedId ? machines.find((item) => item.id === scopedId) ?? null : null),
+    [machines, scopedId],
+  );
+  const pins = useMemo(
+    () => (evidenceMachine ? schematicPinsFromSpec(evidenceMachine.id, evidenceMachine.geometrySpec) : []),
+    [evidenceMachine],
+  );
+  const selectedSignalId = evidenceMachine ? signalByAsset[evidenceMachine.id] ?? null : null;
+  const incidentFeed = incidents === "loading" || incidents === "unavailable" ? incidents : "ready";
+  const assetIncidents = evidenceMachine && incidents !== "loading" && incidents !== "unavailable"
+    ? incidents.filter((row) => row.assetId === evidenceMachine.id).map((row) => ({
+        id: row.id,
+        status: row.status,
+        text: row.text ?? null,
+      }))
+    : [];
+  const panel = evidenceMachine && orgId.trim()
+    ? panelFromFactory({
+        orgId,
+        machine: evidenceMachine,
+        fetchMode,
+        incidents: assetIncidents,
+        selectedSignalId,
+        nowMs: Date.now(),
+        generation: orgId,
+        incidentFeed,
+      })
+    : null;
+  const shownImpact: ImpactView = !sheetOpen || !scopedId || impact.state === "idle" || impact.assetId !== scopedId
+    ? { state: "idle" }
+    : impact;
+  const signalChoices = evidenceMachine
+    ? evidenceMachine.signals.flatMap((signal) => {
+        const name = signal.name.trim();
+        if (!name) return [];
+        return [{ id: `${evidenceMachine.id}\u001f${name}`, name }];
+      })
+    : [];
+  const restoreFocusElement = useCallback((id: string | null) => {
+    const node = id ? document.getElementById(id) : null;
+    const target = node instanceof HTMLElement ? node : document.getElementById("spatial-floor-stage");
+    target?.focus();
+  }, []);
+  const restoreFilters = useCallback((next: FocusFilters) => {
+    setPresentation(next.presentation);
+  }, []);
 
   function closeInspector() {
     setOpen(false);
@@ -228,6 +321,12 @@ export function FactoryPreview({
               presentation={presentation}
               fitToken={fitToken}
               onFit={() => setFitToken((value) => value + 1)}
+              inspecting={sheetOpen && Boolean(scoped)}
+              cancelToken={cancelToken}
+              signalId={selectedSignalId}
+              pins={pins}
+              onRestoreFocus={restoreFocusElement}
+              onRestoreFilters={restoreFilters}
             />
           )}
         </div>
@@ -239,30 +338,22 @@ export function FactoryPreview({
           onClose={closeInspector}
           sheetRef={sheetRef}
         >
-          <SourceLabel mode={fetchMode} />
-          <EvidenceTime raw={scoped ? scoped.lastSeen : null} />
-          <StateMarker asset={scoped} />
-          {scoped ? (
-            <StatusMessage tone="unavailable">{WITHHELD_REASON}</StatusMessage>
-          ) : (
-            <StatusMessage tone="empty">Nothing is selected in this organisation.</StatusMessage>
-          )}
-          {fetchMode === "OFFLINE" ? (
-            <InlineRecovery
-              title="Factory fetch is offline"
-              detail="Retry uses the factory page load. This preview did not start a second poller."
-              actionLabel="Retry factory fetch"
-              onAction={onRetry}
-            />
-          ) : null}
-          {!scoped ? (
-            <InlineRecovery
-              title="Nothing is selected"
-              detail="Choose an asset on the floor, in the list, or in the dependency graph. Switching organisation closes this inspector."
-              actionLabel="Close"
-              onAction={closeInspector}
-            />
-          ) : null}
+          <EvidenceInspector
+            panel={panel}
+            signals={signalChoices}
+            onSelectSignal={(signalId) => {
+              if (!evidenceMachine) return;
+              const assetId = evidenceMachine.id;
+              setSignalByAsset((current) => ({ ...current, [assetId]: signalId }));
+            }}
+            impact={shownImpact}
+            knownIds={knownIds}
+            onSelectAsset={onSelect}
+            onShowLine={onShowLine}
+            onRetry={onRetry}
+            offline={fetchMode === "OFFLINE"}
+            empty={scoped ? "The selected asset is not in the loaded factory list." : "Nothing is selected in this organisation."}
+          />
         </InspectorSheet>
       </div>
     </StageFrame>

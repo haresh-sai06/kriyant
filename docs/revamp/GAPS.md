@@ -182,6 +182,26 @@ Phase 03 draws the preview floor from `fetchMachines` and `fetchKnowledgeGraph`.
 - **Phase 04:** `frontend/src/app/factory/page.tsx` passes `declaredClass: null` and `classSource: "unavailable"`. It does not read `MachineAsset.archetype`. A `geometrySpec` can still be drawn as the generated tier after validation. Animation names in that spec are not run. The reviewed press, feeder, and conveyor are used only when a caller passes `classSource: "declared"` with those tokens. Those three classes are the automotive simulator manifest (`PRS-1` hydraulic press, `FDR-1` feeder, `CNV-1` conveyor). `AX2` unclassified stays a schematic block.
 - **Acceptance:** do not treat `MachineAsset.archetype` as a class. A later phase that wants the reviewed press on the live floor needs the raw archetype, or another field that is absent when the payload omitted one.
 
+### G23. No verified signal-to-part map
+
+- **Request:** a focus highlight may name a mesh part only when a confirmed component reference ties that part to the selected signal.
+- **Response:** `MachineAsset.geometrySpec.sensor_pins` is a schematic pin (`signal_name`, `label`, `position`). `frontend/src/lib/spatial/hero.ts` family recipes name parts and do not attach a signal id. Nothing in the factory payload is a verified component reference.
+- **Owner:** factory client and the equipment model. Permission is the enterprise session that can call `GET /v1/enterprise/twins/machines` (`twins:read`).
+- **Provenance:** schematic geometry, not a surveyed assembly.
+- **Failure:** highlighting a bearing, or any other part, from vibration alone would invent a diagnosis.
+- **Phase 05:** a verified pin is accepted only when the caller passes `partName` and `verified: true` for that signal. Schematic pins are labeled illustrative and the whole asset is highlighted. With no pin, the whole asset is highlighted and no part is named.
+- **Acceptance:** do not infer a failing part from a sample. A later phase needs a stored component reference before it separates one mesh.
+
+### G24. Factory history and approved limits are not distinguishable after normalizeMachine
+
+- **Request:** `GET /v1/enterprise/twins/machines` should return a sample timestamp and an approved limit that is separate from a proposed limit.
+- **Response:** `normalizeMachine` slices history `t` with `.slice(11, 16)`, so an ISO timestamp becomes `HH:MM` and can no longer be parsed as an instant. `warnLimit` falls back to `proposed_limit`. `lastSeen` becomes `"Synced"` when health data exists and the payload omitted a time. `trend` is copied as a word.
+- **Owner:** `frontend/src/lib/twinApi.ts` `normalizeMachine`. Permission is the enterprise session that can call `GET /v1/enterprise/twins/machines` (`twins:read`).
+- **Provenance:** client coercion. The raw timestamp and the raw limit status are not retained.
+- **Failure:** a chart of those points would look like a trend, and a proposed number would look like an approved limit.
+- **Phase 05:** `panelFromFactory` drops history, sets `approvedLimit` to null, and does not copy `lastSeen` onto the signal. The inspector says the trend is not substantiated and names the latest number without calling it current when the sample has no time. `"Synced"` is not shown as a sample time.
+- **Acceptance:** do not plot factory `history` or compare `warnLimit` until the client keeps a real timestamp and an approved-limit flag.
+
 ## Not gaps
 
 - Live connect, rules, pause, and members exist under `/v1/enterprise/live` and are what home calls.

@@ -20,6 +20,14 @@ import {
 
 const geometryCache = createRefCache<THREE.BufferGeometry>();
 
+export interface StageTreatment {
+  phase: "line" | "selected" | "inspecting";
+  assetId: string | null;
+  /** Reduced detail keeps the selection outline and does not clone transparent materials. */
+  outlineOnly: boolean;
+  partName: string | null;
+}
+
 export interface StageMountInput {
   container: HTMLElement;
   theme: "light" | "dark";
@@ -31,7 +39,9 @@ export interface StageMountInput {
   getPose: () => CameraPose;
   getSelectedId: () => string | null;
   getMarker: (id: string) => FloorMarker;
+  getTreatment?: () => StageTreatment;
   onSelect: (id: string) => void;
+  onUserPose?: () => void;
   onFrame: (camera: THREE.Camera) => void;
   onLost: () => void;
 }
@@ -168,7 +178,24 @@ export function mountStage(input: StageMountInput): { dispose: () => void } | nu
   const sharedMaterials = new Map<PartMaterial, THREE.MeshStandardMaterial>();
   const records: { id: string; edges: THREE.LineSegments; lamp: THREE.MeshStandardMaterial | null; marker: FloorMarker | null }[] = [];
   const interactive: THREE.Object3D[] = [];
+  const treatable: { mesh: THREE.Mesh; assetId: string; partName: string; baseMaterial: THREE.Material; lamp: boolean }[] = [];
+  const clones: THREE.Material[] = [];
+  let partOutline: THREE.LineSegments | null = null;
+  let treatmentKey = "";
   let disposed = false;
+
+  const restoreTreatment = () => {
+    for (const item of treatable) item.mesh.material = item.baseMaterial;
+    for (const material of clones) material.dispose();
+    clones.length = 0;
+    if (partOutline) {
+      partOutline.removeFromParent();
+      partOutline.geometry.dispose();
+      const outlineMaterial = partOutline.material;
+      if (!Array.isArray(outlineMaterial)) outlineMaterial.dispose();
+      partOutline = null;
+    }
+  };
 
   const takeGeometry = (modelId: string, geometryKey: string, part: RecipePart): THREE.BufferGeometry => {
     const shared = isSharedModel(modelId);
@@ -233,6 +260,7 @@ export function mountStage(input: StageMountInput): { dispose: () => void } | nu
     if (onUp) window.removeEventListener("pointerup", onUp);
     if (onWheel) renderer.domElement.removeEventListener("wheel", onWheel);
     if (onLost) renderer.domElement.removeEventListener("webglcontextlost", onLost);
+    restoreTreatment();
     for (const item of held) geometryCache.release(item.key, item.shared, item.geo);
     for (const material of materials) disposeMaterial(material);
     renderer.dispose();
@@ -316,6 +344,15 @@ export function mountStage(input: StageMountInput): { dispose: () => void } | nu
         mesh.position.set(part.position[0], part.position[1], part.position[2]);
         mesh.rotation.set(part.rotation[0], part.rotation[1], part.rotation[2]);
         mesh.userData.assetId = visual.assetId;
+        mesh.userData.baseMaterial = material;
+        mesh.userData.partName = part.name;
+        treatable.push({
+          mesh,
+          assetId: visual.assetId,
+          partName: part.name,
+          baseMaterial: material,
+          lamp: part.material === "lamp",
+        });
         if (part.pick) {
           interactive.push(mesh);
         } else {
@@ -343,9 +380,11 @@ export function mountStage(input: StageMountInput): { dispose: () => void } | nu
   let dragDist = 0;
   let lastX = 0;
   let lastY = 0;
+  let userPoseSent = false;
   onDown = (event: PointerEvent) => {
     dragging = true;
     dragDist = 0;
+    userPoseSent = false;
     lastX = event.clientX;
     lastY = event.clientY;
   };
@@ -356,6 +395,10 @@ export function mountStage(input: StageMountInput): { dispose: () => void } | nu
     dragDist += Math.hypot(dx, dy);
     lastX = event.clientX;
     lastY = event.clientY;
+    if (dragDist >= 5 && !userPoseSent) {
+      userPoseSent = true;
+      input.onUserPose?.();
+    }
     const pose = input.getPose();
     pose.yaw -= dx * 0.006;
     pose.pitch = Math.max(0.2, Math.min(1.25, pose.pitch + dy * 0.006));
@@ -380,6 +423,7 @@ export function mountStage(input: StageMountInput): { dispose: () => void } | nu
   };
   onWheel = (event: WheelEvent) => {
     event.preventDefault();
+    input.onUserPose?.();
     const pose = input.getPose();
     pose.distance = Math.max(8, Math.min(4000, pose.distance + event.deltaY * 0.02));
   };
@@ -421,9 +465,40 @@ export function mountStage(input: StageMountInput): { dispose: () => void } | nu
       camera.far = clip.far;
       camera.updateProjectionMatrix();
     }
-    const selected = input.getSelectedId();
+    const treatment = input.getTreatment?.() ?? null;
+    const treatmentNow = `${treatment?.phase ?? "line"}|${treatment?.assetId ?? ""}|${treatment?.outlineOnly ?? ""}|${treatment?.partName ?? ""}`;
+    if (treatmentNow !== treatmentKey) {
+      treatmentKey = treatmentNow;
+      restoreTreatment();
+      if (treatment && treatment.phase === "inspecting" && treatment.assetId && !treatment.outlineOnly) {
+        for (const item of treatable) {
+          if (item.lamp) continue;
+          const selectedPart = item.assetId === treatment.assetId;
+          const clone = (item.baseMaterial as THREE.MeshStandardMaterial).clone();
+          clone.transparent = true;
+          clone.depthWrite = false;
+          if (selectedPart && treatment.partName && item.partName === treatment.partName) clone.opacity = 0.92;
+          else if (selectedPart) clone.opacity = 0.34;
+          else clone.opacity = 0.4;
+          clones.push(clone);
+          item.mesh.material = clone;
+        }
+        if (treatment.partName) {
+          const part = treatable.find((item) => item.assetId === treatment.assetId && item.partName === treatment.partName);
+          if (part) {
+            const edges = new THREE.EdgesGeometry(part.mesh.geometry);
+            const outlineMaterial = new THREE.LineBasicMaterial({ color: SELECTION_COLOR });
+            partOutline = new THREE.LineSegments(edges, outlineMaterial);
+            partOutline.raycast = () => undefined;
+            part.mesh.add(partOutline);
+          }
+        }
+      }
+    }
+    const selected = treatment && treatment.phase !== "line" ? treatment.assetId : input.getSelectedId();
+    const showCage = !treatment?.partName;
     for (const record of records) {
-      record.edges.visible = record.id === selected;
+      record.edges.visible = record.id === selected && showCage;
       if (!record.lamp) continue;
       const marker = input.getMarker(record.id);
       if (record.marker !== marker) {

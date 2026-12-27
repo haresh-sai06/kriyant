@@ -1,0 +1,78 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Phase 05 evidence fixture</title><style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0A1719; color: #F1F8F7; font: 16px/1.45 "Noto Sans", sans-serif; }
+  main { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 24px; }
+  article { background: #112528; padding: 16px; border: 1px solid #2a4548; min-width: 0; }
+  article[data-condition="warning"] { box-shadow: inset 3px 0 0 #F0C36A; }
+  h2 { font-size: 1.25rem; margin: 8px 0; }
+  h3 { font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase; margin: 12px 0 4px; }
+  p, li { margin: 0 0 8px; overflow-wrap: anywhere; }
+  .reading { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+  .condition { font-weight: 700; }
+  .note { color: #c5ddd9; font-size: 0.8125rem; }
+  a { color: #63D7C6; }
+  @media (max-width: 767px) {
+    main { grid-template-columns: 1fr; }
+    article:not(:first-child) h2 { font-size: 1rem; }
+  }
+</style></head><body><main><article data-condition="normal">
+    <p class="condition">normal</p>
+    <p class="note">Fixture sample with a timestamp. Not a factory-client panel.</p>
+    <h2>Hydraulic press</h2>
+    <p>M-12 · A · Line A</p>
+    <h3>Operating state</h3><p>Operating state is unknown. A sample, a connection, or a status word is not a running motor.</p>
+    <h3>Source and sample age</h3><p>Enterprise twin · Fetch live. The factory fetch succeeded. A live fetch is not a motor state and not an enterprise-live reading.</p><p>Sample time 2026-06-15T12:00:00.000Z. Freshness is fresh.</p>
+    <h3>Observation</h3><p>No open incident is on file. The recorded value is not above the approved limit. This is not a running state and not a fault grade.</p>
+    <h3>Value</h3><p class="reading">6.5 mm/s</p>
+    <h3>Approved limit</h3><p>Approved limit 7.5 mm/s.</p>
+    <h3>Trend</h3><p>A trend is not substantiated. Latest measurement is 6.5 mm/s at 2026-06-15T12:00:00.000Z.</p>
+    <h3>Evidence</h3><ul><li>History unavailable. This record cannot substantiate a trend. The machine twin link is the existing detail page.</li></ul>
+    <p>No verified part map. The whole asset is highlighted.</p>
+    <p class="note">Model inspection. A translucent mesh is not a camera view.</p>
+    <p><a href="/machine-twin">Open the machine twin</a></p>
+  </article><article data-condition="warning">
+    <p class="condition">warning</p>
+    <p class="note">Open incident on file. The sample does not name a part.</p>
+    <h2>Hydraulic press</h2>
+    <p>M-12 · A · Line A</p>
+    <h3>Operating state</h3><p>Operating state is unknown. A sample, a connection, or a status word is not a running motor.</p>
+    <h3>Source and sample age</h3><p>Enterprise twin · Fetch live. The factory fetch succeeded. A live fetch is not a motor state and not an enterprise-live reading.</p><p>Sample time 2026-06-15T12:00:00.000Z. Freshness is fresh.</p>
+    <h3>Observation</h3><p>An open incident is on file. The incident text was not in this list. This does not identify a failing part.</p>
+    <h3>Value</h3><p class="reading">6.5 mm/s</p>
+    <h3>Approved limit</h3><p>Approved limit 7.5 mm/s.</p>
+    <h3>Trend</h3><p>A trend is not substantiated. Latest measurement is 6.5 mm/s at 2026-06-15T12:00:00.000Z.</p>
+    <h3>Evidence</h3><ul><li>Observed incident inc-1. Open or acknowledged on this asset. Not a downstream guess.</li><li>History unavailable. This record cannot substantiate a trend. The machine twin link is the existing detail page.</li></ul>
+    <p>No verified part map. The whole asset is highlighted.</p>
+    <p class="note">Model inspection. A translucent mesh is not a camera view.</p>
+    <p><a href="/machine-twin">Open the machine twin</a></p>
+  </article><article data-condition="disconnected">
+    <p class="condition">disconnected</p>
+    <p class="note">Factory fetch offline. The number is last known.</p>
+    <h2>Hydraulic press</h2>
+    <p>M-12 · A · Line A</p>
+    <h3>Operating state</h3><p>Operating state is unknown. A sample, a connection, or a status word is not a running motor.</p>
+    <h3>Source and sample age</h3><p>Enterprise twin · Fetch offline. The factory fetch failed. This preview did not start another request.</p><p>Last known sample time 2026-06-15T12:00:00.000Z. Current claims are withheld because the feed is disconnected.</p>
+    <h3>Observation</h3><p>The feed is disconnected. Current claims are withheld. This does not say whether a motor is running.</p>
+    <h3>Value</h3><p class="reading">Last known 6.5 mm/s.</p>
+    <h3>Approved limit</h3><p>Approved limit 7.5 mm/s.</p>
+    <h3>Trend</h3><p>A trend is not substantiated. Latest measurement is 6.5 mm/s at 2026-06-15T12:00:00.000Z.</p>
+    <h3>Evidence</h3><ul><li>History unavailable. This record cannot substantiate a trend. The machine twin link is the existing detail page.</li></ul>
+    <p>No verified part map. The whole asset is highlighted.</p>
+    <p class="note">Model inspection. A translucent mesh is not a camera view.</p>
+    <p><a href="/machine-twin">Open the machine twin</a></p>
+  </article><article data-condition="unknown">
+    <p class="condition">unknown</p>
+    <p class="note">Factory client after normalizeMachine. Status, limit, and clock label are not used.</p>
+    <h2>M-12</h2>
+    <p>M12 · normalized-lie · Line 1</p>
+    <h3>Operating state</h3><p>Operating state is unknown. A sample, a connection, or a status word is not a running motor.</p>
+    <h3>Source and sample age</h3><p>Enterprise twin · Fetch live. The factory fetch succeeded. A live fetch is not a motor state and not an enterprise-live reading.</p><p>No sample time is on this record. A placeholder such as Synced is not a timestamp.</p>
+    <h3>Observation</h3><p>A number is on the record without a usable sample time. It is not shown as the current state, and it is not a diagnosis.</p>
+    <h3>Value</h3><p class="reading">Last known 6.5 mm/s.</p>
+    <h3>Approved limit</h3><p>No approved limit is on this record.</p>
+    <h3>Trend</h3><p>A trend is not substantiated. Latest measurement is 6.5 mm/s. The sample time is not on this record.</p>
+    <h3>Evidence</h3><ul><li>History unavailable. This record cannot substantiate a trend. The machine twin link is the existing detail page.</li></ul>
+    <p>Schematic pin: Body pickup · illustrative.</p>
+    <p class="note">Model inspection. A translucent mesh is not a camera view.</p>
+    <p><a href="/machine-twin">Open the machine twin</a></p>
+  </article></main></body></html>

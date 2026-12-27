@@ -128,6 +128,8 @@ export interface FloorIncidentRow {
   id: string;
   assetId: string;
   status: string;
+  /** Incident title when the fetch included one. Not a diagnosis. */
+  text?: string | null;
 }
 
 export type IncidentCensus = "loading" | "unavailable" | number;

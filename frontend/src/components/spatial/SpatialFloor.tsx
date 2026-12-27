@@ -29,9 +29,33 @@ import {
   type FloorPresentation,
   type PlacedAsset,
 } from "@/lib/spatial/floor";
+import {
+  acknowledgeRestore,
+  advanceFocus,
+  clonePose,
+  createFocusState,
+  obstacleFromAsset,
+  planTreatment,
+  syncFocus,
+  type FocusFilters,
+  type FocusState,
+  type PinCandidate,
+  type SyncFocusInput,
+} from "@/lib/spatial/focus";
 import { initialDetail, modelStamp, resolveVisual, tierSummary, type DetailLevel, type ResolvedVisual } from "@/lib/spatial/hero";
-import { mountStage } from "./stageScene";
+import { mountStage, type StageTreatment } from "./stageScene";
 import styles from "./spatial.module.css";
+
+const NO_PINS: readonly PinCandidate[] = [];
+
+function applyPose(target: CameraPose, pose: CameraPose) {
+  target.target[0] = pose.target[0];
+  target.target[1] = pose.target[1];
+  target.target[2] = pose.target[2];
+  target.yaw = pose.yaw;
+  target.pitch = pose.pitch;
+  target.distance = pose.distance;
+}
 
 function MarkerIcon({ kind }: { kind: FloorMarker }) {
   const copy = markerCopy(kind);
@@ -125,6 +149,13 @@ function FloorStage({
   onDetail,
   failed,
   onFailed,
+  inspecting,
+  cancelToken,
+  signalId,
+  pins,
+  filters,
+  onRestoreFocus,
+  onRestoreFilters,
 }: {
   placed: readonly PlacedAsset[];
   links: readonly { id: string; source: string; target: string }[];
@@ -142,6 +173,13 @@ function FloorStage({
   onDetail: () => void;
   failed: boolean;
   onFailed: (failed: boolean) => void;
+  inspecting: boolean;
+  cancelToken: number;
+  signalId: string | null;
+  pins: readonly PinCandidate[];
+  filters: FocusFilters;
+  onRestoreFocus: (id: string | null) => void;
+  onRestoreFilters: (filters: FocusFilters) => void;
 }) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const poseRef = useRef<CameraPose>(poseForBounds(null));
@@ -154,7 +192,28 @@ function FloorStage({
   const labelRefs = useRef(new Map<string, HTMLButtonElement>());
   const projectRef = useRef(new THREE.Vector3());
   const onFrameRef = useRef<(camera: THREE.Camera) => void>(() => {});
+  const focusRef = useRef<FocusState | null>(null);
+  const treatmentRef = useRef<StageTreatment>({ phase: "line", assetId: null, outlineOnly: detail === "reduced", partName: null });
+  const onUserPoseRef = useRef(() => {});
+  const inputRef = useRef<SyncFocusInput | null>(null);
+  const reducedRef = useRef(false);
+  const rafRef = useRef(0);
+  const seenCancel = useRef(cancelToken);
+  const restoreFocusRef = useRef(onRestoreFocus);
+  const restoreFiltersRef = useRef(onRestoreFilters);
   const [theme, setTheme] = useState<"light" | "dark">("light");
+  restoreFocusRef.current = onRestoreFocus;
+  restoreFiltersRef.current = onRestoreFilters;
+  onUserPoseRef.current = () => {
+    const current = focusRef.current;
+    const input = inputRef.current;
+    if (!current?.transition || !input) return;
+    const sampled = syncFocus(current, { ...input, cancel: "drag", now: performance.now() });
+    focusRef.current = sampled;
+    applyPose(poseRef.current, sampled.pose);
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    rafRef.current = 0;
+  };
   selectedRef.current = selectedId;
   onSelectRef.current = onSelect;
   onFailedRef.current = onFailed;
@@ -234,7 +293,113 @@ function FloorStage({
     if (!decision.fit || decision.fittedScope == null) return;
     poseRef.current = poseForBounds(bounds);
     fittedScope.current = decision.fittedScope;
+    if (focusRef.current) {
+      focusRef.current = { ...focusRef.current, pose: clonePose(poseRef.current), transition: null };
+    }
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    rafRef.current = 0;
   }, [scopeKey, fitToken, ready, bounds]);
+
+  const pinKey = pins.map((pin) => `${pin.signalId}\t${pin.partName}\t${pin.verified ? 1 : 0}\t${pin.label}`).join("\n");
+  const frameKey = placed.map((item) => {
+    const box = visuals.get(item.id)?.bounds;
+    return `${item.id}:${item.x}:${item.z}:${box?.width ?? ""}:${box?.height ?? ""}:${box?.depth ?? ""}`;
+  }).join("|");
+  const presentation = filters.presentation;
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const apply = () => {
+      reducedRef.current = media.matches;
+    };
+    apply();
+    media.addEventListener("change", apply);
+    return () => media.removeEventListener("change", apply);
+  }, []);
+
+  useEffect(() => {
+    if (!focusRef.current) focusRef.current = createFocusState(clonePose(poseRef.current), filters);
+    const visual = selectedId ? visuals.get(selectedId) : undefined;
+    const placedAsset = selectedId ? placed.find((item) => item.id === selectedId) : undefined;
+    const assetFrame = placedAsset && visual
+      ? { id: placedAsset.id, x: placedAsset.x, z: placedAsset.z, width: visual.bounds.width, height: visual.bounds.height, depth: visual.bounds.depth }
+      : null;
+    const obstacles = placed.flatMap((item) => {
+      const bounds = visuals.get(item.id)?.bounds;
+      if (!bounds) return [];
+      return [obstacleFromAsset({ id: item.id, x: item.x, z: item.z, width: bounds.width, height: bounds.height, depth: bounds.depth })];
+    });
+    const rect = mountRef.current?.getBoundingClientRect();
+    const width = rect?.width || 1440;
+    const height = rect?.height || 700;
+    const active = document.activeElement;
+    const focusElementId = active instanceof HTMLElement && active.id ? active.id : null;
+    // The sheet is a grid column, or a block under this stage below 1100px.
+    // The measured stage is already the free region, so the pose is not shifted again.
+    const baseInput: SyncFocusInput = {
+      assetId: selectedId,
+      signalId,
+      inspecting,
+      now: performance.now(),
+      reducedMotion: reducedRef.current,
+      focusElementId,
+      frame: assetFrame,
+      obstacles,
+      viewport: { width, height },
+      inspector: { edge: "none", sizePx: 0 },
+      filters,
+      pins,
+      outlineOnly: detail === "reduced",
+      cancel: null,
+    };
+    inputRef.current = baseInput;
+    const priorTransition = focusRef.current.transition;
+    let next = focusRef.current;
+    if (!next.transition) next = { ...next, pose: clonePose(poseRef.current) };
+    if (cancelToken !== seenCancel.current) {
+      seenCancel.current = cancelToken;
+      next = syncFocus(next, { ...baseInput, cancel: "escape", now: performance.now() });
+    }
+    next = syncFocus(next, { ...baseInput, cancel: null, now: performance.now() });
+    if (next.restoreFocusId) restoreFocusRef.current(next.restoreFocusId);
+    if (next.restoreFilters) restoreFiltersRef.current(next.restoreFilters);
+    if (next.restoreFocusId || next.restoreFilters) next = acknowledgeRestore(next);
+    const continuing = Boolean(next.transition && priorTransition && next.transition === priorTransition);
+    focusRef.current = next;
+    const plan = planTreatment({
+      phase: next.phase,
+      assetId: next.assetId,
+      outlineOnly: next.outlineOnly,
+      pin: next.pin,
+      assetIds: placed.map((item) => item.id),
+    });
+    treatmentRef.current = {
+      phase: next.phase,
+      assetId: next.assetId,
+      outlineOnly: next.outlineOnly,
+      partName: plan.partName,
+    };
+    if (!continuing) applyPose(poseRef.current, next.pose);
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    rafRef.current = 0;
+    if (!next.transition) return;
+    const loop = (now: number) => {
+      rafRef.current = 0;
+      const current = focusRef.current;
+      if (!current?.transition) return;
+      const advanced = advanceFocus(current, now);
+      focusRef.current = advanced;
+      applyPose(poseRef.current, advanced.pose);
+      if (advanced.transition) rafRef.current = requestAnimationFrame(loop);
+    };
+    rafRef.current = requestAnimationFrame(loop);
+    return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+    };
+    // pinKey and frameKey stand in for pins, placement, and bounds.
+    // Callbacks are read through refs. A new function or array identity does not restart the flight.
+  }, [selectedId, inspecting, signalId, cancelToken, detail, presentation, pinKey, frameKey]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -253,6 +418,8 @@ function FloorStage({
       bounds,
       getPose: () => poseRef.current,
       getSelectedId: () => selectedRef.current,
+      getTreatment: () => treatmentRef.current,
+      onUserPose: () => onUserPoseRef.current(),
       getMarker: (id) => {
         const asset = assetsRef.current.get(id);
         return floorMarker({
@@ -275,6 +442,19 @@ function FloorStage({
   }, [signature, theme, detail, modelSignature, failed]);
 
   function onStageKey(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === "Escape") {
+      if (event.repeat) return;
+      const current = focusRef.current;
+      const input = inputRef.current;
+      if (!current?.transition || !input) return;
+      event.preventDefault();
+      const sampled = syncFocus(current, { ...input, cancel: "escape", now: performance.now() });
+      focusRef.current = sampled;
+      applyPose(poseRef.current, sampled.pose);
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+      return;
+    }
     if (event.key !== "ArrowRight" && event.key !== "ArrowLeft" && event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     event.preventDefault();
     const direction = event.key === "ArrowRight" || event.key === "ArrowDown" ? "next" : "prev";
@@ -287,10 +467,11 @@ function FloorStage({
   return (
     <div className={styles.floorStage}>
       <div
+        id="spatial-floor-stage"
         className={styles.stageHit}
         tabIndex={0}
         role="application"
-        aria-label="Factory line. Arrow keys select the same asset as the labels."
+        aria-label="Factory line. Arrow keys select the same asset as the labels. Escape stops a camera move and keeps the selection."
         aria-activedescendant={activeLabel}
         onKeyDown={onStageKey}
       >
@@ -371,6 +552,12 @@ export function SpatialFloor({
   presentation,
   fitToken,
   onFit,
+  inspecting = false,
+  cancelToken = 0,
+  signalId = null,
+  pins = NO_PINS,
+  onRestoreFocus,
+  onRestoreFilters,
 }: {
   orgId: string;
   fetchMode: TwinFetchMode;
@@ -386,6 +573,12 @@ export function SpatialFloor({
   presentation: FloorPresentation;
   fitToken: number;
   onFit: () => void;
+  inspecting?: boolean;
+  cancelToken?: number;
+  signalId?: string | null;
+  pins?: readonly PinCandidate[];
+  onRestoreFocus?: (id: string | null) => void;
+  onRestoreFilters?: (filters: FocusFilters) => void;
 }) {
   const prepared = useMemo(() => applyContainsLine(assets, edges, nodes), [assets, edges, nodes]);
   const layout = useMemo(() => layoutFloor(prepared, edges), [prepared, edges]);
@@ -423,6 +616,7 @@ export function SpatialFloor({
     }
     return map;
   }, [prepared, layout.placed, detail]);
+  const filters = useMemo<FocusFilters>(() => ({ presentation }), [presentation]);
   const caption = `${placementCaption(layout)} ${tierSummary([...visuals.values()])}`.trim();
   const failure = fetchFailureCopy(errorDetail);
   const empty = emptyPlantCopy(orgId);
@@ -526,6 +720,13 @@ export function SpatialFloor({
             onDetail={() => setDetail((current) => (current === "reduced" ? "full" : "reduced"))}
             failed={stageFailed}
             onFailed={setStageFailed}
+            inspecting={inspecting}
+            cancelToken={cancelToken}
+            signalId={signalId}
+            pins={pins}
+            filters={filters}
+            onRestoreFocus={onRestoreFocus ?? (() => {})}
+            onRestoreFilters={onRestoreFilters ?? (() => {})}
           />
         ) : (
           <div className={styles.emptyBlock}>

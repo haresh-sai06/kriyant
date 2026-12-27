@@ -1,5 +1,102 @@
 # Spatial revamp status
 
+## Phase 05 — Focus a machine and explain its evidence
+
+**Result: PARTIAL.** The opt-in floor can frame a selected asset, move the camera along a cleared arc, and open a read-only evidence sheet. Isolated tests, `tsc --noEmit`, and `npm run build` passed. Headless Chrome captured the four evidence conditions from the composer. The signed-in `/factory` page was not opened. A live factory machine still cannot show a fresh normal reading or a verified part (G23, G24).
+
+| Gate | State | Why |
+| --- | --- | --- |
+| Line, selected, inspecting, line | PASS as unit and code | `syncFocus` stores the prior pose, filters, and focus id. 600 ms transition. Reduced motion snaps. Drag, Escape, and a second selection cancel the in-flight pose and keep the asset. The stage restarts the same flight without putting the camera back at the start. Not clicked in the signed-in app |
+| Frame the asset beside the sheet | PASS as code | The sheet is a 340–400 px column, or a following block below 1100 px. The stage measures that remaining rect and frames the asset there. `frameSelectedPose` still offsets when a caller passes an overlay size. The CSS column is not an overlay, so the floor passes edge `none` |
+| Quiet x-ray on the selected mesh only | PASS as code | Inspection clones `MeshStandardMaterial` per mesh, stores `baseMaterial`, and assigns it back on leave. Neighbours fade. Lamps stay shared. Reduced detail uses the existing outline and does not clone. No WebGL screenshot of the treatment in this phase |
+| Evidence order and the four conditions | PASS as unit and fixture | Normal, warning, disconnected, and unknown are distinct. 6.5 against a 7.5 limit stays normal. Disconnected and untimed numbers are last known. An open incident does not name a part. Shots: `docs/revamp/evidence/phase-05/`. These shots are the composer, not the signed-in page |
+| Factory record stays unknown | PASS | `panelFromFactory` ignores coerced status, `warnLimit`, `trend`, and `HH:MM` history. It does not copy `lastSeen` onto the signal. See G24 |
+| Pin policy | PASS | A verified part is highlighted only when the caller supplies one. Schematic `sensor_pins` say illustrative and the whole asset stays highlighted. No such verified map exists. See G23 |
+| Dependency impact is independent | PASS as unit and wiring | The page calls existing `fetchBlastRadius` only after the sheet asks. It does not set `blastAssetId`. Non-live or error is unavailable. Downstream rows are possible impact. Severity, exposure, and hours are not shown. A stale ticket is dropped. Not called against a live workspace |
+| Rapid A, B, then A | PASS as unit | One listener. Delayed A and B responses are dropped. The applied body is the last A. The sheet's machine text comes from the current selection, not from that response |
+| Return restores camera and focus | PASS for the mounted floor. List and Dependencies drop the pose | Clearing the selection restores the stored line pose while the floor stage stays mounted, and focuses the stored control or `#spatial-floor-stage`. List and Dependencies unmount the stage, so that exact pose is gone until the next fit. Presentation is still restored |
+| Detail destination unchanged | PASS | The action href is `/machine-twin` with no asset query. The page does not read an id |
+| Classic path stays quiet | PASS as code | `spatial=0` does not mount `FactoryPreview`. No spatial impact fetch, no focus animation, no extra keydown listener. The classic blast button still owns `blastAssetId`. The existing preview tests cover the import boundary |
+| Isolated tests | PASS | 108 passed, 0 failed, from `frontend`. 12 are focus tests. The previous floor, preview, display, hero, ops, and language tests still pass |
+| Typecheck | PASS | `npx tsc --noEmit` exit 0. `allowImportingTsExtensions` was added because `focus.ts` imports `.ts` files for `node --experimental-strip-types` |
+| Production build | PASS | `npm run build` exit 0. Compiled successfully. 29 static pages. `/factory` first-load JS 440 kB |
+| Protected paths | PASS | No phase-authored diff under backend, workers, edge, contracts, db, `frontend/package.json`, `frontend/package-lock.json`, `layout.tsx`, or `EnterpriseShell.tsx` |
+| Signed-in click-through and ribbon height | NOT RUN | `SessionGate` still requires an account. This phase did not create one. `--sp-chrome-offset` is still the Phase 03 estimate, not a measurement of `.kr-header` (G15) |
+
+### Commit and files
+
+- Starting commit: `4dbbb9aafdbc2438ef767a4dad1ee1ce5607813e` (`feat(spatial): Phase 04…`). The Phase 04 section below was written before that commit and still names `6d4b0a17`
+- HEAD at handoff: `4dbbb9aafdbc2438ef767a4dad1ee1ce5607813e`. This phase did not commit or push
+- Branch: `main`
+- Working tree was clean at the start
+
+New files:
+
+- `frontend/src/lib/spatial/focus.ts` — pose, pin, treatment plan, evidence panel, impact race. No fetch and no Three.js
+- `frontend/src/lib/spatial/focus.test.ts` — `node:test`
+- `frontend/src/components/spatial/EvidenceInspector.tsx` — read-only sheet body
+- `docs/revamp/evidence/phase-05/conditions.html`
+- `docs/revamp/evidence/phase-05/warning-mobile.html`
+- `docs/revamp/evidence/phase-05/conditions-1440x900.png`
+- `docs/revamp/evidence/phase-05/conditions-1440-full.png`
+- `docs/revamp/evidence/phase-05/conditions-1280x720.png`
+- `docs/revamp/evidence/phase-05/conditions-768x1024.png`
+- `docs/revamp/evidence/phase-05/warning-390x844.png`
+- `docs/revamp/evidence/phase-05/conditions-720x450-zoom-standin.png`
+
+Integration edits:
+
+- `frontend/src/app/factory/page.tsx` — passes a slim machine record (no archetype, status, or position) and a generation-guarded `fetchBlastRadius` that does not set `blastAssetId`. Incident rows also carry `title` when the fetch included one
+- `frontend/src/components/spatial/SpatialPreviewSlot.tsx` — forwards those props. The preview chunk is still imported only after the flag is on
+- `frontend/src/components/spatial/FactoryPreview.tsx` — sheet body is the evidence inspector. One `keydown` listener, and only while the sheet is open
+- `frontend/src/components/spatial/SpatialFloor.tsx` — samples the focus pose. Stage Escape cancels a move without a second window listener
+- `frontend/src/components/spatial/stageScene.ts` — per-mesh material clones for inspection. Shared materials are assigned back, not edited
+- `frontend/src/components/spatial/spatial.module.css` — evidence type and a scrolling sheet. No new stacking value above 2
+- `frontend/src/lib/spatial/floor.ts` — optional incident `text`
+- `frontend/tsconfig.json` — `allowImportingTsExtensions` with the existing `noEmit`
+- `docs/revamp/PREVIEW.md`, `docs/revamp/GAPS.md` — Phase 05 behavior, G23, and G24
+
+`layout.tsx`, `EnterpriseShell.tsx`, `twinApi.ts`, and `Factory3DCanvas.tsx` were not edited.
+
+Protected paths with phase-authored changes: none.
+
+### Routes and contracts
+
+No route was added or renamed. `/factory?spatial=1` is still the only preview entry. Classic remains the default.
+
+The evidence sheet reads machines the factory page already loaded. It does not call `/v1/enterprise/live/*`. Impact uses the existing `GET /v1/enterprise/graph/impact/{id}` client. A Home reading is not a factory mesh. The machine-twin link does not gain an id.
+
+### Tests and commands
+
+Environment: Node v24.24.0, repo `/tmp/kriyant-spatial`, `TMPDIR=/tmp`, `NPM_CONFIG_CACHE=/tmp/npm-cache`. No production database, credential, or signed-in session. Headless Chrome wrote the fixture shots from `conditions.html`. That file is not the Next app.
+
+| Command | Result |
+| --- | --- |
+| `node --experimental-strip-types --test src/lib/spatial/focus.test.ts src/lib/spatial/hero.test.ts src/lib/spatial/floor.test.ts src/lib/spatial/preview.test.ts src/lib/spatial/display.test.ts src/lib/ops/*.test.ts src/lib/languages.test.ts` from `frontend` | Exit 0. 108 passed, 0 failed |
+| `npx tsc --noEmit` from `frontend` | Exit 0 |
+| `npm run build` from `frontend` | Exit 0. Compiled successfully. 29 static pages. `/factory` first-load JS 440 kB |
+
+Backend pytest was not run.
+
+### Evidence
+
+`docs/revamp/evidence/phase-05/conditions-1440x900.png` shows normal, warning, disconnected, and unknown from the same composer the sheet uses. `conditions-1440-full.png` is the same fixture at 1440×1680 so the detail link and the illustrative pin are in frame. `warning-390x844.png` is the warning card alone. `conditions-768x1024.png` and `conditions-1280x720.png` reflow the same HTML. `conditions-720x450-zoom-standin.png` is a 720×450 viewport at device scale 2, not a 200% zoom of the Next page. The page has no enterprise ribbon.
+
+### Unresolved risks
+
+- G23 and G24 remain. A signed-in factory asset is inspected as unknown, with the whole mesh highlighted, unless an open incident makes it a warning or the fetch is offline.
+- The camera pose is kept only while the floor stage stays mounted. List, Dependencies, and Advanced unmount it.
+- Ribbon height is still the Phase 03 CSS estimate (G15).
+- The x-ray treatment was not rendered in WebGL in this phase. The unit test checks that the stage clones materials and that the mount effect does not depend on `selectedId`.
+
+### Rollback
+
+Restore the integration files listed above from `4dbbb9aa` and delete `frontend/src/lib/spatial/focus.ts`, `frontend/src/lib/spatial/focus.test.ts`, `frontend/src/components/spatial/EvidenceInspector.tsx`, and `docs/revamp/evidence/phase-05/`. `spatial=0` or Classic view leaves the original factory page. No server data is written by selecting an asset or opening the sheet.
+
+### Next dependency
+
+Do not start Phase 06 from this handoff. A later spoken or replay surface still needs a verified part map (G23) and a factory sample time plus an approved limit that is not `proposed_limit` (G24). Ribbon measurement remains G15.
+
 ## Phase 04 — Make one production line visually convincing
 
 **Result: PARTIAL.** The reviewed hydraulic-press silhouette, feeder, and conveyor render in the opt-in floor, with the Phase 03 block kept when no class is declared. Isolated tests, `tsc --noEmit`, and `npm run build` passed on the final tree. Headless Chrome exercised the stage module, including 10 create/dispose cycles. The signed-in `/factory` page was not opened, and the live factory client still cannot declare a class (G22), so a signed-in plant does not show this press.

@@ -153,6 +153,8 @@
   z-index: 1;
   min-width: 0;
   max-width: 100%;
+  max-height: calc(100dvh - 240px);
+  overflow: auto;
   background: var(--sp-surface);
   border: 1px solid var(--sp-line);
   padding: 16px;
@@ -235,6 +237,7 @@
 
   .sheet {
     max-width: 100%;
+    max-height: calc(100dvh - 280px);
   }
 }
 
@@ -666,4 +669,121 @@
   .machineLabel {
     white-space: normal;
   }
+
+  .sheet {
+    max-height: none;
+  }
+}
+
+.evidence {
+  display: grid;
+  gap: 8px;
+}
+
+.evidence p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.evidenceHeading {
+  margin: 0 0 4px;
+  font-size: 0.75rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.identityTitle {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.condition {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  margin: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--sp-line);
+  font-weight: 650;
+}
+
+.condition[data-condition="warning"] {
+  border-color: var(--warning, #9a5b0a);
+}
+
+.condition[data-condition="disconnected"],
+.condition[data-condition="unknown"] {
+  border-color: var(--sp-line);
+}
+
+.reading {
+  font-variant-numeric: tabular-nums;
+  font-size: 1.5rem;
+  line-height: 1.2;
+}
+
+.signalRow,
+.actionRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.evidenceList {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.trendChart {
+  display: block;
+  width: 100%;
+  height: 88px;
+  margin-top: 8px;
+}
+
+.trendLine {
+  fill: none;
+  stroke: var(--teal, #006e65);
+  stroke-width: 2;
+}
+
+.trendLimit {
+  stroke: var(--warning, #9a5b0a);
+  stroke-dasharray: 4 4;
+  stroke-width: 1;
+}
+
+.trendTable {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8125rem;
+}
+
+.trendTable th,
+.trendTable td {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--sp-line);
+  text-align: left;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }

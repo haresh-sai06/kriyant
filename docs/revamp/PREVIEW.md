@@ -69,6 +69,18 @@ Reviewed geometry is cached by model and revision, not by asset or organisation.
 
 There is still no model download, no microphone, and no second machine poller.
 
+## Phase 05 focus
+
+Inspect selection opens a read-only evidence sheet. The floor camera moves from the line, to the selected asset, to a closer inspection pose, and back to the stored line pose. The move lasts 600 ms. Reduced motion snaps. Pointer drag, Escape, or another selection cancels the in-flight move and keeps the current asset. Escape while the sheet is open still closes only the sheet. Show the line clears the selection and restores the presentation and the focused control from before the selection.
+
+The sheet order is condition, machine, operating state, source and sample age, the selected signal, observation, value and unit, approved limit, trend, evidence, and actions. The same signal is used in the text and on the mesh. A factory machine has no sample time and no approved limit after `normalizeMachine` (G24), so the sheet says the trend is not substantiated and does not call the number current. An open or acknowledged incident is a warning and does not name a part. Offline fetch is disconnected and the number is last known.
+
+Inspection clones materials on the selected asset and fades the others. Leaving inspection assigns the original material back. Reduced detail keeps the selection outline and does not clone transparent materials. A schematic sensor pin is labeled illustrative. Without a verified part, the whole asset is outlined (G23). The sheet says this is a model inspection, not a camera view.
+
+While the sheet is open, the factory page calls the existing `fetchBlastRadius` for that asset. That call does not set `blastAssetId` and does not change the classic blast toggle. A non-live result is unavailable. Downstream rows are possible impact, not observed incidents. Severity, exposure, and estimated hours are not shown. A failed impact query leaves the machine panel as it was.
+
+The detail link is still `/machine-twin` with no asset id. The preview does not add a poller, a microphone, or a model download.
+
 ## Rollback
 
-Remove `frontend/src/components/spatial/`, `frontend/src/lib/spatial/preview.ts`, `frontend/src/lib/spatial/usePreview.tsx`, `frontend/src/lib/spatial/preview.test.ts`, `frontend/src/lib/spatial/floor.ts`, `frontend/src/lib/spatial/floor.test.ts`, `frontend/src/lib/spatial/hero.ts`, and `frontend/src/lib/spatial/hero.test.ts`. Restore `frontend/src/app/factory/page.tsx` and `frontend/src/components/Session.tsx`. The session flag can be removed by signing out or by setting `spatial=0`. No server data is written by the switch, the floor, or the line stage.
+Remove `frontend/src/components/spatial/`, `frontend/src/lib/spatial/preview.ts`, `frontend/src/lib/spatial/usePreview.tsx`, `frontend/src/lib/spatial/preview.test.ts`, `frontend/src/lib/spatial/floor.ts`, `frontend/src/lib/spatial/floor.test.ts`, `frontend/src/lib/spatial/hero.ts`, `frontend/src/lib/spatial/hero.test.ts`, `frontend/src/lib/spatial/focus.ts`, and `frontend/src/lib/spatial/focus.test.ts`. Restore `frontend/src/app/factory/page.tsx`, `frontend/src/components/Session.tsx`, and `frontend/tsconfig.json`. The session flag can be removed by signing out or by setting `spatial=0`. No server data is written by the switch, the floor, the line stage, or the evidence sheet.

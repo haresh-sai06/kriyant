@@ -31,6 +31,14 @@ import {
   type FloorIncidentRow,
 } from "@/lib/spatial/floor";
 import {
+  bindEvidenceListener,
+  createEvidenceRace,
+  impactFromResponse,
+  selectEvidence,
+  type FactoryEvidenceMachine,
+  type ImpactView,
+} from "@/lib/spatial/focus";
+import {
   FACTORY_TITLE_ID,
   PREVIEW_CHUNK_FAILURE,
   PREVIEW_FLAG_KEY,
@@ -61,6 +69,12 @@ export default function FactoryPage() {
   }, []);
   const [blastAssetId, setBlastAssetId] = useState<string | null>(null);
   const [blast, setBlast] = useState<BlastRadiusReport | null>(null);
+  const impactRace = useRef(createEvidenceRace());
+  const impactListener = useRef(false);
+  if (!impactListener.current) impactListener.current = bindEvidenceListener(impactRace.current).ok;
+  const [spatialImpact, setSpatialImpact] = useState<ImpactView>({ state: "idle" });
+  const orgRef = useRef(orgId);
+  orgRef.current = orgId;
   const [synthOpen, setSynthOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [previewOn, setPreviewOn] = useState(false);
@@ -137,6 +151,9 @@ export default function FactoryPage() {
     return subscribeOrgChanged(() => {
       setBlastAssetId(null);
       setBlast(null);
+      impactRace.current.generation += 1;
+      impactRace.current.assetId = null;
+      setSpatialImpact({ state: "idle" });
       void loadData();
     });
   }, [loadData]);
@@ -171,7 +188,12 @@ export default function FactoryPage() {
         }
         setIncidentFeed({
           state: "ready",
-          rows: result.incidents.map((row) => ({ id: row.id, assetId: row.assetId, status: row.status })),
+          rows: result.incidents.map((row) => ({
+            id: row.id,
+            assetId: row.assetId,
+            status: row.status,
+            text: row.title.trim() ? row.title.trim() : null,
+          })),
         });
       })
       .catch(() => {
@@ -242,6 +264,45 @@ export default function FactoryPage() {
     return () => { active = false; };
   }, [blastAssetId]);
 
+  const requestSpatialImpact = useCallback((assetId: string | null) => {
+    const race = impactRace.current;
+    if (!assetId || !previewRef.current) {
+      race.generation += 1;
+      race.assetId = null;
+      setSpatialImpact({ state: "idle" });
+      return;
+    }
+    const ticket = selectEvidence(race, assetId);
+    const scope = orgRef.current;
+    setSpatialImpact({ state: "loading", assetId, generation: ticket.generation });
+    void fetchBlastRadius(assetId)
+      .then((rep) => {
+        if (orgRef.current !== scope) return;
+        const view = impactFromResponse(race, ticket, rep ? {
+          assetId: rep.assetId || assetId,
+          source: rep.source,
+          error: rep.error,
+          downstreamAssets: rep.downstreamAssets,
+        } : {
+          assetId,
+          source: "OFFLINE",
+          error: "The dependency impact query returned nothing.",
+          downstreamAssets: [],
+        });
+        if (view !== "ignore") setSpatialImpact(view);
+      })
+      .catch(() => {
+        if (orgRef.current !== scope) return;
+        const view = impactFromResponse(race, ticket, {
+          assetId,
+          source: "OFFLINE",
+          error: "The dependency impact query failed before a response.",
+          downstreamAssets: [],
+        });
+        if (view !== "ignore") setSpatialImpact(view);
+      });
+  }, []);
+
   const selected = useMemo(
     () => (selectedId ? machines.find((m) => m.id === selectedId) ?? null : null),
     [machines, selectedId]
@@ -306,6 +367,29 @@ export default function FactoryPage() {
     [graph.nodes],
   );
   const updatedRaw = useMemo(() => latestEvidenceRaw(machines.map((machine) => machine.lastSeen)), [machines]);
+  const evidenceMachines = useMemo<FactoryEvidenceMachine[]>(() => machines.map((machine) => ({
+    id: machine.id,
+    code: machine.code,
+    name: machine.name,
+    line: machine.line,
+    lastSeen: machine.lastSeen,
+    healthScore: machine.healthScore,
+    limitsPendingApproval: machine.limitsPendingApproval,
+    signals: machine.signals.map((signal) => ({
+      name: signal.name,
+      value: signal.value,
+      unit: signal.unit,
+    })),
+    geometrySpec: machine.geometrySpec
+      ? {
+          sensor_pins: machine.geometrySpec.sensor_pins.map((pin) => ({
+            signal_name: pin.signal_name,
+            label: pin.label,
+          })),
+        }
+      : null,
+  })), [machines]);
+  const knownIds = useMemo(() => machines.map((machine) => machine.id), [machines]);
   const incidentProp = !previewOn || incidentFeed.state === "idle"
     ? "loading" as const
     : incidentFeed.state === "unavailable"
@@ -336,6 +420,10 @@ export default function FactoryPage() {
         incidents={incidentProp}
         updatedRaw={updatedRaw}
         errorDetail={errorMsg}
+        machines={evidenceMachines}
+        impact={spatialImpact}
+        onRequestImpact={requestSpatialImpact}
+        knownIds={knownIds}
         loadAttempt={loadAttempt}
         onUnavailable={onChunkUnavailable}
         onReady={onPreviewReady}
