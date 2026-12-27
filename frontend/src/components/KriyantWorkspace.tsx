@@ -1,7 +1,8 @@
 "use client";
 
 import { Asset, Fleet, Registration, openAsset } from "./Fleet";
-import { AlertPlayback, languages } from "./AlertPlayback";
+import { AlertPlayback } from "./AlertPlayback";
+import { LANGUAGE_LABELS as languages } from "@/lib/languages";
 import { useAccount } from "./Session";
 import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";

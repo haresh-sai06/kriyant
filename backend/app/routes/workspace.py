@@ -11,6 +11,7 @@ from app.config import get_settings
 from app import auth
 from app.database import get_db
 from app.engine import ensure_utc
+from app.languages import SUPPORTED_LANGUAGES
 from app.models import AuditLog, DemoTicket, DurableJob, ExperienceRecord, Incident, Machine, MonitoringRule, SensorReading, ShiftHandover
 from app.schemas import HandoverOut, RuleOut
 from app.seed import seed_demo_data
@@ -39,6 +40,17 @@ def health(db: Session = Depends(get_db)) -> dict[str, Any]:
             "token_factory_handover": cfg.sarvam_token_factory_model,
             "bulbul": cfg.sarvam_bulbul_model,
         },
+    }
+
+
+@router.get("/api/languages")
+def list_languages() -> dict[str, Any]:
+    """Public catalog of Sarvam languages. No sign-in required."""
+    return {
+        "total": len(SUPPORTED_LANGUAGES),
+        "indian_languages": sum(1 for item in SUPPORTED_LANGUAGES if item["code"] != "en-IN"),
+        "tts_native_count": sum(1 for item in SUPPORTED_LANGUAGES if item["tts_native"]),
+        "languages": SUPPORTED_LANGUAGES,
     }
 
 

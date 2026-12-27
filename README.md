@@ -5,6 +5,7 @@
 <p align="center">
   <a href="https://kriyant-studio.vercel.app/"><img alt="Live studio" src="https://img.shields.io/badge/live-Kriyant%20Studio-006E65"></a>
   <a href="https://kriyant-api.onrender.com/api/health"><img alt="API health" src="https://img.shields.io/badge/API-health-46E3B7"></a>
+  <img alt="22 Indian Languages + EN" src="https://img.shields.io/badge/22%20Indian%20Languages%20%2B%20EN-006E65">
   <img alt="Sarvam AI Year-End Hackathon" src="https://img.shields.io/badge/Sarvam%20AI-Year--End%20Hackathon-FF6B35">
   <img alt="Stack: Next.js, FastAPI, PostgreSQL" src="https://img.shields.io/badge/stack-Next.js%20%C2%B7%20FastAPI%20%C2%B7%20PostgreSQL-102E39">
   <img alt="Design 1.0 documentation" src="https://img.shields.io/badge/docs-Design%201.0-555555">
@@ -16,11 +17,11 @@ Sign in with a provisioned team account. The free backend may need a moment to w
 
 **Kriyant** helps multilingual factory teams turn spoken maintenance experience into reviewed monitoring rules. This repository is the reference implementation: a Sarvam Year-End Hackathon demo for multilingual shift handovers. Use a fictional machine to try a voice instruction, review a proposed monitoring rule, and listen to a handover grounded in the demo records.
 
-- **Saaras** transcribes a microphone clip or upload.
+- **Saaras v3** transcribes a microphone clip or upload in any of the 23 supported languages.
 - **Sarvam 105B** drafts structured rule fields for review.
-- **Token Factory** runs Gemma 4 for a cited shift summary.
-- **Bulbul** reads the rule and handover aloud.
-- **Sarvam Translate** translates reviewed, consented Experience Twin records.
+- **Token Factory** runs Gemma 4 for a cited shift summary in the selected language and script.
+- **Bulbul v3** reads the rule, alert, and handover aloud. Eleven languages use a native voice. The other twelve are spoken with a Hindi or Bengali Bulbul voice so an extended language code is never sent to Bulbul.
+- **Sarvam Translate** translates reviewed, consented Experience Twin records and English alerts.
 
 The demo uses synthetic readings and tickets. Supervisor approvals require a signed-in supervisor account. Use fictional inputs only.
 
@@ -31,6 +32,8 @@ The product design this code follows is Design 1.0 (25 December 2026). Its full 
 ## Contents
 
 - [Problem and personas](#problem-and-personas)
+- [Supported Indian Languages (22 Indian Languages + Indian English)](#supported-indian-languages-22-indian-languages--indian-english)
+- [Sarvam AI integration](#sarvam-ai-integration)
 - [System architecture](#system-architecture)
 - [Core feature scope](#core-feature-scope)
 - [Safety guardrails and scope boundaries](#safety-guardrails-and-scope-boundaries)
@@ -57,7 +60,57 @@ Factory teams carry maintenance knowledge in conversation, across languages and 
 | **Supervisor** | Shift lead | Approves the exact rule, assigns responsibility and checks unresolved work. |
 | **Site Administrator** | Site admin | Maintains permissions and connections. |
 
-**Proof of value for the five-day prototype:** an engineer speaks a rule in mixed Tamil and English. A second person reviews a replay. After the browser closes, a simulated warning creates one demo ticket. The next shift sees that same ticket.
+**Proof of value for the five-day prototype:** an engineer speaks a rule in mixed Tamil and English. A second person reviews a replay. After the browser closes, a simulated warning creates one demo ticket. The next shift sees that same ticket. The same path accepts any of the 22 scheduled Indian languages or Indian English.
+
+---
+
+## Supported Indian Languages (22 Indian Languages + Indian English)
+
+Kriyant treats language as one catalog, shared by the API (`GET /api/languages`, no sign-in) and the studio, lesson, translation, handover, and alert controls. Saaras speech-to-text, Sarvam 105B, and Sarvam Translate accept every code below. Bulbul v3 accepts only the 11 core codes. For the other 12, Kriyant still shows the native name and script, translates the text, and sends Bulbul a related voice (`bn-IN` for Assamese and Manipuri, `hi-IN` for the rest) so playback does not fail with HTTP 400.
+
+| Language | Native script | BCP-47 code | Saaras STT | Sarvam 105B LLM | Sarvam Translate | Bulbul v3 TTS |
+| --- | --- | --- | --- | --- | --- | --- |
+| English (India) | English (India) · Latin | `en-IN` | Yes | Yes | Yes | Native voice |
+| Hindi | हिन्दी · Devanagari | `hi-IN` | Yes | Yes | Yes | Native voice |
+| Tamil | தமிழ் · Tamil | `ta-IN` | Yes | Yes | Yes | Native voice |
+| Telugu | తెలుగు · Telugu | `te-IN` | Yes | Yes | Yes | Native voice |
+| Kannada | ಕನ್ನಡ · Kannada | `kn-IN` | Yes | Yes | Yes | Native voice |
+| Malayalam | മലയാളം · Malayalam | `ml-IN` | Yes | Yes | Yes | Native voice |
+| Marathi | मराठी · Devanagari | `mr-IN` | Yes | Yes | Yes | Native voice |
+| Gujarati | ગુજરાતી · Gujarati | `gu-IN` | Yes | Yes | Yes | Native voice |
+| Bengali | বাংলা · Bengali | `bn-IN` | Yes | Yes | Yes | Native voice |
+| Punjabi | ਪੰਜਾਬੀ · Gurmukhi | `pa-IN` | Yes | Yes | Yes | Native voice |
+| Odia | ଓଡ଼ିଆ · Odia | `od-IN` | Yes | Yes | Yes | Native voice |
+| Assamese | অসমীয়া · Bengali-Assamese | `as-IN` | Yes | Yes | Yes | Fallback voice `bn-IN` |
+| Urdu | اردو · Perso-Arabic | `ur-IN` | Yes | Yes | Yes | Fallback voice `hi-IN` |
+| Nepali | नेपाली · Devanagari | `ne-IN` | Yes | Yes | Yes | Fallback voice `hi-IN` |
+| Konkani | कोंकणी · Devanagari | `kok-IN` | Yes | Yes | Yes | Fallback voice `hi-IN` |
+| Kashmiri | کٲشُر · Perso-Arabic | `ks-IN` | Yes | Yes | Yes | Fallback voice `hi-IN` |
+| Sindhi | سنڌي · Perso-Arabic | `sd-IN` | Yes | Yes | Yes | Fallback voice `hi-IN` |
+| Sanskrit | संस्कृतम् · Devanagari | `sa-IN` | Yes | Yes | Yes | Fallback voice `hi-IN` |
+| Santali | ᱥᱟᱱᱛᱟᱲᱤ · Ol Chiki | `sat-IN` | Yes | Yes | Yes | Fallback voice `hi-IN` |
+| Manipuri | মৈতৈলোন্ · Bengali-Assamese | `mni-IN` | Yes | Yes | Yes | Fallback voice `bn-IN` |
+| Bodo | बड़ो · Devanagari | `brx-IN` | Yes | Yes | Yes | Fallback voice `hi-IN` |
+| Maithili | मैथिली · Devanagari | `mai-IN` | Yes | Yes | Yes | Fallback voice `hi-IN` |
+| Dogri | डोगरी · Devanagari | `doi-IN` | Yes | Yes | Yes | Fallback voice `hi-IN` |
+
+Demo clips without a language-specific sample use the Indian English transcript and keep the requested language code. Live Saaras still transcribes the language the operator selected.
+
+---
+
+## Sarvam AI integration
+
+Every Sarvam call stays on the server. The browser never sees `SARVAM_API_KEY`. When the key is missing or `DEMO_MOCK_AI=true`, speech and drafting fall back to deterministic demo behavior and the monitoring worker keeps running.
+
+| Model | Role in Kriyant | Server route |
+| --- | --- | --- |
+| `saaras:v3` | Transcribes an uploaded clip or a demo sample into the instruction text. | `POST /api/voice/transcribe`, `POST /api/voice/transcribe-audio` |
+| `sarvam-105b` | Turns the transcript into metric, threshold, duration, and allowlisted actions for review. | `POST /api/rules/draft`, `POST /api/agent/instructions` |
+| `sarvam-translate:v1` | Translates a reviewed lesson, and translates an English alert before it is spoken. | `POST /api/twins/{machine_id}/experience/{record_id}/translate`, `POST /api/voice/speak` when `translate_from_english` is set |
+| `bulbul:v3` | Speaks a rule read-back, an alert, or a handover. Extended codes are mapped to a native Bulbul code first. | `POST /api/voice/speak` |
+| Token Factory Gemma 4 (`gemma4`) | Writes a short shift briefing grounded in the open ticket and reviewed lessons, in the requested script. | `POST /api/handovers` |
+
+`GET /api/languages` returns the 23-language catalog (`total`, `indian_languages`, `tts_native_count`, and each code's script and Bulbul fallback). It is public, like `GET /api/health`.
 
 ---
 
@@ -209,10 +262,11 @@ kriyant/
 │   │   │   ├── machine.py        Readings, simulator telemetry, worker tick
 │   │   │   ├── experience.py     Lessons: list, add, review, retire, translate
 │   │   │   ├── process.py        Incident acknowledge and resolve, handovers
-│   │   │   └── workspace.py      /api/health, /api/workspace, supervisor demo reset
+│   │   │   └── workspace.py      /api/health, /api/languages, /api/workspace, supervisor demo reset
 │   │   ├── engine.py             Rule validation, read-back, sustained-signal evaluation, replay, evidence, incidents
 │   │   ├── queue.py              Durable PostgreSQL job queue (SELECT FOR UPDATE SKIP LOCKED)
 │   │   ├── worker.py             Background worker loop (python -m app.worker)
+│   │   ├── languages.py          23-language catalog, Bulbul fallback, prompt labels
 │   │   ├── sarvam_client.py      Sarvam adapters and deterministic rule parser fallback
 │   │   ├── briefing.py           LangChain Core handover briefing sequence
 │   │   ├── mcp_server.py         Read-only MCP tools over stdio
@@ -256,7 +310,7 @@ SQLAlchemy tables in `backend/app/models.py`: `machines`, `sensor_readings`, `ex
 | Area | Routes |
 | --- | --- |
 | Auth | `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/auth/password`, `POST /api/auth/logout` |
-| Workspace | `GET /api/health`, `GET /api/workspace`, `POST /api/demo/reset` (supervisor) |
+| Workspace | `GET /api/health`, `GET /api/languages`, `GET /api/workspace`, `POST /api/demo/reset` (supervisor) |
 | Agent Studio | `POST /api/voice/transcribe`, `POST /api/voice/transcribe-audio`, `POST /api/voice/speak`, `POST /api/rules/draft`, `POST /api/rules/{rule_id}/replay`, `POST /api/rules/{rule_id}/approval`, `POST /api/agent/instructions` |
 | Machine Twin | `POST /api/twins/{machine_id}/machine/readings`, `POST /api/simulator/telemetry`, `POST /api/worker/tick` (supervisor) |
 | Experience Twin | `GET`/`POST /api/twins/{machine_id}/experience`, `POST .../{record_id}/translate`, `POST .../{record_id}/review`, `POST .../{record_id}/retire` |
@@ -348,7 +402,14 @@ The voice, planning and handover agents use Sarvam models. Monitoring and eviden
 
 ## Try the demo
 
-Record or upload a short voice clip, or load the built-in sample transcript. Verify the rule fields, run replay, and approve the rule in the supervisor view. Compare a brief spike with a sustained signal, then generate a spoken shift handover. The app displays which features use a live Sarvam provider.
+1. Open [Kriyant Studio](https://kriyant-studio.vercel.app/) and sign in. Pick an instruction language. The list is all 23 languages, each shown with its native-script name.
+2. Record or upload a short voice clip. Saaras fills the transcript. Correct it if needed, then let Sarvam 105B draft the rule.
+3. Run replay on the isolated samples. A different supervisor approves the exact version. Operators cannot approve their own rule.
+4. On the Machine Twin, compare a brief spike with a sustained signal. One sustained excursion opens one incident and one demo ticket.
+5. Generate a shift handover in any supported language. The briefing cites the open ticket and reviewed lessons, then Bulbul reads it. For Assamese, Urdu, Nepali, Konkani, Kashmiri, Sindhi, Sanskrit, Santali, Manipuri, Bodo, Maithili, and Dogri, the text stays in that language and the voice uses the documented Bulbul fallback.
+6. On an incident or the handover page, choose any of the 23 languages in the alert language list and select Listen to alert. Kriyant translates the English alert into that language and Bulbul reads it aloud.
+
+The studio ribbon shows Sarvam connected or Demo mode. The drafted rule and the voice source name the provider that produced them.
 
 ---
 
