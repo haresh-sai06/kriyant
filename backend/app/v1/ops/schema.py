@@ -1,5 +1,8 @@
 """Request models for /v1/ops. Responses are plain dicts documented in CONTRACTS.md."""
 
+from datetime import datetime
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -20,6 +23,42 @@ class ConnectionIn(BaseModel):
     transportState: str = "unknown"
     industryHint: str | None = None
     machineClient: MachineClientIn | None = None
+    adapterId: str | None = Field(default=None, max_length=80)
+    sourceRef: str | None = Field(default=None, max_length=80)
+
+
+class MappingPointIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    deviceKey: str = Field(min_length=1, max_length=160)
+    tag: str = Field(min_length=1, max_length=160)
+    unit: str | None = Field(default=None, max_length=32)
+    scale: float | None = None
+    quality: str | None = Field(default=None, max_length=32)
+
+
+class MappingImportIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    points: list[MappingPointIn] = Field(max_length=100)
+
+
+class GatewayReportIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    state: str
+    live: int | None = None
+    delayed: int | None = None
+    gaps: int | None = None
+    overflow: int | None = None
+    deadLetters: int | None = None
+    preview: list[dict] = Field(default_factory=list, max_length=8)
+
+
+class GatewayIdentityIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expiresInSeconds: int = Field(ge=60, le=86400)
 
 
 class ScenarioIn(BaseModel):
@@ -173,6 +212,53 @@ class AnalyzeIn(BaseModel):
     lineId: str | None = None
 
 
+class AnalysisIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    lineId: str | None = None
+    connectionId: str | None = None
+    assetIds: list[str] = Field(default_factory=list, max_length=24)
+    siteId: str | None = None
+
+
+class AnalysisRetryIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    assetIds: list[str] = Field(default_factory=list, max_length=24)
+
+
+class GraphNodeIn(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str = Field(min_length=1, max_length=64)
+    kind: str = Field(min_length=1, max_length=64)
+
+
+class GraphEdgeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    from_: str = Field(alias="from", min_length=1, max_length=64)
+    to: str = Field(min_length=1, max_length=64)
+
+
+class RevisionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    expectedRevision: int = Field(ge=1)
+    baseRevision: int = Field(ge=1)
+    nodes: list[GraphNodeIn] = Field(default_factory=list, max_length=40)
+    edges: list[GraphEdgeIn] = Field(default_factory=list, max_length=80)
+    duplicate: bool = False
+    reapply: bool = False
+
+
+class RejectRevisionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expectedRevision: int = Field(ge=1)
+    reason: str = Field(min_length=3, max_length=500)
+
+
 class JobIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -181,3 +267,81 @@ class JobIn(BaseModel):
     payload: dict = Field(default_factory=dict)
     siteId: str | None = None
     lineId: str | None = None
+
+
+class LimitReviewIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    signalId: str = Field(min_length=1, max_length=80)
+    value: str = Field(min_length=1, max_length=40)
+    unit: str = Field(min_length=1, max_length=32)
+    citation: str = Field(min_length=8, max_length=500)
+    durationS: int = Field(ge=1, le=86400)
+
+
+class LimitDecisionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["approve", "reject"]
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class ReplaySampleIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    observedAt: datetime
+    value: str = Field(min_length=1, max_length=40)
+    quality: Literal["good", "bad", "uncertain"]
+    mode: Literal["production", "idle", "maintenance", "unknown"] = "production"
+    unit: str | None = None
+
+
+class ReplayRequestIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    source: Literal["historical", "fixture"]
+    from_: datetime | None = Field(default=None, alias="from")
+    to: datetime | None = None
+    samples: list[ReplaySampleIn] = Field(default_factory=list, max_length=500)
+    limitReviewId: str | None = None
+
+
+class SubmitReviewIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expectedRevision: int = Field(ge=1)
+    replayId: str = Field(min_length=1, max_length=80)
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class ApproveReviewIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expectedRevision: int = Field(ge=1)
+    expectedCas: int = Field(ge=0)
+    replayId: str = Field(min_length=1, max_length=80)
+    reason: str = Field(min_length=3, max_length=500)
+    confirmDownstream: bool
+
+
+class ReviewRejectIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expectedRevision: int = Field(ge=1)
+    replayId: str = Field(min_length=1, max_length=80)
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class DisableIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expectedCas: int = Field(ge=0)
+    confirm: bool
+
+
+class RollbackIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expectedCas: int = Field(ge=0)
+    deploymentId: str = Field(min_length=1, max_length=80)
+    confirm: bool

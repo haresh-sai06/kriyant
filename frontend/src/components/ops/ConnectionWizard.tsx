@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
-import { OpsClientError, createOpsConnection, getOpsConnection, getOpsContext, mutateOpsConnection } from "@/lib/ops/client";
-import { INDUSTRY_OPTIONS, SOURCE_OPTIONS, industryLabel, wizardStep } from "@/lib/ops/onboard";
+import { OpsClientError, createOpsConnection, getOpsConnection, getOpsContext, importOpsMapping, listOpsAdapters, mutateOpsConnection } from "@/lib/ops/client";
+import { INDUSTRY_OPTIONS, selectableSources, validateMappingText, industryLabel, wizardStep, type AdapterCatalogItem } from "@/lib/ops/onboard";
 import type { OpsConnection, OpsContext } from "@/lib/ops/types";
 import { discardOpsScope, opsGeneration, trackAbort } from "@/lib/ops/scope";
 import { DiscoveryReview } from "./DiscoveryReview";
@@ -23,6 +23,11 @@ export function ConnectionWizard({
   const [connection, setConnection] = useState<OpsConnection | null>(null);
   const [name, setName] = useState("");
   const [industry, setIndustry] = useState<(typeof INDUSTRY_OPTIONS)[number]["id"]>("automotive");
+  const [adapters, setAdapters] = useState<AdapterCatalogItem[]>([]);
+  const [serialNote, setSerialNote] = useState("RS-485 is disabled.");
+  const [sourceId, setSourceId] = useState("simulator");
+  const [mappingText, setMappingText] = useState("");
+  const [mappingErrors, setMappingErrors] = useState<string[]>([]);
   const [error, setError] = useState<OpsClientError | null>(null);
   const [pending, setPending] = useState(false);
   const [offline, setOffline] = useState(false);
@@ -38,11 +43,14 @@ export function ConnectionWizard({
     const loadConnection = connectionId
       ? getOpsConnection(subject, connectionId, controller.signal)
       : Promise.resolve(null);
-    Promise.all([loadContext, loadConnection])
-      .then(([ctx, row]) => {
+    const loadAdapters = listOpsAdapters(subject, controller.signal);
+    Promise.all([loadContext, loadConnection, loadAdapters])
+      .then(([ctx, row, catalog]) => {
         if (generation !== opsGeneration()) return;
         setContext(ctx.data);
         setConnection(row?.data ?? null);
+        setAdapters(catalog.data.items);
+        setSerialNote(catalog.data.serial.reason);
         setOffline(false);
       })
       .catch((caught: unknown) => {
@@ -67,19 +75,23 @@ export function ConnectionWizard({
   const step = wizardStep(connection?.lifecycle);
   const line = context?.lines[0];
   const canManage = context?.capabilities.manageSimulatorConnections === true;
+  const canGateway = context?.capabilities.manageExternalGateways === true;
+  const sources = selectableSources(adapters);
+  const selected = sources.find((item) => item.id === sourceId) ?? sources[0];
 
   async function onCreate(event: FormEvent) {
     event.preventDefault();
-    if (!line || !canManage) return;
+    if (!line || (selected.id === "simulator" ? !canManage : !canGateway)) return;
     setPending(true);
     setError(null);
     try {
       const created = await createOpsConnection(subject, {
         name: name.trim(),
-        kind: "simulator",
+        kind: selected.id === "simulator" ? "simulator" : "external_gateway",
         lineId: line.lineId,
         industryHint: industry,
         transportState: "unknown",
+        ...(selected.id === "simulator" ? {} : { adapterId: selected.id, sourceRef: selected.sourceRef ?? undefined }),
       });
       router.push(`/ops/onboard/${created.data.connectionId}`);
     } catch (caught) {
@@ -151,8 +163,27 @@ export function ConnectionWizard({
               ))}
             </select>
           </label>
-          {!canManage && <p className={styles.note}>This persona cannot create a simulator connection.</p>}
-          <button className={styles.primary} type="submit" disabled={pending || !canManage || !name.trim() || !line}>
+          <fieldset className={styles.stack}>
+            <legend>Source</legend>
+            {sources.map((source) => (
+              <label key={source.id} className={styles.choice}>
+                <input
+                  type="radio"
+                  name="source"
+                  value={source.id}
+                  checked={sourceId === source.id}
+                  onChange={() => setSourceId(source.id)}
+                  disabled={source.id !== "simulator" && !canGateway}
+                />
+                <span>{source.label}</span>
+                <span className={styles.note}>{source.note}{source.fixture ? " Fixture." : ""}</span>
+              </label>
+            ))}
+          </fieldset>
+          <p className={styles.note}>{serialNote} The browser does not connect to equipment and does not hold gateway credentials.</p>
+          {selected.id === "simulator" && !canManage && <p className={styles.note}>This persona cannot create a simulator connection.</p>}
+          {selected.id !== "simulator" && !canGateway && <p className={styles.note}>This persona cannot create a gateway connection.</p>}
+          <button className={styles.primary} type="submit" disabled={pending || !name.trim() || !line || (selected.id === "simulator" ? !canManage : !canGateway)}>
             Continue
           </button>
         </form>
@@ -161,22 +192,58 @@ export function ConnectionWizard({
         <section className={styles.card} aria-labelledby="source-step">
           <h2 id="source-step">Source</h2>
           <p>
-            {connection.name}. Code <span className={styles.time}>{connection.codePrefix}</span>. Industry {industryLabel(connection.industryHint)}. Demo simulator.
+            {connection.name}. Code <span className={styles.time}>{connection.codePrefix}</span>. Industry {industryLabel(connection.industryHint)}. {connection.simulator ? "Demo simulator." : `Gateway fixture ${connection.sourceRef ?? "unbound"}.`}
           </p>
-          <fieldset className={styles.stack}>
-            <legend>Transport</legend>
-            {SOURCE_OPTIONS.map((source) => (
-              <label key={source.id} className={styles.choice}>
-                <input type="radio" name="source" value={source.id} defaultChecked={source.id === "simulator"} disabled={!source.enabled} />
-                <span>{source.label}</span>
-                <span className={styles.note}>{source.note}</span>
+          {connection.simulator ? (
+            step === 2 && (
+              <button className={styles.primary} type="button" onClick={() => onAction("test")} disabled={pending || !canManage}>
+                Test simulator
+              </button>
+            )
+          ) : (
+            <div className={styles.stack}>
+              <p className={styles.note}>Source reference {connection.sourceRef ?? "not bound"}. Adapter {connection.adapterId ?? "not bound"}. Identity {connection.gatewayIdentity?.status ?? "absent"}.</p>
+              <label className={styles.field} htmlFor="mapping-import">
+                Mapping import
+                <textarea id="mapping-import" name="mapping" value={mappingText} onChange={(event) => setMappingText(event.target.value)} rows={6} spellCheck={false} />
               </label>
-            ))}
-          </fieldset>
-          {step === 2 && (
-            <button className={styles.primary} type="button" onClick={() => onAction("test")} disabled={pending || !canManage}>
-              Test simulator
-            </button>
+              {mappingErrors.length > 0 && (
+                <ul>
+                  {mappingErrors.map((item) => (
+                    <li key={item} role="alert">{item}</li>
+                  ))}
+                </ul>
+              )}
+              <div className={styles.row}>
+                <button
+                  className={styles.primary}
+                  type="button"
+                  disabled={pending || !canGateway}
+                  onClick={() => {
+                    const checked = validateMappingText(mappingText);
+                    setMappingErrors(checked.errors);
+                    if (checked.errors.length > 0) return;
+                    setPending(true);
+                    importOpsMapping(subject, connection.connectionId, { points: checked.points })
+                      .then(async (result) => {
+                        setMappingErrors(result.data.validationErrors);
+                        const refreshed = await getOpsConnection(subject, connection.connectionId);
+                        setConnection(refreshed.data);
+                      })
+                      .catch((caught: unknown) => {
+                        setError(caught instanceof OpsClientError ? caught : new OpsClientError(0, "network", "Operations request failed.", null, null));
+                      })
+                      .finally(() => setPending(false));
+                  }}
+                >
+                  Import mapping
+                </button>
+                <button className={styles.secondaryBtn} type="button" onClick={() => onAction("test")} disabled={pending || !canGateway}>
+                  Test again
+                </button>
+              </div>
+              <p className={styles.note}>Test again checks the trusted local registry. It does not open a socket from this browser.</p>
+            </div>
           )}
           {connection.lastError && <p role="status">{connection.lastError}</p>}
         </section>

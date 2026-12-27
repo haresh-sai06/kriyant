@@ -9,11 +9,102 @@ export const INDUSTRY_OPTIONS = [
 export type IndustryHint = (typeof INDUSTRY_OPTIONS)[number]["id"];
 
 export const SOURCE_OPTIONS = [
-  { id: "simulator", label: "Simulation", enabled: true, note: "Synthetic demo source on this server." },
-  { id: "external_gateway", label: "External gateway", enabled: false, note: "Not selectable until a later phase." },
-  { id: "opcua", label: "OPC-UA", enabled: false, note: "Unsupported transport." },
-  { id: "mqtt", label: "MQTT", enabled: false, note: "Unsupported transport." },
+  { id: "simulator", label: "Simulation", enabled: true, note: "Synthetic demo source on this server.", sourceRef: null as string | null },
 ] as const;
+
+export interface AdapterCatalogItem {
+  id: string;
+  adapter: string;
+  label: string;
+  sourceRef: string;
+  note: string;
+  installed: boolean;
+  fixture?: boolean;
+}
+
+/** Only the simulator and adapters the server says are installed. */
+export function selectableSources(catalog: AdapterCatalogItem[]) {
+  const sources: { id: string; label: string; enabled: boolean; note: string; sourceRef: string | null; fixture: boolean }[] = [
+    { id: "simulator", label: "Simulation", enabled: true, note: "Synthetic demo source on this server.", sourceRef: null, fixture: true },
+  ];
+  for (const item of catalog) {
+    if (!item.installed || !item.sourceRef.startsWith("fixture:")) continue;
+    sources.push({
+      id: item.id,
+      label: item.label,
+      enabled: true,
+      note: `${item.note} Fixture source ${item.sourceRef}.`,
+      sourceRef: item.sourceRef,
+      fixture: true,
+    });
+  }
+  return sources;
+}
+
+export interface MappingPoint {
+  deviceKey: string;
+  tag: string;
+  unit: string;
+  scale?: number;
+  quality?: "good" | "bad" | "uncertain";
+}
+
+/** Client-side check before import. Missing unit, scale, or quality is an error, not a default. */
+export function validateMappingText(text: string): { points: MappingPoint[]; errors: string[] } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { points: [], errors: ["Mapping import must be JSON."] };
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    return { points: [], errors: ["Mapping import is empty."] };
+  }
+  const points: MappingPoint[] = [];
+  const errors: string[] = [];
+  const seen = new Set<string>();
+  parsed.forEach((row, index) => {
+    if (!row || typeof row !== "object") {
+      errors.push(`Row ${index + 1} is not an object.`);
+      return;
+    }
+    const record = row as Record<string, unknown>;
+    const deviceKey = typeof record.deviceKey === "string" ? record.deviceKey.trim() : "";
+    const tag = typeof record.tag === "string" ? record.tag.trim() : "";
+    const unit = typeof record.unit === "string" ? record.unit.trim() : "";
+    if (!deviceKey || !tag) {
+      errors.push(`Row ${index + 1} needs a device and a tag.`);
+      return;
+    }
+    const identity = `${deviceKey}/${tag}`;
+    if (seen.has(identity)) {
+      errors.push(`Row ${index + 1} repeats ${identity}.`);
+      return;
+    }
+    seen.add(identity);
+    if (!unit) {
+      errors.push(`Row ${index + 1} needs a unit. Scale and quality are not invented.`);
+      return;
+    }
+    const point: MappingPoint = { deviceKey, tag, unit };
+    if ("scale" in record && record.scale != null) {
+      if (typeof record.scale !== "number" || !Number.isFinite(record.scale)) {
+        errors.push(`Row ${index + 1} has a non-finite scale.`);
+        return;
+      }
+      point.scale = record.scale;
+    }
+    if (record.quality != null) {
+      if (record.quality !== "good" && record.quality !== "bad" && record.quality !== "uncertain") {
+        errors.push(`Row ${index + 1} has a quality value the map does not recognize.`);
+        return;
+      }
+      point.quality = record.quality;
+    }
+    points.push(point);
+  });
+  return { points, errors };
+}
 
 export const SCENARIO_OPTIONS = [
   "normal",

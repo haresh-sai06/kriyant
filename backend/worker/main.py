@@ -19,18 +19,25 @@ for _path in (str(_ROOT), str(_BACKEND)):
 from worker.excursion import run_once as evaluate_excursions  # noqa: E402
 from worker.outbox import process_available  # noqa: E402
 
-from app.v1.store import init_v1, utcnow  # noqa: E402
+from app.v1.store import as_utc, init_v1, utcnow  # noqa: E402
 
 
-def run_once(db, **outbox_kwargs) -> int:
+def run_once(db, now=None, **outbox_kwargs) -> int:
     """Evaluate excursions, then lease and run due outbox jobs.
 
     The return value is the number of incidents opened in this pass.
+    ``now`` is the worker clock for leases and due jobs. Sample order still
+    uses each reading's observed time.
     """
-    # Studio jobs apply the exact approved version and ordered samples.
+    worker_id = outbox_kwargs.pop("worker_id", None) or os.environ.get("WORKER_ID", "").strip() or f"excursion-{os.getpid()}"
+    moment = as_utc(now or utcnow())
     from app.auth import INTEGRATED
-    opened = 0 if INTEGRATED else evaluate_excursions(db)
-    process_available(db, **outbox_kwargs)
+    from app.v1.ops.diagnostics import record_heartbeat
+
+    record_heartbeat(db, worker_id=worker_id, kind="excursion", now=moment)
+    # Studio jobs apply the exact approved version and ordered samples.
+    opened = 0 if INTEGRATED else evaluate_excursions(db, worker_id=worker_id, now=moment)
+    process_available(db, worker_id=worker_id, now=moment, **outbox_kwargs)
     return opened
 
 

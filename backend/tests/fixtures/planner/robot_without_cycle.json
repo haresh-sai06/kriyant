@@ -1,0 +1,6 @@
+{
+  "kinds": ["signal_source", "quality_gate", "mode_selector", "advisory"],
+  "absentKinds": ["cycle_aggregation", "sustained_above"],
+  "blockedActions": ["activate", "incident", "mock_erp", "parameter_write"],
+  "code": "needs_cycle_marker"
+}
