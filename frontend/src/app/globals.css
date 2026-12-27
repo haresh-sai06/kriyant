@@ -66,7 +66,7 @@ input[type=checkbox] { accent-color: var(--accent); }
 audio { width: 100%; margin-top: 9px; }
 .translation-language { width: auto; min-width: 110px; }
 :root {
-  font-family: "Segoe UI", "Noto Sans", "Noto Sans Tamil", "Noto Sans Devanagari", sans-serif;
+  font-family: "Segoe UI", "Noto Sans", "Noto Sans Devanagari", "Noto Sans Bengali", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Kannada", "Noto Sans Malayalam", "Noto Sans Gujarati", "Noto Sans Gurmukhi", "Noto Sans Oriya", "Noto Sans Arabic", "Noto Sans Ol Chiki", sans-serif;
   --canvas: #F7FAF9;
   --ink: #102E39;
   --teal: #006E65;
@@ -235,7 +235,7 @@ dialog p { margin:8px 0; }
   min-height: 100dvh;
   background: var(--canvas);
   color: var(--ink);
-  font-family: "Noto Sans", "Noto Sans Tamil", "Noto Sans Devanagari", "Segoe UI", sans-serif;
+  font-family: "Noto Sans", "Noto Sans Devanagari", "Noto Sans Bengali", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Kannada", "Noto Sans Malayalam", "Noto Sans Gujarati", "Noto Sans Gurmukhi", "Noto Sans Oriya", "Noto Sans Arabic", "Noto Sans Ol Chiki", "Segoe UI", sans-serif;
   font-size: 16px;
   line-height: 1.5;
 }

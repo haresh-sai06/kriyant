@@ -1,20 +1,9 @@
 "use client";
 import { useState } from "react";
 import { apiRequest } from "@/lib/api";
+import { LANGUAGE_LABELS } from "@/lib/languages";
 
-export const languages = {
-  "ta-IN": "Tamil",
-  "hi-IN": "Hindi",
-  "kn-IN": "Kannada",
-  "te-IN": "Telugu",
-  "ml-IN": "Malayalam",
-  "mr-IN": "Marathi",
-  "bn-IN": "Bengali",
-  "gu-IN": "Gujarati",
-  "pa-IN": "Punjabi",
-  "od-IN": "Odia",
-  "en-IN": "English"
-};
+export const languages = LANGUAGE_LABELS;
 const post = <T,>(path: string, body: unknown) => apiRequest<T>(path, { method: "POST", body: JSON.stringify(body) });
 export function AlertPlayback({ message }: { message: string }) {
   const [language, setLanguage] = useState("ta-IN");
