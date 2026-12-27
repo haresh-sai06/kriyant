@@ -22,7 +22,7 @@ type Command = [string, LucideIcon, string];
 const sections: Record<View, Command[]> = {
   overview: [["Snapshot", LayoutDashboard, "#snapshot"], ["History", ChartSpline, "#trend"], ["Activity", History, "#activity"]],
   agent: [["Instruction", Mic, "#instruction"], ["Agents", Users, "#roles"]],
-  machine: [["Signal", Activity, "#signal"], ["Simulator", Settings2, "#simulator"], ["Jobs", ListChecks, "#jobs"]],
+  machine: [["Factory", Factory, "/factory"], ["Signal", Activity, "#signal"], ["Simulator", Settings2, "#simulator"], ["Jobs", ListChecks, "#jobs"]],
   experience: [["Library", BookOpen, "#library"], ["New lesson", NotebookPen, "#lesson"]],
   process: [["Incidents", ClipboardList, "#incidents"], ["Handover", Users, "#handover"]],
 };
@@ -42,11 +42,17 @@ function Group({title, commands}: {title: string; commands: Command[]}) {
   </div>;
 }
 
-export function Ribbon({view, status, refresh, exportData}: {
+export function Ribbon({view, status, refresh, exportData, plant}: {
+  plant?: string;
   view: View; status: string; refresh: () => void; exportData?: () => void;
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const pathname = usePathname();
+  const operations = pathname.startsWith("/incidents") || pathname === "/handover" || pathname.startsWith("/ops");
+  const commands: Command[] = operations ? [
+    ["Overview", LayoutDashboard, "/ops"], ["Plant", Factory, "/ops/plant"], ["Machines", Boxes, "/ops/machines"], ["Connections", Settings2, "/ops/connections"], ["Incidents", ClipboardList, "/incidents"],
+    ["Handover", Users, "/handover"]
+  ] : sections[view];
   function toggleTheme() {
     const root = document.documentElement;
     root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
@@ -55,7 +61,7 @@ export function Ribbon({view, status, refresh, exportData}: {
   return <header className="studio">
     <div className="titlebar">
       <Link href="/" className="brand"><AudioLines size={24}/>Kriyant</Link>
-      <span className="plant"><Factory size={15}/> Line B / Machine 12</span>
+      <span className="plant"><Factory size={15}/> {plant || "Workspace"}</span>
       <span className="connection"><i/>{status}</span>
       <button onClick={toggleTheme} aria-label="Switch light or dark theme" title="Switch theme"><Sun className="sun"/><Moon className="moon"/></button>
       <AccountMenu/>
@@ -63,14 +69,15 @@ export function Ribbon({view, status, refresh, exportData}: {
     <nav aria-label="Studio tabs">
       {(Object.keys(tabs) as View[]).map(key => {
         const [name, path, Icon] = tabs[key];
-        return <Link key={key} href={path} aria-current={view === key ? "page" : undefined}><Icon size={16}/>{name}</Link>;
+        return <Link key={key} href={path} aria-current={!operations && view === key ? "page" : undefined}><Icon size={16}/>{name}</Link>;
       })}
+      <Link href="/ops" aria-current={pathname.startsWith("/ops") ? "page" : undefined}><Factory size={16}/>Operations</Link>
       <Link href="/incidents" aria-current={pathname.startsWith("/incidents") ? "page" : undefined}><ClipboardList size={16}/>Incidents</Link>
       <Link href="/handover" aria-current={pathname === "/handover" ? "page" : undefined}><Users size={16}/>Handover</Link>
       <button aria-expanded={!collapsed} aria-label="Toggle command ribbon" onClick={() => setCollapsed(!collapsed)}>{collapsed ? <ChevronDown/> : <ChevronUp/>}</button>
     </nav>
     {!collapsed && <div className="ribbon">
-      <Group title={tabs[view][0]} commands={sections[view]}/>
+      <Group title={operations ? "Operations" : tabs[view][0]} commands={commands}/>
       <Group title="Workflows" commands={workflow.filter(([, , path]) => view === "overview" || !path.startsWith(tabs[view][1]))}/>
       <div className="group">
         <button onClick={refresh}><RefreshCw/>Refresh</button>

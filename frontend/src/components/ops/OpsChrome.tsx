@@ -1,5 +1,6 @@
 "use client";
 
+import { useAccount } from "../Session";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   PERSONAS,
@@ -34,7 +35,9 @@ export function usePersona() {
     storePersona(subject);
     setPersona(readStoredPersona());
   }
-  return { persona, select };
+  const user = useAccount();
+  const signedIn = PERSONAS.find(item => item.subject === user.subject);
+  return { persona: signedIn ?? persona, select, signedIn };
 }
 
 export function useOrigin() {
@@ -53,7 +56,7 @@ export function OpsChrome({
   lede: string;
   children: ReactNode;
 }) {
-  const { persona, select } = usePersona();
+  const { persona, select, signedIn } = usePersona();
   const origin = useOrigin();
   return (
     <OpsShell persona={persona} onPersona={select} origin={origin}>

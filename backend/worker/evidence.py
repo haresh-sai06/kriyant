@@ -142,6 +142,15 @@ def summaries_for(
     observed_at: str = "",
     parts_related: bool = True,
 ) -> dict[str, str]:
+    tamil_metric = {
+        "vibration": "அதிர்வு",
+        "vibration_mm_s": "அதிர்வு",
+        "temperature_c": "வெப்பநிலை",
+        "pressure_bar": "அழுத்தம்",
+        "current_a": "மின்னோட்டம்",
+        "flow_l_min": "ஓட்டம்",
+        "speed_rpm": "வேகம்",
+    }.get(metric, metric)
     seeded = metric == "vibration" and unit == "mm/s"
     if inventory_status != "ok":
         inventory_en = "Spare-part inventory is unavailable."
@@ -173,7 +182,7 @@ def summaries_for(
             f"{inventory_en}{where}"
         ),
         "ta": (
-            f"சொத்து {asset_code} அங்கீகரிக்கப்பட்ட {metric} வரம்பை {duration} நேரம் மீறியது. "
+            f"சொத்து {asset_code} அங்கீகரிக்கப்பட்ட {tamil_metric} வரம்பை {duration} நேரம் மீறியது. "
             f"{inventory_ta}"
         ),
     }

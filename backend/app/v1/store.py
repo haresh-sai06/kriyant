@@ -1167,9 +1167,16 @@ def normalize_url(url: str) -> str:
 
 def resolve_database_url() -> str:
     override = os.environ.get("V1_DATABASE_URL", "").strip()
-    if override:
+    primary = get_settings().normalized_database_url
+    if override and normalize_url(override) != primary:
         return normalize_url(override)
-    return get_settings().normalized_database_url
+    # SQLite lacks PostgreSQL schemas. Keep the two incidents tables separate.
+    if primary.startswith("sqlite"):
+        from sqlalchemy.engine import make_url
+        url = make_url(primary)
+        if url.database and url.database != ":memory:":
+            return str(url.set(database=url.database + ".v1.db"))
+    return primary
 
 
 def create_v1_engine(url: str):
@@ -1281,6 +1288,15 @@ def init_schema(engine) -> None:
     # finish loading before ops models import this module.
     import app.v1.ops.models  # noqa: F401
 
+    # Existing installations predate the composite reference used by
+    # sample_extensions. create_all only supplies it on new databases.
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as conn:
+            if conn.scalar(text("SELECT to_regclass('v1.samples') IS NOT NULL")):
+                conn.exec_driver_sql(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_samples_site_id "
+                    "ON v1.samples (site_id, id)"
+                )
     Base.metadata.create_all(bind=engine)
     install_overlap_guard(engine)
     from app.v1.ops.migrate import ensure_ops_storage
@@ -1425,6 +1441,9 @@ def session_factory(engine) -> sessionmaker[Session]:
 
 def init_v1() -> sessionmaker[Session]:
     global _Session
+    from app import public_demo
+    if public_demo.active.get():
+        return public_demo.stores()[1]
     with _lock:
         if _Session is None:
             engine = bootstrap(create_v1_engine(resolve_database_url()))

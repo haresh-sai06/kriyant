@@ -2,9 +2,11 @@
 
 import { createContext, FormEvent, ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { AudioLines, ArrowRight, CircleUserRound, LogOut, X } from "lucide-react";
+import { bindAccountSubject } from "@/lib/v1Api";
 import { apiRequest } from "@/lib/api";
 
-type User = { email:string; name:string; role:"operator" | "supervisor" };
+export const localOpen = process.env.NEXT_PUBLIC_LOCAL_OPEN === "1";
+type User = { preview?:boolean; subject?:string; site?:string; line?:string; email:string; name:string; role:"operator" | "supervisor" | "technician" | "local" };
 const Session = createContext<User | null>(null);
 export function useAccount() {
   const user = useContext(Session);
@@ -19,16 +21,23 @@ function submit<T>(action:string, fields:FormData) {
 }
 
 export function SessionGate({children}:{children:ReactNode}) {
+  if(localOpen) return <Session.Provider value={{email:"",name:"Local workspace",role:"local"}}>{children}</Session.Provider>;
+  return <AuthenticatedSession>{children}</AuthenticatedSession>;
+}
+
+function AuthenticatedSession({children}:{children:ReactNode}) {
   const [user,setUser]=useState<User|null>(null);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState("");
+  const [demo,setDemo]=useState(false);
   const [pending,setPending]=useState(false);
   useEffect(()=>{
     let mounted=true;
     const expire=()=>{setUser(null);setError("Session ended. Sign in again.")};
     window.addEventListener("session-ended",expire);
-    apiRequest<User>("/api/auth/me").then(u=>{if(mounted)setUser(u)})
-      .catch(e=>{if(mounted && e.message!=="Sign in to continue.")setError("Unable to connect to the local API.")})
+    apiRequest<{public_demo:boolean}>("/api/health").then(h=>{if(mounted)setDemo(h.public_demo)}).catch(()=>{});
+    apiRequest<User>("/api/auth/me").then(u=>{if(mounted){bindAccountSubject(u.subject);setUser(u)}})
+      .catch(e=>{if(mounted && e.message!=="Sign in to continue.")setError("Unable to connect to the API.")})
       .finally(()=>{if(mounted)setLoading(false)});
     return ()=>{mounted=false; window.removeEventListener("session-ended",expire)};
   },[]);
@@ -37,7 +46,7 @@ export function SessionGate({children}:{children:ReactNode}) {
     event.preventDefault();
     setPending(true);
     setError("");
-    try {setUser(await submit<User>("login",new FormData(event.currentTarget)))}
+    try {const signed=await submit<User>("login",new FormData(event.currentTarget));bindAccountSubject(signed.subject);setUser(signed)}
     catch(e){setError(e instanceof Error ? e.message : "Sign-in failed.")}
     finally {setPending(false)}
   }
@@ -56,11 +65,27 @@ export function SessionGate({children}:{children:ReactNode}) {
       <label>Password<input type="password" name="password" autoComplete="current-password" required maxLength={256}/></label>
       {error && <p className="message error" role="alert">{error}</p>}
       <button className="button primary" disabled={pending}>{pending?"Signing in…":"Sign in"}<ArrowRight size={16}/></button>
+      {demo && <section className="demo-access" aria-label="Demo credentials">
+        <div><strong>Demo credentials</strong><span>Read-only</span></div>
+        <dl>
+          <dt>Email</dt><dd>demo@kriyant.test</dd>
+          <dt>Password</dt><dd>Explore-Kriyant</dd>
+        </dl>
+        <button type="button" className="button" disabled={pending} onClick={event=>{
+          const form=event.currentTarget.form!;
+          (form.elements.namedItem("email") as HTMLInputElement).value="demo@kriyant.test";
+          (form.elements.namedItem("password") as HTMLInputElement).value="Explore-Kriyant";
+          form.requestSubmit();
+        }}>Explore demo <ArrowRight size={16}/></button>
+      </section>}
     </form>
   </main>;
 }
 
 export function AccountMenu(){
+  return localOpen ? null : <SignedInMenu/>;
+}
+function SignedInMenu(){
   const user=useAccount();
   const modal=useRef<HTMLDialogElement>(null);
   const [message,setMessage]=useState("");
@@ -88,11 +113,11 @@ export function AccountMenu(){
         <button aria-label="Close account" onClick={()=>modal.current?.close()}><X/></button>
       </div>
       <p className="muted">{user.email}</p>
-      <form className="stack" onSubmit={change}>
+      {user.preview ? <p>Read-only sample workspace</p> : <form className="stack" onSubmit={change}>
         <label>Current password<input name="current" type="password" autoComplete="current-password" required/></label>
         <label>New password (12 characters minimum)<input name="replacement" type="password" autoComplete="new-password" minLength={12} maxLength={256} required/></label>
         <button className="button primary">Change password</button>
-      </form>
+      </form>}
       {message && <p role="status">{message}</p>}
       <button className="button" onClick={logout}><LogOut/>Sign out</button>
     </dialog>

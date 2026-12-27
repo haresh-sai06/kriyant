@@ -16,7 +16,7 @@ export default function OperationsHome() {
           <h2 id="ops-context-heading">Signed-in operations context</h2>
           <SiteContext persona={persona} />
           <p className={styles.note}>
-            Studio account is the sign-in from the account button. Demo persona only selects a seeded role for operations requests. Changing it drops the previous site’s data.
+            Your signed-in account determines which site, line and actions you can access.
           </p>
         </section>
         <AttentionBoard />

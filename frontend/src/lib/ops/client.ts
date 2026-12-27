@@ -133,7 +133,7 @@ type FetchFn = typeof fetch;
 
 function baseUrl(): string {
   const raw = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
-  return raw.replace(/\/$/, "");
+  return raw === "same-origin" ? "" : raw.replace(/\/$/, "");
 }
 
 export function opsErrorFromResponse(status: number, payload: unknown, requestId: string | null): OpsClientError {
@@ -153,6 +153,7 @@ export async function opsRequest<T>(
     response = await fetcher(`${baseUrl()}${input.path}`, {
       method: input.method ?? "GET",
       signal: input.signal,
+      credentials: "include",
       headers: {
         Accept: "application/json",
         Authorization: `Bearer ${input.subject}`,

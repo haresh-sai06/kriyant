@@ -6,10 +6,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import auth
+from app.review import author_key, creation_event, require_peer
 from app.database import get_db
 from app.dependencies import get_sarvam_client
 from app.engine import record_audit
 from app.models import ExperienceRecord, Machine, utcnow
+from app.schemas import LanguageCode
 from app.sarvam_client import SarvamClient
 from app.schemas import ExperienceDraft, ExperienceReview
 
@@ -36,7 +38,7 @@ def search_experience(
             "record_type": item.record_type, "consent_granted": item.consent_granted,
             "reviewed_by": item.reviewed_by, "tags": item.tags_json,
         }
-        for item in items if item.consent_granted and item.record_type != "retired_lesson" and query in
+        for item in items if item.reviewed_by and item.consent_granted and item.record_type != "retired_lesson" and query in
         f"{item.id} {item.title} {item.summary} {' '.join(item.tags_json)}".casefold()
     ]
 
@@ -44,7 +46,7 @@ def search_experience(
 @router.post("/api/twins/{machine_id}/experience/{record_id}/translate")
 def translate_experience(
     machine_id: str, record_id: str,
-    language: str = Query(pattern=r"^(ta|hi|kn|en)-IN$"),
+    language: LanguageCode = Query(),
     db: Session = Depends(get_db), sarvam: SarvamClient = Depends(get_sarvam_client),
 ) -> dict[str, str]:
     record = db.get(ExperienceRecord, record_id)
@@ -69,9 +71,10 @@ def capture_experience(machine_id: str, req: ExperienceDraft, user=Depends(auth.
         id=record_id, machine_id=machine_id, title=req.title, summary=req.summary,
         author_name=user.name, language_code=req.language_code,
         record_type="operator_lesson", consent_granted=True,
+        tags_json=[f"Reference: {req.reference}"] if req.reference else [],
     ))
     record_audit(db, actor=user.name, role=user.role, action="lesson_captured",
-                 entity_type="experience_record", entity_id=record_id, details={"machine_id": machine_id})
+                 entity_type="experience_record", entity_id=record_id, details={"subject": auth.subject(user), "machine_id": machine_id, "author_key": author_key(user)})
     db.commit()
     return {"id": record_id, "status": "pending_review"}
 
@@ -80,16 +83,17 @@ def capture_experience(machine_id: str, req: ExperienceDraft, user=Depends(auth.
 def review_experience(
     machine_id: str, record_id: str, req: ExperienceReview, user=Depends(auth.supervisor), db: Session = Depends(get_db),
 ) -> dict[str, str]:
-    if req.role != "supervisor":
+    if not auth.LOCAL_OPEN and req.role != "supervisor":
         raise HTTPException(status_code=403, detail="A supervisor must review the lesson.")
     record = db.get(ExperienceRecord, record_id)
     if record is None or record.machine_id != machine_id or not record.consent_granted or record.record_type == "retired_lesson":
         raise HTTPException(status_code=404, detail="Consented experience record not found.")
+    require_peer(creation_event(db, "experience_record", record_id, "lesson_captured"), user, record.author_name)
     if not record.reviewed_by:
         record.reviewed_by = user.name
         record.reviewed_at = utcnow()
-        record_audit(db, actor=user.name, role=req.role, action="lesson_reviewed",
-                     entity_type="experience_record", entity_id=record_id, details={"machine_id": machine_id})
+        record_audit(db, actor=user.name, role=user.role, action="lesson_reviewed",
+                     entity_type="experience_record", entity_id=record_id, details={"subject": auth.subject(user), "machine_id": machine_id})
         db.commit()
     return {"id": record_id, "status": "reviewed"}
 
@@ -98,7 +102,7 @@ def review_experience(
 def retire_experience(
     machine_id: str, record_id: str, req: ExperienceReview, user=Depends(auth.supervisor), db: Session = Depends(get_db),
 ) -> dict[str, str]:
-    if req.role != "supervisor":
+    if not auth.LOCAL_OPEN and req.role != "supervisor":
         raise HTTPException(status_code=403, detail="A supervisor must retire the lesson.")
     record = db.scalar(select(ExperienceRecord).where(
         ExperienceRecord.id == record_id, ExperienceRecord.machine_id == machine_id,
@@ -106,8 +110,14 @@ def retire_experience(
     if record is None or record.record_type not in {"operator_lesson", "retired_lesson"}:
         raise HTTPException(status_code=404, detail="Operator lesson not found.")
     if record.record_type != "retired_lesson":
+        if auth.INTEGRATED:
+            from app.integration import key, ops
+            with ops.init_v1()() as ledger, ledger.begin():
+                lesson = ledger.get(ops.Lesson, key("experience", record_id))
+                if lesson:
+                    lesson.status, lesson.retired_at = "retired", ops.utcnow()
         record.record_type = "retired_lesson"
-        record_audit(db, actor=user.name, role=req.role, action="lesson_retired",
-                     entity_type="experience_record", entity_id=record_id, details={"machine_id": machine_id})
+        record_audit(db, actor=user.name, role=user.role, action="lesson_retired",
+                     entity_type="experience_record", entity_id=record_id, details={"subject": auth.subject(user), "machine_id": machine_id})
         db.commit()
     return {"id": record_id, "status": "retired"}

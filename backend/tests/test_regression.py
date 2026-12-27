@@ -11,6 +11,7 @@ from app.models import DemoTicket, Incident, MonitoringRule
 
 
 def _create_approved_active_rule(client) -> int:
+    client.sign_in("Ravi", "operator")
     draft_resp = client.post(
         "/api/rules/draft",
         json={
@@ -23,6 +24,7 @@ def _create_approved_active_rule(client) -> int:
             ),
         },
     )
+    client.sign_in("Meera", "supervisor")
     assert draft_resp.status_code == 200
     rule = draft_resp.json()
     assert rule["status"] == "validated"
@@ -96,6 +98,7 @@ def test_disallowed_machine_control_action_and_out_of_range_limit_rejected(clien
 
 
 def test_supervisor_role_and_replay_gate_enforced(client):
+    client.sign_in("Ravi", "operator")
     draft_resp = client.post(
         "/api/rules/draft",
         json={
@@ -105,6 +108,7 @@ def test_supervisor_role_and_replay_gate_enforced(client):
             "raw_transcript": "Watch Machine 12 vibration above 7.5 mm/s for 5 minutes and notify maintenance.",
         },
     )
+    client.sign_in("Meera", "supervisor")
     rule_id = draft_resp.json()["id"]
 
     # Approval before replay must fail
@@ -301,7 +305,9 @@ def test_unresolved_shift_handover_uses_grounded_summary_and_carries_ownership(c
     assert len(ho["unresolved_incident_ids_json"]) == 1
     assert "ERP-M-12-" in ho["grounded_summary"]
     assert "[EXP-101]" in ho["grounded_summary"]
-    assert ho["summary_provider"].startswith("sarvam_token_factory")
+    # The mock provider returns English. The Hindi request must use the grounded fallback.
+    assert ho["summary_provider"] == "localized_template"
+    assert "अनसुलझी घटनाएँ" in ho["grounded_summary"]
 
     # Verify Process Twin ownership transferred to Shift B / Karthik Iyer
     incident = db_session.scalar(select(Incident))

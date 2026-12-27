@@ -35,6 +35,23 @@ class Machine(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class AssetProfile(Base):
+    __tablename__ = "asset_profiles"
+
+    machine_id: Mapped[str] = mapped_column(ForeignKey("machines.id"), primary_key=True)
+    site: Mapped[str] = mapped_column(String(100))
+    industry: Mapped[str] = mapped_column(String(80))
+    equipment_ref: Mapped[str | None] = mapped_column(String(80))
+    source: Mapped[str] = mapped_column(String(16))
+
+
+class MachineScope(Base):
+    __tablename__ = "machine_scopes"
+    machine_id: Mapped[str] = mapped_column(ForeignKey("machines.id"), primary_key=True)
+    site_id: Mapped[str] = mapped_column(String(36))
+    line_id: Mapped[str] = mapped_column(String(36))
+
+
 class SensorReading(Base):
     """Machine Twin time-series telemetry (simulated for demo)."""
 
@@ -88,7 +105,7 @@ class MonitoringRule(Base):
     threshold: Mapped[float | None] = mapped_column(Float, nullable=True)
     unit: Mapped[str | None] = mapped_column(String(32), nullable=True)
     duration_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    max_gap_seconds: Mapped[int] = mapped_column(Integer, default=90, nullable=False)
+    max_gap_seconds: Mapped[int] = mapped_column(Integer, default=15, nullable=False)
     actions_json: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
 
     status: Mapped[str] = mapped_column(String(32), default="draft", index=True, nullable=False)
@@ -125,7 +142,7 @@ class Incident(Base):
     evidence_citations_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
     alert_message: Mapped[str] = mapped_column(Text, nullable=False)
     assigned_shift: Mapped[str] = mapped_column(String(32), default="Shift A", nullable=False)
-    owner_name: Mapped[str] = mapped_column(String(80), default="Ravi Kumar", nullable=False)
+    owner_name: Mapped[str] = mapped_column(String(80), default="Unassigned", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 

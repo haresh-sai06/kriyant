@@ -158,7 +158,7 @@ def _owner(db: Session, incident: Incident) -> dict | None:
 def _ticket_label(incident: Incident, ticket: Ticket | None) -> str:
     if ticket is not None and ticket.external_id:
         return ticket.external_id
-    return "Ticket pending"
+    return "Not requested" if incident.ticket_status == "not_requested" else "Ticket pending"
 
 
 def _approved_lessons(db: Session, incident: Incident) -> list[Lesson]:
@@ -229,7 +229,7 @@ def _summaries(db: Session, incident: Incident, steps: list[Step]) -> dict[str, 
     code = asset.code if asset is not None else incident.asset_id
     return {
         "en": (
-            f"Asset {code} stayed above its approved vibration limit. "
+            f"Asset {code} stayed above its approved signal limit. "
             "Spare-part inventory is unavailable. Approved lessons and repair references are attached."
         ),
         "ta": (
@@ -244,7 +244,7 @@ def _observed(db: Session, incident: Incident) -> list[dict]:
     rows = list(
         db.scalars(
             select(Sample)
-            .where(Sample.site_id == incident.site_id, Sample.signal_id == incident.signal_id)
+            .where(Sample.site_id == incident.site_id, Sample.signal_id == incident.signal_id, Sample.observed_at <= incident.opened_at)
             .order_by(Sample.observed_at, Sample.id)
         )
     )
@@ -320,6 +320,7 @@ def incident_view(db: Session, incident: Incident, *, detail: bool) -> dict:
     payload = {
         "incidentId": incident.id,
         "assetId": incident.asset_id,
+        "assetCode": db.get(Asset, incident.asset_id).code,
         "signalId": incident.signal_id,
         "runId": run.id if run is not None else None,
         "alertId": primary.id if primary is not None else None,

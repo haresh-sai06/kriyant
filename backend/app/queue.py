@@ -136,6 +136,13 @@ def _handle_evaluate_rule(db: Session, payload: dict[str, Any]) -> dict[str, Any
             "triggered": False,
         }
 
+    from app.auth import INTEGRATED
+    if INTEGRATED:
+        from app.integration import dispatch
+        if not rule_id or not payload.get("events"):
+            return {"evaluated": False, "reason": "Missing approved version or event batch."}
+        return dispatch(db, rule, payload)
+
     readings_query = select(SensorReading)
     if payload.get("live_reading"):
         event_time = datetime.fromisoformat(payload["recorded_at"])

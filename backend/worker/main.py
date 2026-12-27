@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[1]
-_BACKEND = _ROOT / "backend"
+_BACKEND = _ROOT
 for _path in (str(_ROOT), str(_BACKEND)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
@@ -31,10 +31,12 @@ def run_once(db, now=None, **outbox_kwargs) -> int:
     """
     worker_id = outbox_kwargs.pop("worker_id", None) or os.environ.get("WORKER_ID", "").strip() or f"excursion-{os.getpid()}"
     moment = as_utc(now or utcnow())
+    from app.auth import INTEGRATED
     from app.v1.ops.diagnostics import record_heartbeat
 
     record_heartbeat(db, worker_id=worker_id, kind="excursion", now=moment)
-    opened = evaluate_excursions(db, worker_id=worker_id, now=moment)
+    # Studio jobs apply the exact approved version and ordered samples.
+    opened = 0 if INTEGRATED else evaluate_excursions(db, worker_id=worker_id, now=moment)
     process_available(db, worker_id=worker_id, now=moment, **outbox_kwargs)
     return opened
 

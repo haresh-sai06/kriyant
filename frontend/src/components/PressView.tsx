@@ -35,16 +35,16 @@ export function Press({high}:{high:boolean}) {
   </div>;
 }
 
-export function Samples({readings,limit}:{readings:SensorReading[];limit:number}){
-  const points=readings.filter(r=>r.metric==="vibration_mm_s").slice(-20);
+export function Samples({readings,limit,unit}:{readings:SensorReading[];limit:number;unit:string}){
+  const points=readings.slice(-20);
   const [id,select]=useState<number>();
   const current=points.find(r=>r.id===id) ?? points.at(-1);
   return <div className="samples" id="trend" tabIndex={-1}>
-    <div className="inline"><strong>Signal history</strong><span>Threshold {limit} mm/s</span></div>
+    <div className="inline"><strong>Signal history</strong><span>Threshold {limit} {unit}</span></div>
     <div className="strip">{points.map(r=><button key={r.id} aria-pressed={r===current}
-      onClick={()=>select(r.id)} title={r.value+" mm/s · "+new Date(r.recorded_at).toLocaleTimeString()}>
+      onClick={()=>select(r.id)} title={r.value+" "+unit+" · "+new Date(r.recorded_at).toLocaleTimeString()}>
       <i data-high={r.value>limit ? "" : undefined} style={{height:Math.min(100,Math.max(6,r.value/limit*70))+"%",background:r.value>limit?"var(--orange)":"var(--accent)"}}/>
     </button>)}</div>
-    {current ? <output>{new Date(current.recorded_at).toLocaleTimeString()} · {current.value} mm/s</output> : "No samples"}
+    {current ? <output>{new Date(current.recorded_at).toLocaleTimeString()} · {current.value} {unit}</output> : "No samples"}
   </div>;
 }

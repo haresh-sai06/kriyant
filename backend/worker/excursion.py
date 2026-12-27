@@ -199,6 +199,7 @@ def _apply_sample(
     limit: Limit,
     sample: Sample,
     previous_at: datetime | None,
+    inclusive: bool = False,
 ) -> bool:
     """Apply one sample. Return True when a new incident is opened."""
     observed = as_utc(sample.observed_at)
@@ -214,8 +215,8 @@ def _apply_sample(
     good = sample.quality == "good"
     value = Decimal(sample.value)
     limit_value = Decimal(limit.value)
-    above = good and value > limit_value
-    normal = good and value <= limit_value
+    above = good and (value >= limit_value if inclusive else value > limit_value)
+    normal = good and not above
 
     if not above:
         state.high_since = None

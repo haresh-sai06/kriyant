@@ -1,5 +1,6 @@
 """Database-backed sessions shared by the API and the four domain services."""
 from collections import deque
+from os import environ
 from hashlib import sha256
 from secrets import token_urlsafe
 from threading import Lock
@@ -16,9 +17,36 @@ from app.config import get_settings
 from app.database import get_db
 from app.models import Account, LoginSession
 
+import json
+from app import public_demo
+
+SUBJECTS = json.loads(environ.get("KRIYANT_SUBJECTS", "{}"))
+HOSTED = environ.get("RENDER") == "true"
+INTEGRATED = HOSTED or bool(SUBJECTS)
+if HOSTED and not SUBJECTS:
+    # The hosted demo uses the existing provisioned roster for Site 1 only.
+    # Additional sites or accounts require explicit membership mappings.
+    slots = {"supervisor": iter(["shift-lead-a", "shift-lead-b"]),
+             "operator": iter(["meena"]), "technician": iter(["ravi"])}
+    for entry in json.loads(environ.get("INITIAL_ACCOUNTS") or "[]"):
+        member = next(slots.get(entry["role"], iter(())), None)
+        if member:
+            SUBJECTS[entry["email"].strip().lower()] = member
+    if not SUBJECTS:
+        raise RuntimeError("Hosted operations require an explicit subject map or initial accounts.")
+LOCAL_OPEN = not INTEGRATED and environ.get("KRIYANT_LOCAL_OPEN") == "1"
+PUBLIC_DEMO = INTEGRATED and (HOSTED or environ.get("PUBLIC_DEMO") == "1")
+DEMO_TOKEN = "preview-" + token_urlsafe(32)
+COOKIE_PATH = "/" if INTEGRATED else "/api"
+
+
+def subject(user):
+    if public_demo.active.get():
+        return "meena"
+    return SUBJECTS.get((user.email or "").strip().lower(), "")
 router = APIRouter(prefix="/api/auth")
 hasher = PasswordHasher()
-COOKIE = "kriyant_session"
+COOKIE = "kriyant_dev_session" if INTEGRATED else "kriyant_session"
 LIFETIME = 8 * 3600
 attempts: deque[float] = deque()
 lock = Lock()
@@ -46,22 +74,40 @@ def digest(token: str) -> str:
 
 def current_user(request: Request, db: Session = Depends(get_db)) -> Account:
     check_origin(request)
+    if public_demo.active.get():
+        return Account(email=public_demo.EMAIL, role="operator", name="Demo visitor")
+    if LOCAL_OPEN:
+        if not request.client or request.client.host not in {"127.0.0.1", "::1"} or request.url.hostname not in {"localhost","127.0.0.1","::1"}:
+            raise HTTPException(403, "Local workspace only.")
+        return Account(name="Local workspace", role="local")
     token = request.cookies.get(COOKIE)
     user = token and db.scalar(select(Account).join(LoginSession).where(
         LoginSession.digest == digest(token), LoginSession.expires > int(time())))
     if not user:
         raise HTTPException(401, "Sign in to continue.")
+    if INTEGRATED:
+        from app.scope import bind_scope
+        bind_scope(db, user, subject(user))
     return user
 
 
 def supervisor(user: Account = Depends(current_user)) -> Account:
-    if user.role != "supervisor":
+    if not LOCAL_OPEN and user.role != "supervisor":
         raise HTTPException(403, "Supervisor access required.")
     return user
 
 
 def identity(user: Account) -> dict[str, str]:
-    return {"email": user.email, "name": user.name, "role": user.role}
+    extra = {}
+    if public_demo.active.get():
+        extra = {"subject": "meena", "site": "site-1", "line": "L1", "preview": True}
+    elif INTEGRATED:
+        from app.database import SessionLocal
+        from app.scope import bind_scope
+        with SessionLocal() as db:
+            bind_scope(db, user, subject(user))
+            extra = {"subject": subject(user), "site": db.info["scope"][2], "line": db.info["scope"][3]}
+    return {**extra, "email": user.email, "name": user.name, "role": user.role}
 
 
 def verify(user: Account | None, password: str):
@@ -91,13 +137,21 @@ def start_session(user: Account, request: Request, response: Response, db: Sessi
     db.add(LoginSession(email=user.email, digest=digest(token), expires=now + LIFETIME))
     db.commit()
     response.set_cookie(COOKIE, token, max_age=LIFETIME, httponly=True, samesite="strict",
-                        secure=request.url.scheme == "https", path="/api")
+                        secure=request.url.scheme == "https", path=COOKIE_PATH)
     response.headers["Cache-Control"] = "no-store"
     return identity(user)
 
 
 @router.post("/login", dependencies=[Depends(check_origin)])
 def login(body: Login, request: Request, response: Response, db: Session = Depends(get_db)):
+    if PUBLIC_DEMO and body.email.strip().lower() == public_demo.EMAIL:
+        if body.password.get_secret_value() != public_demo.PASSWORD:
+            raise HTTPException(401, "Email or password is incorrect.")
+        response.set_cookie(COOKIE, DEMO_TOKEN, max_age=LIFETIME, httponly=True,
+                            secure=HOSTED or request.url.scheme == "https", samesite="strict", path="/")
+        response.headers["Cache-Control"] = "no-store"
+        return {"name": "Demo visitor", "email": public_demo.EMAIL, "role": "operator",
+                "subject": "meena", "site": "site-1", "line": "L1", "preview": True}
     user = db.get(Account, body.email.strip().lower())
     verify(user, body.password.get_secret_value())
     return start_session(user, request, response, db)
@@ -123,5 +177,5 @@ def change_password(body: ChangePassword, request: Request, response: Response,
 def logout(request: Request, response: Response, db: Session = Depends(get_db)):
     db.execute(delete(LoginSession).where(LoginSession.digest == digest(request.cookies.get(COOKIE, ""))))
     db.commit()
-    response.delete_cookie(COOKIE, path="/api")
+    response.delete_cookie(COOKIE, path=COOKIE_PATH)
     return {"signed_out": True}

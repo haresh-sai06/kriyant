@@ -37,4 +37,5 @@ pnpm-debug.log*
 *.sqlite3
 .DS_Store
 Thumbs.db
-frontend/tsconfig.tsbuildinfo
+
+*.tsbuildinfo

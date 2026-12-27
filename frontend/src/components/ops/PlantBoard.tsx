@@ -528,5 +528,3 @@ export function PlantBoard({ mode }: { mode: Mode }) {
     </div>
   );
 }
-
-

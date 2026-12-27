@@ -20,7 +20,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[1]
-_BACKEND = _ROOT / "backend"
+_BACKEND = _ROOT
 for _path in (str(_ROOT), str(_BACKEND)):
     if _path not in sys.path:
         sys.path.insert(0, _path)

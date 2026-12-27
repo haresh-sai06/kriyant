@@ -6,7 +6,7 @@ import httpx
 from app import auth
 from fastapi import Depends, APIRouter, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from app.main import lifespan, limit_live_ai_requests, settings
+from app.main import register_v1, lifespan, limit_live_ai_requests, settings
 from app.routes import agent, experience, machine, process, workspace
 
 
@@ -45,14 +45,16 @@ async def gateway_lifespan(app: FastAPI):
 
 
 gateway = FastAPI(title="Kriyant API Gateway", lifespan=gateway_lifespan)
-gateway.include_router(auth.router)
+if not auth.LOCAL_OPEN:
+    gateway.include_router(auth.router)
 gateway.include_router(workspace.router)
+register_v1(gateway)
 gateway.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
     allow_credentials=True,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "Authorization", "X-Demo-User", "Idempotency-Key"],
 )
 
 

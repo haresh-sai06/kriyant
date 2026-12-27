@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { AlertPlayback } from "@/components/AlertPlayback";
 import { usePersona } from "@/components/ops/OpsChrome";
 import { liveGet, livePost } from "@/lib/ops/client";
 import { plantZone } from "@/lib/ops/machine";
@@ -163,7 +164,7 @@ export function HandoverDesk() {
                     <span className={styles.mono}> {incidentId}</span>
                     <span> · owner {frozen?.ownerId || "none"} · {frozen?.state || row?.state}</span>
                     {row?.alerts[0]?.summary.ta && <p className={styles.alertText} lang="ta">{row.alerts[0].summary.ta}</p>}
-                    {row?.alerts[0]?.summary.en && <p className={styles.alertText} lang="en">{row.alerts[0].summary.en}</p>}
+                    {row?.alerts[0]?.summary.en && <><p className={styles.alertText} lang="en">{row.alerts[0].summary.en}</p><AlertPlayback message={row.alerts[0].summary.en} /></>}
                   </li>
                 );
               })}
