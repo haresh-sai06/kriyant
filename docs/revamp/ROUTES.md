@@ -2,6 +2,8 @@
 
 Checkout `2b939ab` (tree identical to `fae3945`). Source of truth is the files named here, not `docs/ops/BOUNDARIES.md`. That older note says `/` is Studio and that `/ops` does not exist. Both statements are false in this tree.
 
+Phase 01 re-checked this map on 2026-12-27 at `ada550c`. That commit adds only `docs/revamp`. `git diff fae3945 HEAD -- . ':(exclude)docs/revamp'` is empty. No route, shell, or client changed. The sections below still describe the product tree.
+
 ## After login, and on org switch
 
 Signed out: `SessionGate` (`frontend/src/components/Session.tsx`) shows the sign-in form. `EnterpriseShell` is not mounted. Registration is offered only when `GET /api/auth/options` returns `registration: true`, which the API does for a loopback workstation that is not integrated (`backend/app/auth.py`).
