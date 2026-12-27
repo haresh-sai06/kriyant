@@ -1,0 +1,159 @@
+# Missing contracts and baseline gaps
+
+Phase 00 records these. It does not fix them. Each item is a contract the spatial work cannot invent. Priority is what would make a later screen lie, or merge two sources, if it shipped on today's code.
+
+Provenance labels: **code** means read from this checkout. **runtime** means a command in this session. No item below was inferred from a screenshot.
+
+## P0 — Do not merge these
+
+### G1. Three incident stores
+
+- **Need:** One `IncidentLink` per source, with org or site scope, opaque id, and status. No string match on `M-12` / `M12` / a display label.
+- **Enterprise:** `EnterpriseIncident` from `collect` (live rule) or from `evaluate_and_persist_forecast` (drift). Client: home `PATCH /v1/enterprise/incidents/{id}` and `/operations` `patchIncident`. Permission `incidents:manage`.
+- **Studio:** public `Incident` from `open_incident_and_ticket_idempotent`. Client: `/process`. Permission: Studio session; resolve uses the supervisor body the workspace sends. Router **absent** when `INTEGRATED` (runtime OpenAPI check).
+- **Operations:** v1 `Incident` from `worker.excursion` or `integration.dispatch`. Client: `/incidents`. Permission: v1 membership role. `triage.test.ts` asserts a client flag cannot grant close or assign.
+- **Failure if ignored:** Acknowledging one list would be treated as acknowledging another. Home already links `/?view=incidents` to `/operations`, which is a second enterprise list, not `/incidents`.
+- **Acceptance:** Org A cannot resolve an incident id from org B. Studio `M-12` does not open or close v1 `M12`. A test loads both and shows two links.
+
+### G2. Three handover stores
+
+- **Enterprise:** `POST /v1/enterprise/handovers` from `/operations`, permission `handovers:create`.
+- **Studio:** `POST /api/handovers` from `/process`. Unmounted when integrated.
+- **Operations:** `POST /v1/handovers` from `/handover`.
+- **Code:** `docs/live-workspaces.md` says the quick enterprise form is for a single-site workspace and that multi-site callers must pass `site_id`. The v1 form uses the persona's membership site.
+- **Failure if ignored:** Publishing one handover would be shown as the shift record of another system.
+- **Acceptance:** A spatial handover control calls exactly one of these handlers, and the other two stay available at their URLs.
+
+### G3. No shared machine identity
+
+- **Enterprise live asset:** id from `new_id("asset")` at connect. External key is `properties_json.external_id`. Org id is required.
+- **Enterprise graph / factory:** `KGNode.id` for `node_type=asset`. Health and RUL may have been overwritten by the predictive function.
+- **Studio:** `machines.id` such as `M-12`.
+- **Operations:** `assets.id` UUID, `assets.code` `M12` in the seed. Site and line come from membership.
+- **Bridge that does exist:** `integration.asset_key` maps only Studio `M-12` to `ops.ASSET_M12_ID`, and only when a Studio job runs integrated. `OPS_STUDIO_BRIDGE` is a second bridge, default off, `liveStudioBridgeConnected` hard-coded false (`backend/app/v1/ops/studio.py`). Runtime this shell: `bridge_mode off`.
+- **Failure if ignored:** Factory mesh positions or health would be described as the home live reading.
+- **Acceptance:** Adapters refuse to join on label. Cross-links without a stored mapping go to the other workspace with no id attached.
+
+### G4. Tickets are not forecasts and not connections
+
+- **Draft SAP:** `evaluate_and_persist_forecast` inserts `SAPNotification` with `status=draft` and `sync_status=pending`. That is not delivery.
+- **Studio demo ticket:** `DemoTicket` from the Studio worker.
+- **v1 ticket:** outbox, optionally mock ERP. Advisory `opens_ticket=False`.
+- **Browser flush:** integrations page `POST` to the edge gateway `/sync/flush` can push a batch into enterprise ingest, which then runs the forecast function. The edge route has no session check in `edge_gateway/main.py`. The page sends JSON `{enabled}` while `OutageRequest` requires `active`.
+- **Failure if ignored:** A connected gateway, a draft notification, or a forecast severity would be shown as an open ticket or a running motor.
+- **Acceptance:** Each badge names its source status. Flush and outage stay on the integrations page until a phase owns that client.
+
+## P1 — Truthful display is blocked by these
+
+### G5. Predictive limits are invented when a node has none
+
+- **Code:** `DEFAULT_SIGNAL_LIMITS` in `backend/app/enterprise/predictive.py`. Unknown signals use nominal 50, warning 75, critical 95. The result can change `KGNode.status` to `critical`, `high`, or `warning`, write a draft SAP note, and open an `EnterpriseIncident`.
+- **Conflict:** `SAFETY_INVARIANTS` in `enterprise/auth.py` say thresholds must come from approved specifications. The live rule path does ask the user for a threshold. The forecast path does not.
+- **Owner:** enterprise predictive module. Permission is whoever can post `/v1/enterprise/ingest/batches` or whoever runs seed.
+- **Failure:** A spatial inspector would color a machine in alarm from a fallback number.
+- **Acceptance:** Missing limits render as limits unavailable. No severity, no draft, no incident from the fallback table. A test fixture has a signal with no limit document.
+
+### G6. `KGNode.status` means two different things
+
+- **Live `collect`:** `online` if a current sample was seen, else `unknown`. Connector `connected` / `offline` is separate.
+- **Forecast:** `status` becomes the severity word, or `nominal`.
+- **Failure:** "Online" would be read as running, and "warning" would be read as the connection.
+- **Acceptance:** Display model has independent connection, operating mode, monitor state, and severity. A stale sample cannot stay green. An open incident stays visible when the feed drops.
+
+### G7. Positions are not surveyed
+
+- **Code:** `live.connect` sets `pos_x = (count % 5) * 5` and `pos_z = (count // 5) * 5`.
+- **Failure:** A factory stage would present that grid as the plant layout, or draw rulers on it.
+- **Acceptance:** Unsurveyed slots are marked as layout, or the stage refuses to draw a floor plan. Picture 01's rulers stay out until a survey exists.
+
+### G8. Time bases and refresh disagree
+
+| Source | Timestamp | Client refresh |
+| --- | --- | --- |
+| Enterprise live | Unix seconds on `feed.latest.ts`. Chart uses the same. `recorded_at` is the source time | Server loop about 2 s. Browser 2500 ms |
+| Enterprise batch | ISO timestamp, or server time if parse fails | On each batch, not a poll |
+| Studio readings | Aware datetime on `SensorReading` | Workspace load, not the live poll |
+| v1 samples | `observed_at` plus `sample_extensions.received_at` | Operations snapshot backoff from 2 s to 30 s |
+| Enterprise session | n/a | Provider rechecks session every 60 s |
+
+- **Failure:** A spatial camera or health color would move on telemetry refresh, or treat a receipt time as the sample time.
+- **Acceptance:** Adapters keep source time, receipt time, unit, quality, and cadence. Epoch seconds and ISO strings compare equal. Zero and negative values stay. Missing time is not fresh.
+
+### G9. IT host discovery is down in this environment
+
+- **Request:** `GET /v1/enterprise/live/discover/host` with a connector-manager session, workstation or `local_dev`, industry `it`.
+- **Response this session:** HTTP 503. Body is the probe error "No fresh readings…". Test `test_live_pipeline.py::test_pipeline[it-host]` then raises `KeyError: 0`.
+- **Cause:** `sources._read` imports `psutil`. `/tmp/kriyant-venv` has no `psutil` (`ModuleNotFoundError`). Not a product edit.
+- **Owner:** enterprise sources. Permission `connectors:manage`.
+- **Failure:** The IT empty state is indistinguishable from a broken dependency unless the 503 is shown as unavailable.
+- **Acceptance:** With `psutil` installed, discover returns hostname, CPU, and memory, quality implicit in a successful read. Without it, the UI says the host reader is unavailable and does not fall through to the manufacturing simulator.
+
+### G10. Operations HTTP intake is closed
+
+- **Request:** `POST /v1/ops/telemetry/batches`.
+- **Response when `OPS_MACHINE_INTAKE` is unset:** 403 `dependency_offline` (`docs/ops/CONTRACTS.md` and `ingest.intake_enabled`). This shell printed intake false.
+- **Owner:** operations ingest. Permission: machine-client bearer, not a persona.
+- **Acceptance:** Spatial code does not post this route and does not synthesize samples to replace it.
+
+### G11. Default workstation does not run the evaluators that the UI text names
+
+- **Code:** `run_enterprise.py` does not start `app.worker` or `worker.main`. `embedded_worker` default false. Integrated `worker.main.run_once` skips `evaluate_excursions`.
+- **Failure:** Approving a Studio rule, or expecting a v1 incident from the seed sample `EVT-S12-002` (value 8.1 against limit 7.5), does nothing until the matching worker is started. The seed sample is historical, not a live breach by itself.
+- **Acceptance:** The UI names which worker is required. It does not show a new incident that the worker did not write.
+
+### G12. v1 client can replace a failed network call with mocks
+
+- **Code:** `v1Api.ts` uses `mockDispatch` when `NEXT_PUBLIC_USE_MOCKS=true` or when `fetch` throws. HTTP 4xx/5xx do not. `ops/client.ts` does not.
+- **Failure:** `/incidents` could show fictional incidents while labeled as a network failure only in the banner.
+- **Acceptance:** Spatial views do not import `v1Api` mocks. An offline operations page stays empty or explicitly offline, matching the ops client.
+
+### G13. Empty enterprise agent list is replaced
+
+- **Code:** `fetchAgents` returns `AGENT_REGISTRY` with `source: "OFFLINE"` when the request fails or the array is empty.
+- **Failure:** Agent Studio would show a full roster that the API did not return.
+- **Acceptance:** Offline or empty stays empty, with the source flag visible.
+
+## P2 — Drift, measurement, and access
+
+### G14. Older docs disagree with this tree
+
+- `docs/ops/BOUNDARIES.md`: `/` is Studio; `/ops` does not exist; compose API is the gateway. This tree's `/` is enterprise home, `/ops` exists, and `docker-compose.yml` runs `uvicorn app.main:app`.
+- `docs/ops/RUNBOOK.md` worker commands still match `backend/worker` once `PYTHONPATH` is set. Its compose-gateway sentence does not match `docker-compose.yml`.
+- `docs/ops/SHYAM-HANDOFF.md` is right about the fixture bridge being off. It does not describe `integration.dispatch`, which is a different, integrated-only path.
+
+### G15. Ribbon height and themed screenshots were not measured
+
+- **Missing:** Expanded and collapsed header height at 1440×900, and screenshots of signed-out, empty org, manufacturing, IT, Operations, incident, handover, and denied.
+- **Why:** Nothing was listening on `:3000` or `:8000`. `check_layout.py` and `smoke_live.py` create accounts. They were not run. CSS-only estimates are in `BASELINE.md`.
+- **Acceptance for a later UI phase:** Measure the live header. Do not hide primary actions under a dock. Compare the same org, theme, and viewport.
+
+### G16. Theme accent is not the teal token
+
+- **Code:** `--teal: #006e65` exists. `workspace.css` sets `--accent` to `var(--ink)` for light and dark after `enterprise.css`.
+- **Failure:** A new layer that copies the suggested mint palette, or that assumes the ribbon is teal, will not match the current chrome.
+- **Acceptance:** Use the cascaded variables. Check contrast on the real header, not on an unused token.
+
+### G17. Dual ribbon
+
+- **Code:** Ops and Studio pages mount `Ribbon` inside a page that already has `EnterpriseRibbon`.
+- **Failure:** Two navigations, two refresh actions, and the Studio workflow links (`/agent`, `/process#handover`) appear under Operations.
+- **Acceptance:** A later phase does not add a third bar. Removing the inner ribbon is out of scope until a phase is told to touch those pages.
+
+### G18. Direct browser calls to the edge gateway
+
+- **Request from** `frontend/src/app/integrations/page.tsx`: `POST http://127.0.0.1:8040/simulate-outage` with `{enabled}` and `POST /sync/flush`.
+- **Handler:** `OutageRequest.active` and `sync_worker.flush`, no enterprise session in the handler file.
+- **Runtime:** Gateway was not started. The body mismatch was not executed.
+- **Acceptance:** Do not add another browser-to-gateway write. A phase that touches integrations should show the 422 or the unauthenticated success honestly rather than treating flush as org-scoped ingest.
+
+### G19. No spatial presentation switch yet
+
+Expected. Phase 02 introduces it, default off. Until then there is no second poller. Do not add a flag in a later phase that leaves the classic poller running beside a new one.
+
+## Not gaps
+
+- Live connect, rules, pause, and members exist under `/v1/enterprise/live` and are what home calls.
+- Factory `fetchMachines`, `fetchKnowledgeGraph`, and `fetchBlastRadius` exist under `/v1/enterprise`.
+- `/overview`, `/agent`, `/machine`, `/experience`, `/process`, `/ops/**`, `/incidents`, and `/handover` still exist.
+- `backend/app/integration.py` is a real bridge. It is not "missing", and it is not "connected" for the default workstation or for `OPS_STUDIO_BRIDGE`.
+- Workers resolve to `backend/worker` from the launcher cwd, the runbook cwd, and a backend-only `PYTHONPATH`. Root `worker/` is a package shim.
