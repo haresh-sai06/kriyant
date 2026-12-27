@@ -22,6 +22,9 @@ from app.v1.errors import V1Error, v1_error_response
 from app.v1.routes_access_shifts import router as v1_access_shifts_router
 from app.v1.routes_handovers import router as v1_handovers_router
 from app.v1.routes_incidents import router as v1_incidents_router
+from app.enterprise import enterprise_router
+from app.enterprise.seed import seed_enterprise_data
+from app.enterprise.terminal import router as enterprise_terminal_router
 from app.v1.store import init_v1
 from app.worker import run_worker_loop
 
@@ -44,8 +47,9 @@ def run_operations(stop: Event):
 async def lifespan(_app: FastAPI):
     init_db()
     init_v1()
-    if not auth.LOCAL_OPEN:
-        with SessionLocal() as db:
+    with SessionLocal() as db:
+        seed_enterprise_data(db)
+        if not auth.LOCAL_OPEN:
             seed_demo_data(db)
             bootstrap_accounts(db)
     if not get_settings().embedded_worker:
@@ -120,7 +124,7 @@ async def handle_v1_error(request: Request, exc: V1Error):
 
 
 async def handle_validation_error(request: Request, exc: RequestValidationError):
-    if request.url.path.startswith("/v1"):
+    if request.url.path.startswith("/v1") and not request.url.path.startswith("/v1/enterprise"):
         return v1_error_response(request, V1Error(422, "invalid", "Invalid fields."))
     return await request_validation_exception_handler(request, exc)
 
@@ -134,6 +138,8 @@ def register_v1(target: FastAPI):
 
 
 register_v1(app)
+app.include_router(enterprise_router)
+app.include_router(enterprise_terminal_router)
 if not auth.LOCAL_OPEN:
     app.include_router(auth.router)
 app.include_router(workspace.router)
