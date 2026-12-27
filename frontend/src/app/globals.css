@@ -310,12 +310,7 @@ dialog p { margin:8px 0; }
 }
 
 
-.ops[data-ops-persona] {
-  --canvas:var(--bg); --ink:var(--text); --ops-canvas:var(--bg); --ops-surface:var(--panel);
-  --ops-ink:var(--text); --ops-secondary:var(--muted); --ops-border:var(--border);
-  --ops-accent:var(--text); --ops-accent-ink:var(--panel);
-  font:inherit; background:var(--bg); color:var(--text); overflow-wrap:anywhere;
-}
+.ops[data-ops-persona] { overflow-wrap:anywhere; }
 .ops[data-ops-persona] main { max-width:1440px; margin:auto; }
 .ops[data-ops-persona] input[type=checkbox] { width:18px; min-height:18px; accent-color:var(--text); }
 .ops[data-ops-persona] :is(.ops-section,.ops-group,.ops-cards li,.ops-table) { border:1px solid var(--border); }

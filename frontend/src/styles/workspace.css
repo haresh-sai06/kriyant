@@ -6,7 +6,7 @@
   --accent:var(--ink); --accent-ink:var(--tile); --accent-hover:var(--ink-secondary);
   --accent-soft:var(--tile-subtle); --accent-border:var(--rule-strong);
 }
-.kr-header,.kr { font:14px/1.5 Inter,"Segoe UI",sans-serif; letter-spacing:-.012em; color:var(--ink); }
+.kr-header,.kr { font:14px/1.5 var(--font-sans); letter-spacing:-.012em; color:var(--ink); }
 .kr-header { position:relative; z-index:30; border-bottom:1px solid var(--rule); background:var(--tile); }
 .kr-bar,.kr-brand,.kr-tools,.kr-header button,.kr a,.kr button,.kr-title,.kr-actions,.kr-top,.kr-top>div,.kr article,.kr-chart footer,.kr-title span {
   display:flex; align-items:center; gap:8px;
@@ -18,7 +18,7 @@
 .kr-tools>div { position:relative; }
 .kr-header button,.kr-header select,.kr button,.kr .solid {
   background:none; color:inherit; padding:8px 10px; border:1px solid transparent; border-radius:7px;
-  min-height:35px; width:auto; font:550 13px/1.3 Inter,"Segoe UI",sans-serif; justify-content:center;
+  min-height:35px; width:auto; font:550 13px/1.3 var(--font-sans); justify-content:center;
 }
 .kr-header select { max-width:24vw; text-overflow:ellipsis; }
 .kr-header button:hover,.kr-header select:hover,.kr button:hover { background:var(--tile-subtle); }
@@ -99,7 +99,8 @@
 }
 
 /* Application ribbon. Each tab has its own set of command groups. */
-.kr-header { --kr-inset:clamp(12px,2vw,44px); min-width:0; max-width:100vw; }
+.ent-shell { --kr-inset:clamp(12px,2vw,44px); }
+.kr-header { min-width:0; max-width:100vw; }
 .kr-bar { background:var(--paper); }
 .kr-tabbar,.kr-tabbar nav,.kr-tabbar nav a,.kr-commands,.kr-commands>div>div,
 .kr-commands a,.kr-commands button { display:flex; align-items:center; }
@@ -145,8 +146,8 @@
 @media(max-width:610px){ .kr-tools {justify-content:space-between} }
 .kr-model { display:flex; align-items:center; gap:16px; padding:10px 26px; border-bottom:1px solid var(--rule-subtle); }
 
-.kr-secondary.studio { position:static; min-width:0; max-width:100%; }
-.kr-secondary.studio .kr-context { display:inline-flex; align-items:center; gap:8px; padding:9px 20px; font-size:12px; }
+.kr-secondary.studio { position:static; min-width:0; max-width:100%; background:var(--tile); border-color:var(--rule); }
+.kr-secondary.studio .kr-context { display:inline-flex; align-items:center; gap:8px; padding:9px var(--kr-inset); font-size:12px; color:var(--muted); }
 .kr-secondary.studio .ribbon { overflow-x:auto; }
 .ent-header>div,.ent-panel-head>div,.ent-eyebrow>span { min-width:0; max-width:100%; }
 .ent-eyebrow { display:flex; flex-wrap:wrap; overflow-wrap:anywhere; }
