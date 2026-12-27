@@ -102,7 +102,7 @@ export default function HomePage() {
   const lowestRulMachine = machines.find((m) => m.rul_hours === lowestRul);
   const openIncidents = incidents.filter((i) => i.status !== "resolved").length;
   const sapDrafts = predictions.filter((p) => p.sap_draft_id).length;
-  const totalBuffered = gateways.reduce((acc, g) => acc + g.buffer.buffered_rows, 0);
+  const totalBuffered = gateways.reduce((acc, g) => acc + (g.buffer?.buffered_rows ?? 0), 0);
 
   async function handleVoiceSubmit(e: React.FormEvent) {
     e.preventDefault();
