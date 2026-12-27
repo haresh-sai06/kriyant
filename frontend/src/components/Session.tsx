@@ -25,6 +25,15 @@ export function SessionGate({children}:{children:ReactNode}) {
   return <AuthenticatedSession>{children}</AuthenticatedSession>;
 }
 
+/** Provides a non-blocking session context so legacy /ops/* routes never crash during SSR/prerender under EnterpriseShell. */
+export function LocalSessionProvider({children}:{children:ReactNode}) {
+  return (
+    <Session.Provider value={{email:"local@kriyant.dev",name:"Local workspace",role:"supervisor",subject:"shift-lead-a",site:"Site 1"}}>
+      {children}
+    </Session.Provider>
+  );
+}
+
 function AuthenticatedSession({children}:{children:ReactNode}) {
   const [user,setUser]=useState<User|null>(null);
   const [loading,setLoading]=useState(true);

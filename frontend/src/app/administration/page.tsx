@@ -40,6 +40,16 @@ const SAFETY_INVARIANTS = [
   },
 ] as const;
 
+function formatAuditDetails(details: unknown): string {
+  if (typeof details === "string") return details;
+  if (details == null) return "";
+  try {
+    return JSON.stringify(details);
+  } catch {
+    return String(details);
+  }
+}
+
 export default function AdministrationPage() {
   const { activeOrg, session, devRole } = useEnterprise();
   const [roles, setRoles] = useState<RoleRecord[]>(DEMO_ROLES);
@@ -103,11 +113,12 @@ export default function AdministrationPage() {
     if (outcomeFilter !== "all" && entry.outcome !== outcomeFilter) return false;
     const q = auditFilter.trim().toLowerCase();
     if (!q) return true;
+    const detailText = formatAuditDetails(entry.details).toLowerCase();
     return (
-      entry.actor.toLowerCase().includes(q) ||
-      entry.action.toLowerCase().includes(q) ||
-      entry.resource.toLowerCase().includes(q) ||
-      entry.details.toLowerCase().includes(q)
+      String(entry.actor ?? "").toLowerCase().includes(q) ||
+      String(entry.action ?? "").toLowerCase().includes(q) ||
+      String(entry.resource ?? "").toLowerCase().includes(q) ||
+      detailText.includes(q)
     );
   });
 
@@ -354,8 +365,8 @@ export default function AdministrationPage() {
             <tbody>
               {filteredAudit.map((entry) => (
                 <tr key={entry.id}>
-                  <td className="ent-mono ent-xs ent-nowrap">
-                    {new Date(entry.timestamp).toLocaleString()}
+                  <td className="ent-mono ent-xs ent-nowrap" suppressHydrationWarning>
+                    {entry.timestamp ? new Date(entry.timestamp).toLocaleString() : "—"}
                   </td>
                   <td className="ent-mono ent-xs" style={{ fontWeight: 600 }}>{entry.actor}</td>
                   <td><span className="ent-badge">{entry.role}</span></td>
@@ -374,7 +385,7 @@ export default function AdministrationPage() {
                       {entry.outcome}
                     </span>
                   </td>
-                  <td className="ent-xs ent-muted">{entry.details}</td>
+                  <td className="ent-xs ent-muted">{formatAuditDetails(entry.details)}</td>
                 </tr>
               ))}
             </tbody>

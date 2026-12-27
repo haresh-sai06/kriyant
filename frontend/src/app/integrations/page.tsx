@@ -84,20 +84,37 @@ export default function IntegrationsPage() {
     setNotice(null);
     try {
       const res = await enterpriseApi.discoverConnector(conn.id);
-      if (res.signals?.length) {
-        setSignals((prev) => [
-          ...res.signals.map((s) => ({
+      const rawSignals = res.signals ?? [];
+      const rawAssets = (res.discovered_assets ?? res.assets ?? []) as Array<Record<string, unknown>>;
+      const expanded: SignalRow[] = [
+        ...rawSignals.map((s) => ({
+          connector: conn.name,
+          protocol: conn.protocol,
+          signal: s.name,
+          address: s.address ?? "auto",
+          unit: s.unit,
+          asset: "DISCOVERED",
+          mode: "read-only",
+        })),
+        ...rawAssets.flatMap((a) => {
+          const assetId = String(a.asset_id ?? a.code ?? a.id ?? "DISCOVERED");
+          const sigs = Array.isArray(a.signals) ? (a.signals as Array<Record<string, unknown>>) : [];
+          return sigs.map((s) => ({
             connector: conn.name,
             protocol: conn.protocol,
-            signal: s.name,
-            address: s.address ?? "auto",
-            unit: s.unit,
-            asset: "DISCOVERED",
+            signal: String(s.name ?? s.signal_name ?? "signal"),
+            address: String(s.address ?? s.register ?? "auto"),
+            unit: String(s.unit ?? ""),
+            asset: assetId,
             mode: "read-only",
-          })),
-          ...prev,
-        ]);
-        setNotice(`Discovered ${res.signals.length} signal(s) from ${conn.name}.`);
+          }));
+        }),
+      ];
+      if (expanded.length) {
+        setSignals((prev) => [...expanded, ...prev]);
+        setNotice(`Discovered ${expanded.length} signal(s) from ${conn.name}.`);
+      } else {
+        setNotice(`[${conn.name}] Discovery succeeded (${rawAssets.length} asset(s), read-only).`);
       }
     } catch {
       setNotice(`[${conn.name}] Discovery preview returned ${conn.signals_mapped} cached tags (read-only).`);
@@ -107,7 +124,8 @@ export default function IntegrationsPage() {
   }
 
   async function simulateOutage(gw: EdgeGateway) {
-    const nextState = !gw.buffer.outage_simulated;
+    const currentOutage = gw.buffer?.outage_simulated ?? false;
+    const nextState = !currentOutage;
     try {
       await fetch(`${EDGE_BASE}/simulate-outage`, {
         method: "POST",
@@ -119,19 +137,25 @@ export default function IntegrationsPage() {
       setNotice(`Updated local buffer visualizer for ${gw.name} (${nextState ? "OUTAGE SIMULATED" : "ONLINE"}).`);
     }
     setGateways((prev) =>
-      prev.map((item) =>
-        item.id === gw.id
-          ? {
-              ...item,
-              status: nextState ? "buffered" : "online",
-              buffer: {
-                ...item.buffer,
-                outage_simulated: nextState,
-                buffered_rows: nextState ? item.buffer.buffered_rows + 128 : item.buffer.buffered_rows,
-              },
-            }
-          : item
-      )
+      prev.map((item) => {
+        if (item.id !== gw.id) return item;
+        const buf = item.buffer ?? {
+          engine: "SQLite WAL",
+          buffered_rows: 0,
+          max_rows: 50000,
+          disk_mb: 0,
+          outage_simulated: false,
+        };
+        return {
+          ...item,
+          status: nextState ? "buffered" : "online",
+          buffer: {
+            ...buf,
+            outage_simulated: nextState,
+            buffered_rows: nextState ? buf.buffered_rows + 128 : buf.buffered_rows,
+          },
+        };
+      })
     );
   }
 
@@ -143,16 +167,22 @@ export default function IntegrationsPage() {
       setNotice(`Flushed local preview buffer on ${gw.name} (start Edge Gateway :8040 for live WAN replay).`);
     }
     setGateways((prev) =>
-      prev.map((item) =>
-        item.id === gw.id
-          ? {
-              ...item,
-              status: "online",
-              last_sync_at: new Date().toISOString(),
-              buffer: { ...item.buffer, outage_simulated: false, buffered_rows: 0 },
-            }
-          : item
-      )
+      prev.map((item) => {
+        if (item.id !== gw.id) return item;
+        const buf = item.buffer ?? {
+          engine: "SQLite WAL",
+          buffered_rows: 0,
+          max_rows: 50000,
+          disk_mb: 0,
+          outage_simulated: false,
+        };
+        return {
+          ...item,
+          status: "online",
+          last_sync_at: new Date().toISOString(),
+          buffer: { ...buf, outage_simulated: false, buffered_rows: 0 },
+        };
+      })
     );
   }
 
@@ -186,7 +216,14 @@ export default function IntegrationsPage() {
       {/* Edge Gateway Fleet Cards & SQLite WAL Buffer Visualizer */}
       <section id="gateways" className="ent-cols-2">
         {gateways.map((gw) => {
-          const pct = Math.min(100, (gw.buffer.buffered_rows / Math.max(1, gw.buffer.max_rows)) * 100);
+          const buf = gw.buffer ?? {
+            engine: "SQLite WAL",
+            buffered_rows: 0,
+            max_rows: 50000,
+            disk_mb: 0,
+            outage_simulated: false,
+          };
+          const pct = Math.min(100, (buf.buffered_rows / Math.max(1, buf.max_rows)) * 100);
           const statusTone = gw.status === "online" ? "ok" : gw.status === "buffered" ? "warn" : "crit";
           return (
             <div key={gw.id} className="ent-panel ent-stack">
@@ -218,7 +255,7 @@ export default function IntegrationsPage() {
                 <div style={{ padding: "10px 12px", background: "var(--paper-elev)", border: "1px solid var(--rule-subtle)", borderRadius: "var(--r-sm)" }}>
                   <div className="ent-label">WAL Disk</div>
                   <div className="ent-mono" style={{ fontSize: 16, fontWeight: 650, marginTop: 4 }}>
-                    {gw.buffer.disk_mb} MB
+                    {buf.disk_mb} MB
                   </div>
                 </div>
               </div>
@@ -235,26 +272,26 @@ export default function IntegrationsPage() {
               >
                 <div className="ent-between ent-xs ent-mono" style={{ marginBottom: 6 }}>
                   <span className="ent-row" style={{ gap: 6 }}>
-                    <Database size={12} /> {gw.buffer.engine} Offline Ring-Buffer
+                    <Database size={12} /> {buf.engine} Offline Ring-Buffer
                   </span>
                   <span>
-                    {gw.buffer.buffered_rows.toLocaleString()} / {gw.buffer.max_rows.toLocaleString()} rows
+                    {buf.buffered_rows.toLocaleString()} / {buf.max_rows.toLocaleString()} rows
                   </span>
                 </div>
                 <div className="ent-meter" style={{ height: 8 }}>
                   <div
-                    className={`ent-meter-fill ${gw.buffer.outage_simulated ? "warn" : pct > 5 ? "accent" : "ok"}`}
-                    style={{ width: `${Math.max(gw.buffer.buffered_rows > 0 ? 3 : 0, pct)}%` }}
+                    className={`ent-meter-fill ${buf.outage_simulated ? "warn" : pct > 5 ? "accent" : "ok"}`}
+                    style={{ width: `${Math.max(buf.buffered_rows > 0 ? 3 : 0, pct)}%` }}
                   />
                 </div>
                 <div className="ent-between" style={{ marginTop: 10 }}>
                   <button
                     type="button"
-                    className={`ent-btn sm${gw.buffer.outage_simulated ? " danger" : ""}`}
+                    className={`ent-btn sm${buf.outage_simulated ? " danger" : ""}`}
                     onClick={() => simulateOutage(gw)}
                   >
                     <WifiOff size={12} />
-                    {gw.buffer.outage_simulated ? "Restore WAN Link" : "Simulate WAN Outage"}
+                    {buf.outage_simulated ? "Restore WAN Link" : "Simulate WAN Outage"}
                   </button>
                   <button type="button" className="ent-btn sm primary" onClick={() => flushBuffer(gw)}>
                     <Play size={12} /> Flush Buffer Now

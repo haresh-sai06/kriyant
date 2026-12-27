@@ -61,11 +61,11 @@
   --shadow-lg: 0 24px 64px rgba(15, 18, 21, 0.22), 0 2px 8px rgba(15, 18, 21, 0.10);
 
   /* Typography */
-  --font-sans: var(--font-inter), "Inter", "Segoe UI", "Noto Sans", "Noto Sans Tamil",
+  --font-sans: "Inter", "Segoe UI", "Noto Sans", "Noto Sans Tamil",
     "Noto Sans Devanagari", "Noto Sans Kannada", "Noto Sans Telugu", "Noto Sans Malayalam",
     "Noto Sans Bengali", "Noto Sans Gujarati", "Noto Sans Gurmukhi", "Noto Sans Oriya",
     system-ui, -apple-system, sans-serif;
-  --font-mono: var(--font-jetbrains), "JetBrains Mono", "Cascadia Code", Consolas,
+  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas,
     ui-monospace, SFMono-Regular, monospace;
 
   /* Radii & Rhythm */
@@ -246,30 +246,41 @@ body {
   margin-left: 2px;
 }
 
+label.ent-site-pill,
 .ent-site-pill {
   display: inline-flex;
+  flex-direction: row;
   align-items: center;
   gap: 6px;
-  height: 24px;
-  padding: 0 8px;
+  height: 26px;
+  padding: 0 9px;
   border-radius: var(--r-sm);
   border: 1px solid var(--titlebar-border);
   background: rgba(255, 255, 255, 0.05);
   color: var(--titlebar-ink);
-  font-size: 11px;
+  font-size: 11.5px;
+  line-height: 1;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
+label.ent-site-pill select,
 .ent-site-pill select {
   background: transparent;
   color: var(--titlebar-ink);
   border: 0;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 500;
-  padding: 0;
+  line-height: 1.25;
+  height: 24px;
+  padding: 0 2px;
+  margin: 0;
   width: auto;
   min-width: 0;
+  max-width: 210px;
+  white-space: nowrap;
   cursor: pointer;
+  outline: none;
 }
 
 .ent-site-pill select option {
@@ -374,28 +385,41 @@ body {
   color: var(--titlebar-muted);
 }
 
+label.ent-tb-select-wrap,
 .ent-tb-select-wrap {
   display: inline-flex;
+  flex-direction: row;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   height: 26px;
-  padding: 0 6px;
+  padding: 0 8px;
   border: 1px solid var(--titlebar-border);
   border-radius: var(--r-sm);
   background: rgba(255, 255, 255, 0.05);
   color: var(--titlebar-muted);
-  font-size: 11px;
+  font-size: 11.5px;
+  line-height: 1;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
+label.ent-tb-select-wrap select,
 .ent-tb-select-wrap select {
   background: transparent;
   border: 0;
   color: var(--titlebar-ink);
-  font-size: 11px;
-  padding: 0;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  height: 24px;
+  padding: 0 2px;
+  margin: 0;
   width: auto;
   min-width: 0;
+  max-width: 155px;
+  white-space: nowrap;
   cursor: pointer;
+  outline: none;
 }
 
 .ent-tb-select-wrap select option {
@@ -1501,7 +1525,8 @@ body {
 }
 
 /* ── Utility Flex Helpers ────────────────────────────────────────────────── */
-.ent-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ent-row,
+label.ent-row { display: flex; flex-direction: row; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ent-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .ent-nowrap { white-space: nowrap; }
 .ent-muted { color: var(--muted); }
