@@ -1,11 +1,27 @@
 import type { Metadata } from "next";
+import { Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
-import { SessionGate } from "@/components/Session";
+import "@/styles/enterprise.css";
+import { EnterpriseShell } from "@/components/chrome/EnterpriseShell";
+
+const inter = Inter({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-inter",
+  display: "swap",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-jetbrains",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
-  title: "Kriyant — Voice-Programmable Factory Memory",
+  title: "Kriyant — Enterprise Industrial Intelligence OS",
   description:
-    "Hackathon demo for voice-programmable shop-floor monitoring rules, simulated replay, supervisor approval, evidence-backed tickets, and spoken shift handover.",
+    "Unified multi-plant Digital Twin, Predictive Maintenance, Knowledge Graph, Multilingual Voice Automation, and Edge Telemetry Platform.",
 };
 
 export default function RootLayout({
@@ -14,14 +30,21 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html
+      lang="en"
+      className={`${inter.variable} ${jetbrainsMono.variable}`}
+      suppressHydrationWarning
+    >
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
-        <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Sans+Tamil:wght@400;600;700&family=Noto+Sans:wght@400;600;700&display=swap" rel="stylesheet" />
-        <script dangerouslySetInnerHTML={{__html: `try{document.documentElement.dataset.theme=localStorage.getItem("kriyant-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")}catch{}`}} />
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `try{var t=localStorage.getItem("kriyant-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t;}catch(e){}`,
+          }}
+        />
       </head>
-      <body><SessionGate>{children}</SessionGate></body>
+      <body>
+        <EnterpriseShell>{children}</EnterpriseShell>
+      </body>
     </html>
   );
 }
