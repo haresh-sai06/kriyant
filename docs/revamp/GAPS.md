@@ -150,6 +150,15 @@ Provenance labels: **code** means read from this checkout. **runtime** means a c
 
 Expected. Phase 02 introduces it, default off. Until then there is no second poller. Do not add a flag in a later phase that leaves the classic poller running beside a new one.
 
+### G20. `normalizeMachine` invents a press and a healthy status
+
+- **Code:** `frontend/src/lib/twinApi.ts` `normalizeArchetype` turns a missing or unknown archetype into `"press"`. `deriveStatus(null)` returns `"healthy"`. `normalizeMachine` uses that status when `status` is not already one of critical, warning, watch, healthy, or offline. The same helper fills a position from the list index when the payload has none.
+- **Owner:** factory client (`fetchMachines` / `fetchKnowledgeGraph`). Permission is the enterprise session that can call `GET /v1/enterprise/twins/machines` and `GET /v1/enterprise/graph` (`twins:read`).
+- **Provenance:** response fields before normalization are the graph or machine payload. After normalization, `archetype`, `status`, and `position` may not be the payload.
+- **Failure:** A spatial stage would draw an unknown asset as a healthy press at a made-up coordinate. This is stronger than G6, which is the server `status` word. G20 is the client coercion on top of it.
+- **Phase 01:** `adaptEnterpriseTwinNodes` reads the wire node and does not call `normalizeMachine`. `adaptEnterpriseMachineAsset` refuses the coerced fields: family `unknown`, health `none`/`missing` when `healthScore` is null, placement `unsurveyed`, signals untimed. Tests cover an unknown archetype and a `MachineAsset` whose status is `healthy` with a null score.
+- **Acceptance for a later screen:** Do not adapt `MachineAsset.archetype`, `MachineAsset.status`, or `MachineAsset.position`. Keep using the wire node, or show those three fields as unavailable.
+
 ## Not gaps
 
 - Live connect, rules, pause, and members exist under `/v1/enterprise/live` and are what home calls.

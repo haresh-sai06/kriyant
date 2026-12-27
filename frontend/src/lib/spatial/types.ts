@@ -524,51 +524,6 @@ export interface OperationsSnapshotWire {
   provenance?: { source?: string } | null;
 }
 
-export interface OperationsLimitWire {
-  signalId: string;
-  unit: string | null;
-  approved: boolean;
-  revision: number;
-}
-
-export interface OperationsBindingWire {
-  signalId: string;
-  unit: string | null;
-  revision: number;
-  status: string;
-}
-
-export interface OperationsDeploymentWire {
-  signalId: string;
-  revision: number;
-  status: string;
-}
-
-export interface OperationsPredictionWire {
-  predictionId: string;
-  assetId: string;
-  signalId: string;
-  revision: number | null;
-  kind: string;
-  asOf: string | null;
-  validity: string;
-  expired: boolean;
-  unit: string | null;
-  limitValue: string | null;
-  reasonText: string | null;
-  opensTicket: false;
-}
-
-export interface OperationsDossierWire {
-  assetId: string;
-  machineClass: string | null;
-  illustrativeModel: boolean;
-  limits: OperationsLimitWire[];
-  bindings: OperationsBindingWire[];
-  deployments: OperationsDeploymentWire[];
-  predictions: OperationsPredictionWire[];
-}
-
 export interface OperationsAdaptInput {
   access: SourceAccess;
   scope: OperationsScope;
@@ -580,7 +535,11 @@ export interface OperationsAdaptInput {
   contextLineRestricted: boolean | null;
   contextSubject: string | null;
   snapshot: OperationsSnapshotWire | null;
-  dossiers: OperationsDossierWire[];
+  /**
+   * Full operations dossier documents. The adapter reads machine class, limits,
+   * bindings, deployments, and predictions from that type.
+   */
+  dossiers: readonly import("../ops/client").OpsDossier[];
   lineLabels: Readonly<Record<string, string>>;
   permissions: {
     readOperations: boolean;
