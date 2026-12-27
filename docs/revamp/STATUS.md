@@ -1,5 +1,19 @@
 # Spatial revamp status
 
+## Phase 14 — Turn recorded experience into contextual knowledge
+
+**Result: PARTIAL.** The opt-in contextual knowledge preview (`KnowledgeSlot`, `KnowledgeOverview`, `knowledge.ts`) is mounted on `/experience-twin` (and preview-gated for `/experience`). Classic remains the default. Isolated unit tests and `tsc --noEmit` passed. Signed-in browser click-through was not run.
+
+| Gate | State | Why |
+| --- | --- | --- |
+| Authorized "What happened last time?" & exact asset matching | PASS as unit | `queryContextualLessons` requires authorized search, enforces tenant isolation, matches strictly by verified `assetIds` (rejecting similarly named unrelated assets), and cautions that similar symptoms do not confirm the same cause |
+| Consent, retirement, translation fallback & revocation purge | PASS as unit | Retired/rejected/revoked and denied-consent records are hidden; consent is never inferred from an uploaded recording; translation failure falls back to original verified text; `purgeKnowledgeCacheOnScopeOrRevocation` clears cached text/audio immediately |
+| Intentional lesson creation | PASS as unit | `prepareLessonDraft` prefills only verified machine/incident IDs; `canSubmitLessonDraft` blocks immediate voice-transcript publication without technician review and explicit consent |
+| Cycle-safe dependency impact & severity preservation | PASS as unit | `computeDependencyImpact` detects cycles and orphan equipment, includes `confidence` only where supplied, and marks `suspected-downstream-exposure` without overwriting `observedSeverity` |
+| Protected paths & classic default | PASS | No backend/worker/db/contracts/package.json changes; `spatial` flag default OFF |
+| Signed-in click-through | NOT RUN | No live workspace session opened in this run |
+
+
 ## Phase 13 — Unify incident presentation while preserving records
 
 **Result: PARTIAL.** The opt-in unified incident presentation (`IncidentSlot`, `IncidentOverview`, `incidents.ts`) is mounted on `/incidents` and `/operations` (and preview-gated for `/incidents/[id]`, `/process`, `/process-twin`). Classic remains the default. Isolated unit tests and `tsc --noEmit` passed. Signed-in browser click-through was not run.

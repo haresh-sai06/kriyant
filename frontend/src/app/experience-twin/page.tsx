@@ -15,6 +15,8 @@ import {
   type DocumentExtractionPreview,
   type ExperienceRecord,
 } from "@/lib/twinApi";
+import { KnowledgeSlot } from "@/components/spatial/KnowledgeSlot";
+import type { ExperienceItem, KnowledgeActor } from "@/lib/spatial/knowledge";
 import styles from "@/components/twins/twins.module.css";
 
 export default function ExperienceTwinPage() {
@@ -144,7 +146,41 @@ export default function ExperienceTwinPage() {
     void loadData();
   };
 
+  const spatialActor: KnowledgeActor = {
+    userId: "enterprise-user",
+    tenantId: "enterprise-org",
+    authorized: source === "LIVE",
+    canSearchExperience: true,
+    canPlayAudio: true,
+    canAddLesson: true,
+  };
+  const spatialExperience: ExperienceItem[] = records.map((r) => ({
+    id: r.id,
+    tenantId: "enterprise-org",
+    sourceRecordId: r.id,
+    title: r.title,
+    type: r.type,
+    assetIds: r.assetIds,
+    assetDisplayName: r.assetIds.join(", ") || "Plant-wide",
+    component: null,
+    symptom: r.faultCode || r.title,
+    recordedAt: r.updatedAt,
+    reviewState: r.status,
+    consentState: "unrecorded",
+    originalLanguage: r.language,
+    originalText: r.summary || r.content,
+    translation: null,
+    hasUploadedRecording: false,
+    audioUrl: null,
+    originalHref: "/experience-twin",
+  }));
+
   return (
+    <KnowledgeSlot
+      records={spatialExperience}
+      actor={spatialActor}
+      scopeLabel={`Enterprise (${source})`}
+    >
     <div className={styles.page}>
       <header className={styles.header}>
         <div>
@@ -327,5 +363,6 @@ export default function ExperienceTwinPage() {
         </div>
       )}
     </div>
+    </KnowledgeSlot>
   );
 }
