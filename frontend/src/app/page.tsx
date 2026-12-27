@@ -160,7 +160,7 @@ export default function HomePage() {
         <div className="ent-panel" style={{ borderLeft: "3px solid var(--crit)", padding: "28px 30px" }}>
           <div className="ent-row" style={{ gap: 10 }}>
             <WifiOff size={20} style={{ color: "var(--crit)" }} />
-            <h1 className="ent-h1" style={{ fontSize: 24 }}>Core API Unreachable</h1>
+            <h1 className="ent-h1" style={{ fontSize: 22 }}>Core API Unreachable</h1>
           </div>
           <p className="ent-lead" style={{ marginTop: 10 }}>
             Kriyant operates strictly on live backend data and does not fabricate fallback metrics.
@@ -179,6 +179,24 @@ export default function HomePage() {
               <Terminal size={13} /> Open Terminal
             </button>
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ── Session Resolving Skeleton (prevents Command Center flash) ────────────
+  if (loadingSession && !activeOrg) {
+    return (
+      <div className="ent-page" aria-label="Loading workspace session">
+        <div className="ent-stack">
+          <div className="ent-skeleton" style={{ height: 32, width: "42%" }} />
+          <div className="ent-skeleton" style={{ height: 18, width: "68%" }} />
+          <div className="ent-cols-3 ent-mt-md">
+            <div className="ent-skeleton" style={{ height: 108 }} />
+            <div className="ent-skeleton" style={{ height: 108 }} />
+            <div className="ent-skeleton" style={{ height: 108 }} />
+          </div>
+          <div className="ent-skeleton ent-mt-sm" style={{ height: 76 }} />
         </div>
       </div>
     );
@@ -501,7 +519,7 @@ export default function HomePage() {
                     }}
                   >
                     <div className="ent-between">
-                      <span className="ent-mono" style={{ fontSize: 12, fontWeight: 650 }}>
+                      <span className="ent-mono" style={{ fontSize: 12, fontWeight: 600 }}>
                         {m.code}
                       </span>
                       <span className={`ent-badge ${tone}`}>{m.status}</span>
@@ -564,7 +582,7 @@ export default function HomePage() {
                     }}
                   >
                     <div className="ent-between">
-                      <span className="ent-mono" style={{ fontSize: 11.5, fontWeight: 650 }}>
+                      <span className="ent-mono" style={{ fontSize: 12, fontWeight: 600 }}>
                         {p.asset_id} · {p.detector}
                       </span>
                       <span className={`ent-badge ${p.severity === "crit" ? "crit" : "warn"}`}>

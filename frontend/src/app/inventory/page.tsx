@@ -117,7 +117,7 @@ export default function InventoryPage() {
       )}
 
       {showAdd && (
-        <form onSubmit={handleAdd} className={styles.panel} style={{ marginBottom: 14 }}>
+        <form onSubmit={handleAdd} className={`${styles.panel} ${styles.mbMd}`}>
           <div className={styles.panelHead}><h3 className={styles.panelTitle}>Add Spare Part</h3></div>
           <div className={styles.panelBody}>
             <div className={styles.grid3}>
@@ -129,9 +129,9 @@ export default function InventoryPage() {
               <div><label className={styles.label}>Unit Cost (INR)</label><input type="number" className={styles.input} value={cost} onChange={(e) => setCost(e.target.value)} /></div>
               <div><label className={styles.label}>SAP Material No (opt.)</label><input className={styles.input} value={sapMat} onChange={(e) => setSapMat(e.target.value)} placeholder="MAT-..." /></div>
             </div>
-            <div className={styles.row} style={{ marginTop: 10 }}>
+            <div className={`${styles.row} ${styles.mtSm}`}>
               <button type="submit" className={`${styles.btn} ${styles.btnPrimary}`}>Save Part</button>
-              <button type="button" className={styles.btn} onClick={() => setShowAdd(false)}>Cancel</button>
+              <button type="button" className={styles.btn} onClick={() => setShowAdd(false)}>Discard Part</button>
             </div>
           </div>
         </form>
@@ -139,7 +139,7 @@ export default function InventoryPage() {
 
       <div className={styles.kpiRow}>
         <div className={styles.kpiCell}><div className={styles.kpiLabel}>Tracked SKUs</div><div className={styles.kpiValue}>{parts.length}</div></div>
-        <div className={styles.kpiCell}><div className={styles.kpiLabel}>Low / Critical</div><div className={styles.kpiValue} style={{ color: lowCount > 0 ? "var(--t-accent)" : undefined }}>{lowCount}</div></div>
+        <div className={styles.kpiCell}><div className={styles.kpiLabel}>Low / Critical</div><div className={`${styles.kpiValue} ${lowCount > 0 ? styles.accentValue : ""}`}>{lowCount}</div></div>
         <div className={styles.kpiCell}><div className={styles.kpiLabel}>On-Hand Value</div><div className={styles.kpiValue}>{stockValue > 0 ? formatInr(stockValue) : "—"}</div></div>
         <div className={styles.kpiCell}><div className={styles.kpiLabel}>SAP Linked</div><div className={styles.kpiValue}>{parts.filter((p) => p.sapSyncStatus === "synced").length}</div></div>
       </div>

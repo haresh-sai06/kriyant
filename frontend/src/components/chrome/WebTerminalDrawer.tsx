@@ -228,23 +228,14 @@ export function WebTerminalDrawer() {
           <TerminalIcon size={13} style={{ color: "var(--terminal-accent)" }} />
           <span>{session?.mode === "enterprise" ? "Kriyant Ops CLI" : "Enterprise Web Terminal"}</span>
         </span>
-        <span
-          className="ent-badge"
-          style={{
-            height: 18,
-            fontSize: 9.5,
-            borderColor: wsState === "connected" ? "#2d6a4f" : "#444c54",
-            background: wsState === "connected" ? "rgba(92,214,154,0.12)" : "rgba(255,255,255,0.06)",
-            color: wsState === "connected" ? "#5cd69a" : "#b4bec6",
-          }}
-        >
+        <span className="ent-term-badge" data-live={wsState === "connected"}>
           {wsState === "connected"
             ? "WS LIVE"
             : wsState === "connecting"
             ? "CONNECTING"
             : "LOCAL FALLBACK"}
         </span>
-        <span style={{ color: "#6f7a84" }}>
+        <span className="ent-term-meta">
           {orgId} · {devRole}
         </span>
 

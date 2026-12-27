@@ -416,15 +416,14 @@ export function EnterpriseRibbon() {
             </select>
           </label>
         ) : apiOffline ? (
-          <span className="ent-site-pill" style={{ borderColor: "rgba(224,108,108,0.45)", color: "#ff9d9d" }}>
+          <span className="ent-site-pill offline">
             <Building2 size={12} />
             <span>API Offline</span>
           </span>
         ) : (
           <Link
             href="/organisation?mode=onboarding"
-            className="ent-site-pill"
-            style={{ borderColor: "rgba(255,149,98,0.5)", color: "#ffb18b", textDecoration: "none" }}
+            className="ent-site-pill setup"
           >
             <Sparkles size={12} />
             <span>Setup Required</span>
@@ -455,7 +454,7 @@ export function EnterpriseRibbon() {
             onClick={() => setCommandOpen(true)}
             aria-label="Open command palette"
           >
-            <span className="ent-row" style={{ gap: 6, flexWrap: "nowrap" }}>
+            <span className="ent-cmdk-label">
               <Search size={12} />
               <span className="ent-cmdk-text">Search or jump…</span>
             </span>

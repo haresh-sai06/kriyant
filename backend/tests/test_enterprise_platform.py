@@ -407,6 +407,23 @@ def test_clean_zero_seed_real_onboarding_journey(monkeypatch):
                 assert resp.status_code == 200, f"{path} failed: {resp.text}"
                 assert resp.json()[key] == [], f"{path} should be empty on clean boot"
 
+            # 1b. Before onboarding, materializing twins or creating process records must be rejected
+            #     and factory/graph reads must remain strictly empty.
+            pre_mat = client.post(
+                "/v1/enterprise/twins/materialize",
+                headers={"X-Dev-Role": "org_admin"},
+                json={"machines": [{"asset_code": "LEAK-01", "name": "Pre-onboard Leak", "archetype": "press"}]},
+            )
+            assert pre_mat.status_code == 400
+            pre_proc = client.post(
+                "/v1/enterprise/twins/process",
+                headers={"X-Dev-Role": "org_admin"},
+                json={"record_type": "production_order", "data": {"order_no": "PO-LEAK"}},
+            )
+            assert pre_proc.status_code == 400
+            assert client.get("/v1/enterprise/twins/machines").json()["machines"] == []
+            assert client.get("/v1/enterprise/graph").json()["nodes"] == []
+
             # 2. Run full 8-step onboarding
             onboard_resp = client.post(
                 "/v1/enterprise/orgs/onboard",

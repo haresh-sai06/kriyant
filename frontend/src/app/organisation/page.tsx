@@ -644,7 +644,7 @@ function OrganisationContent() {
                       </div>
                       <span className="ent-badge accent">{selectedNode.node_type}</span>
                     </div>
-                    <dl style={{ display: "grid", gridTemplateColumns: "110px 1fr", gap: "8px 12px", margin: 0, fontSize: 12.5 }}>
+                    <dl style={{ display: "grid", gridTemplateColumns: "110px 1fr", gap: "8px 12px", margin: 0, fontSize: 13 }}>
                       <dt className="ent-muted">Name</dt>
                       <dd style={{ margin: 0, fontWeight: 600 }}>{selectedNode.name}</dd>
                       <dt className="ent-muted">Code</dt>
@@ -678,7 +678,7 @@ function OrganisationContent() {
                       className="ent-input"
                       value={newNodeName}
                       onChange={(e) => setNewNodeName(e.target.value)}
-                      placeholder="Enter real name (e.g., Assembly Line 2)"
+                      placeholder="e.g., Assembly Line 2 or Press Bay B"
                       required
                     />
                   </label>
@@ -1257,7 +1257,7 @@ function OrganisationContent() {
                           background: active ? "var(--accent-soft)" : "var(--paper-elev)",
                           borderRadius: "var(--r-sm)",
                           cursor: "pointer",
-                          fontSize: 12.5,
+                          fontSize: 13,
                         }}
                       >
                         <input
@@ -1343,7 +1343,7 @@ function OrganisationContent() {
                 <div className="ent-cols-3">
                   {policies.map((p) => (
                     <div key={p.id} className="ent-panel" style={{ background: "var(--paper-elev)", padding: 12 }}>
-                      <div style={{ fontWeight: 650, fontSize: 13 }}>{p.name}</div>
+                      <div style={{ fontWeight: 600, fontSize: 13 }}>{p.name}</div>
                       <div className="ent-mono ent-xs ent-muted" style={{ marginTop: 4 }}>{p.resource}</div>
                       <label className="ent-row" style={{ marginTop: 8, fontSize: 12, cursor: "pointer" }}>
                         <input

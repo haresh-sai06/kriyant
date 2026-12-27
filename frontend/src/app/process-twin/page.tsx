@@ -122,11 +122,11 @@ export default function ProcessTwinPage() {
         </div>
       </header>
 
-      {notice && <div className={styles.notice} style={{ marginBottom: 14 }}><span>{notice}</span></div>}
-      {data.error && <div className={styles.notice} style={{ marginBottom: 14 }}><span>Backend error: {data.error}</span></div>}
+      {notice && <div className={`${styles.notice} ${styles.mbMd}`}><span>{notice}</span></div>}
+      {data.error && <div className={`${styles.notice} ${styles.mbMd}`}><span>Backend error: {data.error}</span></div>}
 
       {showShiftForm && (
-        <form onSubmit={handleAddShift} className={styles.panel} style={{ marginBottom: 14 }}>
+        <form onSubmit={handleAddShift} className={`${styles.panel} ${styles.mbMd}`}>
           <div className={styles.panelHead}><h3 className={styles.panelTitle}>New Shift Schedule</h3></div>
           <div className={styles.panelBody}>
             <div className={styles.grid3}>
@@ -140,16 +140,16 @@ export default function ProcessTwinPage() {
                 <div><label className={styles.label}>Language</label><select className={styles.select} value={shiftLang} onChange={(e) => setShiftLang(e.target.value)}>{SUPPORTED_LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}</select></div>
               </div>
             </div>
-            <div className={styles.row} style={{ marginTop: 10 }}>
+            <div className={`${styles.row} ${styles.mtSm}`}>
               <button type="submit" className={`${styles.btn} ${styles.btnPrimary}`}>Save Shift</button>
-              <button type="button" className={styles.btn} onClick={() => setShowShiftForm(false)}>Cancel</button>
+              <button type="button" className={styles.btn} onClick={() => setShowShiftForm(false)}>Discard Shift</button>
             </div>
           </div>
         </form>
       )}
 
       {showOrderForm && (
-        <form onSubmit={handleAddOrder} className={styles.panel} style={{ marginBottom: 14 }}>
+        <form onSubmit={handleAddOrder} className={`${styles.panel} ${styles.mbMd}`}>
           <div className={styles.panelHead}><h3 className={styles.panelTitle}>New Production Order</h3></div>
           <div className={styles.panelBody}>
             <div className={styles.grid3}>
@@ -160,9 +160,9 @@ export default function ProcessTwinPage() {
               <div><label className={styles.label}>Due Date</label><input className={styles.input} value={orderDue} onChange={(e) => setOrderDue(e.target.value)} placeholder="YYYY-MM-DD" /></div>
               <div><label className={styles.label}>Value (INR)</label><input type="number" className={styles.input} value={orderValue} onChange={(e) => setOrderValue(e.target.value)} /></div>
             </div>
-            <div className={styles.row} style={{ marginTop: 10 }}>
+            <div className={`${styles.row} ${styles.mtSm}`}>
               <button type="submit" className={`${styles.btn} ${styles.btnPrimary}`}>Save Order</button>
-              <button type="button" className={styles.btn} onClick={() => setShowOrderForm(false)}>Cancel</button>
+              <button type="button" className={styles.btn} onClick={() => setShowOrderForm(false)}>Discard Order</button>
             </div>
           </div>
         </form>
@@ -171,7 +171,7 @@ export default function ProcessTwinPage() {
       <div className={styles.kpiRow}>
         <div className={styles.kpiCell}><div className={styles.kpiLabel}>Shifts</div><div className={styles.kpiValue}>{data.shifts.length}</div></div>
         <div className={styles.kpiCell}><div className={styles.kpiLabel}>Open Orders</div><div className={styles.kpiValue}>{data.orders.length}</div><div className={styles.kpiSub}>{totalValue > 0 ? formatInr(totalValue) : "—"}</div></div>
-        <div className={styles.kpiCell}><div className={styles.kpiLabel}>Orders At Risk</div><div className={styles.kpiValue} style={{ color: atRiskOrders.length > 0 ? "var(--t-accent)" : undefined }}>{atRiskOrders.length}</div></div>
+        <div className={styles.kpiCell}><div className={styles.kpiLabel}>Orders At Risk</div><div className={`${styles.kpiValue} ${atRiskOrders.length > 0 ? styles.accentValue : ""}`}>{atRiskOrders.length}</div></div>
         <div className={styles.kpiCell}><div className={styles.kpiLabel}>Headcount</div><div className={styles.kpiValue}>{data.shifts.reduce((a, b) => a + b.headcount, 0)}</div></div>
       </div>
 

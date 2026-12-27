@@ -139,7 +139,7 @@ export default function OperationsPage() {
                     </td>
                     <td>
                       <div style={{ fontWeight: 600 }}>{inc.title}</div>
-                      <div className={styles.muted} style={{ fontSize: 11.5 }}>
+                      <div className={styles.muted} style={{ fontSize: 12 }}>
                         {inc.assetId} · {inc.triggerReason}
                         {inc.costPerHrInr > 0 ? ` · ${formatInr(inc.costPerHrInr)}/hr` : ""}
                       </div>
@@ -182,7 +182,7 @@ export default function OperationsPage() {
                       </div>
                       <span className={styles.muted}>{h.createdAt}</span>
                     </div>
-                    <p style={{ fontSize: 12.5, lineHeight: 1.5, margin: "6px 0" }}>{h.summary}</p>
+                    <p style={{ fontSize: 13, lineHeight: 1.5, margin: "6px 0" }}>{h.summary}</p>
                     {h.audioBase64 && (
                       <button type="button" className={`${styles.btn} ${styles.btnSm}`} onClick={() => setAudioUrl(`data:audio/wav;base64,${h.audioBase64}`)}>
                         <Volume2 size={11} /> Play Audio

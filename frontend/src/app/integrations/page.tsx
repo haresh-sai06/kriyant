@@ -405,7 +405,7 @@ export default function IntegrationsPage() {
                   <PlugZap size={14} />
                   <span className="ent-mono ent-xs ent-muted">:{proto.defaultPort}</span>
                 </div>
-                <div style={{ fontWeight: 650, fontSize: 13 }}>{proto.name}</div>
+                <div style={{ fontWeight: 600, fontSize: 13 }}>{proto.name}</div>
                 <div className="ent-xs ent-muted">{proto.category}</div>
                 <div className="ent-row" style={{ marginTop: "auto" }}>
                   <span className={`ent-badge ${count > 0 ? "ok" : ""}`}>

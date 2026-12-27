@@ -63,7 +63,7 @@ export default function SimulatorPanel({ assetId, onFaultApplied, onIndustrySwit
         </span>
         <select
           className={styles.select}
-          style={{ width: 165, height: 28, padding: "0 8px", fontSize: 11.5 }}
+          style={{ width: 165, height: 28, padding: "0 8px", fontSize: 12 }}
           value={industry}
           onChange={(e) => handleIndustry(e.target.value as IndustryId)}
           aria-label="Simulator industry template"
@@ -81,7 +81,7 @@ export default function SimulatorPanel({ assetId, onFaultApplied, onIndustrySwit
       </div>
 
       <div className={styles.row}>
-        <span className={styles.muted} style={{ fontFamily: "var(--t-mono)", fontSize: 10.5 }}>
+        <span className={styles.muted} style={{ fontFamily: "var(--t-mono)", fontSize: 11 }}>
           INJECT ON {assetId}:
         </span>
         {FAULTS.map((f) => (
@@ -98,7 +98,7 @@ export default function SimulatorPanel({ assetId, onFaultApplied, onIndustrySwit
         ))}
       </div>
 
-      <div className={styles.muted} style={{ fontFamily: "var(--t-mono)", fontSize: 10.5, width: "100%" }}>
+      <div className={styles.muted} style={{ fontFamily: "var(--t-mono)", fontSize: 11, width: "100%" }}>
         {statusMsg}
       </div>
     </div>

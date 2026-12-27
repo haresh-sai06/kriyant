@@ -38,31 +38,57 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
   const [result, setResult] = useState<SynthesizeTwinResponse | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [activeIdx, setActiveIdx] = useState(0);
+  const [webglError, setWebglError] = useState(false);
+  const [themeMode, setThemeMode] = useState<"light" | "dark">("light");
   const previewRef = useRef<HTMLDivElement | null>(null);
 
   const activeMachine = result?.machines[activeIdx];
+
+  useEffect(() => {
+    const syncTheme = () => {
+      setThemeMode(document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light");
+    };
+    syncTheme();
+    const obs = new MutationObserver(syncTheme);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => obs.disconnect();
+  }, []);
 
   useEffect(() => {
     if (!open || !activeMachine || !previewRef.current) return;
     const container = previewRef.current;
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
     } catch {
+      setWebglError(true);
       return;
     }
 
+    const gl = renderer.getContext();
+    if (!gl || gl.isContextLost()) {
+      renderer.dispose();
+      setWebglError(true);
+      return;
+    }
+
+    setWebglError(false);
     const w = container.clientWidth || 460;
     const h = container.clientHeight || 290;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(w, h);
-    renderer.shadowMap.enabled = true;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    renderer.shadowMap.enabled = false;
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
-    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+    const isDark = themeMode === "dark";
+    const bgHex = isDark ? 0x12161a : 0xf2f2ee;
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(isDark ? 0x12161a : 0xf2f2ee);
+    scene.background = new THREE.Color(bgHex);
+    renderer.setClearColor(bgHex, 1);
     const camera = new THREE.PerspectiveCamera(40, w / h, 0.5, 80);
 
     scene.add(new THREE.HemisphereLight(0xffffff, isDark ? 0x20262b : 0xd2d6d4, 1.25));
@@ -116,7 +142,7 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
       assembly.dispose();
       renderer.dispose();
     };
-  }, [open, activeMachine]);
+  }, [open, activeMachine, themeMode]);
 
   if (!open) return null;
 
@@ -168,30 +194,12 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
       role="dialog"
       aria-modal="true"
       aria-label="AI 3D Twin Generator"
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 80,
-        background: "rgba(15, 18, 21, 0.62)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 16,
-      }}
+      className={styles.modalBackdrop}
     >
-      <div
-        className={styles.panel}
-        style={{
-          width: "min(1080px, 100%)",
-          maxHeight: "90vh",
-          overflowY: "auto",
-          background: "var(--tile, #fff)",
-          border: "1px solid var(--ink, #191d20)",
-        }}
-      >
+      <div className={`${styles.panel} ${styles.modalPanel}`}>
         <div className={styles.panelHead}>
           <div className={styles.row}>
-            <Sparkles size={14} color="var(--accent, #a33b0a)" />
+            <Sparkles size={14} color="var(--accent)" />
             <h2 className={styles.panelTitle}>AI 3D Twin Generator · Sarvam Vision + 105B</h2>
             <span className={`${styles.badge} ${styles.badgeAccent}`}>
               <Lock size={9} /> LIMITS PENDING APPROVAL
@@ -253,21 +261,10 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
 
               <div>
                 <label className={styles.label}>Optional Photo / Diagram / Nameplate</label>
-                <label
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 10,
-                    padding: "12px",
-                    border: "1px dashed var(--t-rule)",
-                    background: "var(--t-subtle)",
-                    cursor: "pointer",
-                  }}
-                >
+                <label className={styles.dropzone}>
                   <div className={styles.row}>
                     {imagePreview ? <ImagePlus size={16} /> : <Upload size={16} />}
-                    <span style={{ fontSize: 12 }}>
+                    <span className={styles.muted}>
                       {imageName ? `Attached: ${imageName}` : "Drop or choose machine photo / P&ID / nameplate"}
                     </span>
                   </div>
@@ -282,7 +279,7 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
                   <img
                     src={imagePreview}
                     alt="Uploaded equipment reference"
-                    style={{ marginTop: 8, maxHeight: 110, border: "1px solid var(--t-rule)", objectFit: "cover" }}
+                    className={styles.previewImg}
                   />
                 )}
               </div>
@@ -301,10 +298,21 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
 
             {/* Right: Live Orbiting 3D Preview + Spec Breakdown */}
             <div className={styles.stack}>
-              <div style={{ border: "1px solid var(--t-rule)", height: 290, position: "relative", background: "var(--t-paper)" }}>
+              <div className={styles.previewBox}>
                 {activeMachine ? (
                   <>
-                    <div ref={previewRef} style={{ width: "100%", height: "100%" }} />
+                    {!webglError ? (
+                      <div ref={previewRef} className={styles.fill} />
+                    ) : (
+                      <div className={styles.previewEmpty}>
+                        <div>
+                          <div className={styles.num}>{activeMachine.asset_code} · {activeMachine.archetype.toUpperCase()}</div>
+                          <div className={`${styles.muted} ${styles.mtSm}`}>
+                            WebGL unavailable — {activeMachine.geometry_spec.primitives.length} procedural parts ready to materialize.
+                          </div>
+                        </div>
+                      </div>
+                    )}
                     <div className={styles.hudTopLeft}>
                       <span className={`${styles.badge} ${styles.badgeLive}`}>
                         {result?.provider.toUpperCase()} · {activeMachine.geometry_spec.primitives.length} PARTS
@@ -315,10 +323,10 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
                     </div>
                   </>
                 ) : (
-                  <div style={{ height: "100%", display: "grid", placeItems: "center", padding: 20, textAlign: "center" }}>
+                  <div className={styles.previewEmpty}>
                     <div>
                       <Sparkles size={22} color="var(--t-muted)" />
-                      <div style={{ fontSize: 12.5, marginTop: 8 }}>
+                      <div className={`${styles.muted} ${styles.mtSm}`}>
                         Click <strong>Synthesize 3D Digital Twin</strong> to generate a live-orbiting procedural Three.js assembly with sensor pins.
                       </div>
                     </div>
@@ -343,22 +351,24 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
                     </div>
                   )}
 
-                  <div style={{ border: "1px solid var(--t-rule)", padding: "10px 12px", background: "var(--t-subtle)" }}>
-                    <div className={styles.between}>
-                      <strong className={styles.num}>{activeMachine.asset_code} · {activeMachine.name}</strong>
-                      <span className={styles.badge}>{activeMachine.connector_hint.protocol}</span>
-                    </div>
-                    <div className={styles.muted} style={{ marginTop: 4, fontSize: 11.5 }}>
-                      KG Links: {activeMachine.kg_links.spare_parts.join(", ")} · Lessons: {activeMachine.kg_links.matched_lessons.join(", ")}
-                    </div>
-                    <div style={{ marginTop: 8 }}>
-                      <div className={styles.label}>Proposed Signals (Limits Require Engineer Sign-Off)</div>
-                      <div className={styles.row} style={{ gap: 6 }}>
-                        {activeMachine.recommended_signals.map((sig) => (
-                          <span key={sig.name} className={`${styles.badge} ${styles.badgeAccent}`}>
-                            {sig.name}{sig.proposed_limit !== null ? ` ≤ ${sig.proposed_limit}` : ""} {sig.unit}
-                          </span>
-                        ))}
+                  <div className={styles.panel}>
+                    <div className={styles.panelBody}>
+                      <div className={styles.between}>
+                        <strong className={styles.num}>{activeMachine.asset_code} · {activeMachine.name}</strong>
+                        <span className={styles.badge}>{activeMachine.connector_hint.protocol}</span>
+                      </div>
+                      <div className={`${styles.muted} ${styles.mtSm}`}>
+                        KG Links: {activeMachine.kg_links.spare_parts.join(", ")} · Lessons: {activeMachine.kg_links.matched_lessons.join(", ")}
+                      </div>
+                      <div className={styles.mtSm}>
+                        <div className={styles.label}>Proposed Signals (Limits Require Engineer Sign-Off)</div>
+                        <div className={styles.row}>
+                          {activeMachine.recommended_signals.map((sig) => (
+                            <span key={sig.name} className={`${styles.badge} ${styles.badgeAccent}`}>
+                              {sig.name}{sig.proposed_limit !== null ? ` ≤ ${sig.proposed_limit}` : ""} {sig.unit}
+                            </span>
+                          ))}
+                        </div>
                       </div>
                     </div>
                   </div>

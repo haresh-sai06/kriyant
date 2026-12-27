@@ -180,7 +180,7 @@ export const DEFAULT_POLICY_TEMPLATES: ApprovalPolicy[] = [
     resource: "sap_notifications",
     required_roles: ["supervisor", "technician", "org_admin"],
     min_approvers: 1,
-    no_self_approval: false,
+    no_self_approval: true,
     enabled: true,
     description: "Proactive drift creates drafts only; release to SAP OData requires human confirmation.",
   },

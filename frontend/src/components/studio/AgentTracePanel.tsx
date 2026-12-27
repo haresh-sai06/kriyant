@@ -83,11 +83,11 @@ export default function AgentTracePanel({ agents, traces }: AgentTracePanelProps
                   <strong className={styles.num} style={{ fontSize: 12 }}>
                     {tr.agent}
                   </strong>
-                  <span className={styles.num} style={{ fontSize: 10.5, color: "var(--t-muted)" }}>
+                  <span className={styles.num} style={{ fontSize: 11, color: "var(--t-muted)" }}>
                     {tr.latencyMs} ms · {tr.timestamp}
                   </span>
                 </div>
-                <div className={styles.muted} style={{ fontFamily: "var(--t-mono)", fontSize: 10.5, marginTop: 2 }}>
+                <div className={styles.muted} style={{ fontFamily: "var(--t-mono)", fontSize: 11, marginTop: 2 }}>
                   {tr.action}
                 </div>
                 <div style={{ fontSize: 12, marginTop: 5 }}>{tr.outputSummary}</div>

@@ -134,26 +134,39 @@ export default function FactoryPage() {
       </header>
 
       {errorMsg && (
-        <div className={styles.notice} style={{ marginBottom: 14 }}>
+        <div className={`${styles.notice} ${styles.mbMd}`}>
           <span>Backend unreachable ({errorMsg}). Start the Core API or refresh once connected.</span>
         </div>
       )}
 
       {toast && (
-        <div className={styles.notice} style={{ marginBottom: 14 }}>
+        <div className={`${styles.notice} ${styles.mbMd}`}>
           <Sparkles size={14} color="var(--t-accent)" />
           <span>{toast}</span>
         </div>
       )}
 
-      {!loading && machines.length === 0 ? (
+      {loading && machines.length === 0 ? (
+        <div className={styles.stack} aria-label="Loading factory floor">
+          <div className={styles.skeletonGrid}>
+            <div className={styles.skeleton} style={{ height: 76 }} />
+            <div className={styles.skeleton} style={{ height: 76 }} />
+            <div className={styles.skeleton} style={{ height: 76 }} />
+            <div className={styles.skeleton} style={{ height: 76 }} />
+          </div>
+          <div className={styles.grid2}>
+            <div className={styles.skeleton} style={{ height: 360 }} />
+            <div className={styles.skeleton} style={{ height: 360 }} />
+          </div>
+        </div>
+      ) : !loading && machines.length === 0 ? (
         <div className={styles.panel}>
-          <div className={styles.panelBody} style={{ padding: "48px 24px", textAlign: "center" }}>
+          <div className={`${styles.panelBody} ${styles.emptyState}`}>
             <Box size={28} color="var(--t-muted)" />
-            <h2 style={{ fontSize: 19, fontWeight: 650, margin: "12px 0 6px" }}>
+            <h2 className={styles.emptyTitle}>
               No machines registered in this factory yet
             </h2>
-            <p className={styles.muted} style={{ maxWidth: 480, margin: "0 auto 18px", lineHeight: 1.5 }}>
+            <p className={styles.emptyCopy}>
               Complete the 8-step onboarding wizard to configure your organisation and lines, or synthesize your first 3D machine twin directly from text or a photo.
             </p>
             <div className={styles.row} style={{ justifyContent: "center" }}>
@@ -181,7 +194,7 @@ export default function FactoryPage() {
             </div>
             <div className={styles.kpiCell}>
               <div className={styles.kpiLabel}>At-Risk Assets</div>
-              <div className={styles.kpiValue} style={{ color: "var(--t-accent)" }}>
+              <div className={`${styles.kpiValue} ${styles.accentValue}`}>
                 {machines.filter((m) => m.status === "warning" || m.status === "critical").length}
               </div>
               <div className={styles.kpiSub}>Warning or critical state</div>
@@ -302,7 +315,7 @@ export default function FactoryPage() {
                 <div className={styles.panelBody}>
                   <div className={styles.stack}>
                     <div>
-                      <div style={{ fontSize: 15, fontWeight: 650 }}>{selected.name}</div>
+                      <div style={{ fontSize: 16, fontWeight: 600 }}>{selected.name}</div>
                       <div className={styles.muted} style={{ marginTop: 2, fontFamily: "var(--t-mono)", fontSize: 11 }}>
                         {selected.protocol} · {selected.endpoint}
                       </div>
@@ -311,7 +324,7 @@ export default function FactoryPage() {
                     <div className={styles.grid2}>
                       <div style={{ border: "1px solid var(--t-rule)", padding: "8px 10px" }}>
                         <div className={styles.kpiLabel}>Health Score</div>
-                        <div className={styles.num} style={{ fontSize: 22, fontWeight: 650 }}>
+                        <div className={styles.num} style={{ fontSize: 22, fontWeight: 600 }}>
                           {selected.healthScore !== null ? `${selected.healthScore}%` : "—"}
                         </div>
                         {selected.healthScore !== null && (
@@ -322,11 +335,11 @@ export default function FactoryPage() {
                       </div>
                       <div style={{ border: "1px solid var(--t-rule)", padding: "8px 10px" }}>
                         <div className={styles.kpiLabel}>Projected RUL</div>
-                        <div className={styles.num} style={{ fontSize: 22, fontWeight: 650 }}>
+                        <div className={styles.num} style={{ fontSize: 22, fontWeight: 600 }}>
                           {selected.rulHours !== null ? `${selected.rulHours}h` : "—"}
                         </div>
                         {selected.rulLowHours !== null && selected.rulHighHours !== null && (
-                          <div className={styles.muted} style={{ fontSize: 10.5, fontFamily: "var(--t-mono)" }}>
+                          <div className={styles.muted} style={{ fontSize: 11, fontFamily: "var(--t-mono)" }}>
                             [{selected.rulLowHours}–{selected.rulHighHours}h band]
                           </div>
                         )}

@@ -39,15 +39,15 @@ type StudioFlowNode = Node<StudioNodeData, "studioNode">;
 
 function StudioNodeCard({ data }: NodeProps<StudioFlowNode>) {
   const border = data.selected
-    ? "var(--accent, #a33b0a)"
+    ? "var(--accent)"
     : data.isGate
-      ? "var(--ink, #191d20)"
-      : "var(--rule, #ccd0ce)";
+      ? "var(--ink)"
+      : "var(--rule)";
   return (
     <div
       style={{
-        background: data.isGate ? "color-mix(in srgb, var(--ink, #191d20) 6%, var(--tile, #fff))" : "var(--tile, #fff)",
-        color: "var(--ink, #191d20)",
+        background: data.isGate ? "color-mix(in srgb, var(--ink) 6%, var(--tile))" : "var(--tile)",
+        color: "var(--ink)",
         border: `${data.selected ? 2 : 1}px solid ${border}`,
         padding: "9px 11px",
         width: 196,
@@ -55,14 +55,14 @@ function StudioNodeCard({ data }: NodeProps<StudioFlowNode>) {
     >
       <Handle type="target" position={Position.Left} style={{ background: border, width: 6, height: 6, borderRadius: 0 }} />
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, marginBottom: 4 }}>
-        <span style={{ fontFamily: "monospace", fontSize: 9.5, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted, #535e65)" }}>
+        <span style={{ fontFamily: "monospace", fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--muted)" }}>
           {data.role}
         </span>
-        {data.isGate && <Lock size={11} color="var(--accent, #a33b0a)" />}
+        {data.isGate && <Lock size={11} color="var(--accent)" />}
       </div>
-      <div style={{ fontSize: 12.5, fontWeight: 650 }}>{data.label}</div>
-      <div style={{ fontFamily: "monospace", fontSize: 10, color: "var(--accent, #a33b0a)", marginTop: 2 }}>{data.agent}</div>
-      <div style={{ fontSize: 10.5, color: "var(--muted, #535e65)", marginTop: 4, lineHeight: 1.3 }}>{data.detail}</div>
+      <div style={{ fontSize: 12, fontWeight: 600 }}>{data.label}</div>
+      <div style={{ fontFamily: "monospace", fontSize: 11, color: "var(--accent)", marginTop: 2 }}>{data.agent}</div>
+      <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 4, lineHeight: 1.3 }}>{data.detail}</div>
       <Handle type="source" position={Position.Right} style={{ background: border, width: 6, height: 6, borderRadius: 0 }} />
     </div>
   );
@@ -119,9 +119,10 @@ export default function WorkflowDesigner({ workflow, onUpdate }: WorkflowDesigne
         target: e.target,
         label: e.label,
         animated: true,
-        markerEnd: { type: MarkerType.ArrowClosed, width: 13, height: 13, color: "#191d20" },
-        style: { stroke: "#535e65", strokeWidth: 1.3 },
-        labelStyle: { fontFamily: "monospace", fontSize: 9.5, fill: "#535e65" },
+        markerEnd: { type: MarkerType.ArrowClosed, width: 13, height: 13, color: "var(--ink)" },
+        style: { stroke: "var(--muted)", strokeWidth: 1.3 },
+        labelStyle: { fontFamily: "monospace", fontSize: 11, fill: "var(--muted)" },
+        labelBgStyle: { fill: "var(--tile)", fillOpacity: 0.9 },
       })),
     [workflow.edges]
   );
@@ -211,11 +212,11 @@ export default function WorkflowDesigner({ workflow, onUpdate }: WorkflowDesigne
               minZoom={0.35}
               proOptions={{ hideAttribution: true }}
             >
-              <Background variant={BackgroundVariant.Dots} gap={18} size={1} color="var(--rule, #ccd0ce)" />
+              <Background variant={BackgroundVariant.Dots} gap={18} size={1} color="var(--rule)" />
               <Controls showInteractive={false} />
             </ReactFlow>
           </div>
-          <div style={{ padding: "8px 14px", borderTop: "1px solid var(--t-rule)", fontSize: 11.5, display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+          <div style={{ padding: "8px 14px", borderTop: "1px solid var(--t-rule)", fontSize: 12, display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
             <span className={styles.num}>
               <span className={styles.muted}>REF LIMIT:</span> {workflow.thresholdRef}
             </span>
@@ -297,7 +298,7 @@ export default function WorkflowDesigner({ workflow, onUpdate }: WorkflowDesigne
                   <p style={{ fontSize: 12, margin: "6px 0", lineHeight: 1.4 }}>{res.summary}</p>
                   <div className={styles.row} style={{ gap: 6 }}>
                     {res.timeline.map((step, i) => (
-                      <span key={i} className={styles.muted} style={{ fontFamily: "var(--t-mono)", fontSize: 10 }}>
+                      <span key={i} className={styles.muted} style={{ fontFamily: "var(--t-mono)", fontSize: 11 }}>
                         {step}{i < res.timeline.length - 1 ? " →" : ""}
                       </span>
                     ))}

@@ -94,7 +94,7 @@ export default function IntelligencePage() {
         <div className={styles.panel} style={{ marginBottom: 14 }}>
           <div className={styles.panelBody} style={{ padding: "40px 24px", textAlign: "center" }}>
             <Radar size={26} color="var(--t-muted)" />
-            <h2 style={{ fontSize: 18, fontWeight: 650, margin: "10px 0 6px" }}>No assets available for predictive analysis yet</h2>
+            <h2 style={{ fontSize: 22, fontWeight: 600, margin: "10px 0 6px" }}>No assets available for predictive analysis yet</h2>
             <p className={styles.muted} style={{ maxWidth: 460, margin: "0 auto 14px" }}>
               Onboard your organisation and connect live telemetry to populate RUL rankings and What-If failure simulations.
             </p>
@@ -182,7 +182,7 @@ export default function IntelligencePage() {
                 {selectedPred ? (
                   <div className={styles.stack}>
                     <div className={styles.row}><span className={styles.badge}>{selectedPred.primarySignal}</span><span className={styles.badge}>{selectedPred.anomalyMethod}</span></div>
-                    <p style={{ fontSize: 12.5, margin: 0 }}>{selectedPred.rootCauseHypothesis || "No excursion detected."}</p>
+                    <p style={{ fontSize: 13, margin: 0 }}>{selectedPred.rootCauseHypothesis || "No excursion detected."}</p>
                     <p className={styles.muted} style={{ fontSize: 12, margin: 0 }}>{selectedPred.recommendedAction}</p>
                   </div>
                 ) : (

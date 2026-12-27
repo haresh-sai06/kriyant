@@ -121,24 +121,32 @@ export default function MachineTwinPage() {
       </header>
 
       {errorMsg && (
-        <div className={styles.notice} style={{ marginBottom: 14 }}>
+        <div className={`${styles.notice} ${styles.mbMd}`}>
           <span>API offline ({errorMsg}).</span>
         </div>
       )}
 
       {banner && (
-        <div className={styles.notice} style={{ marginBottom: 14 }}>
+        <div className={`${styles.notice} ${styles.mbMd}`}>
           <Activity size={14} color="var(--t-accent)" />
           <span>{banner}</span>
         </div>
       )}
 
-      {!loading && machines.length === 0 ? (
+      {loading && machines.length === 0 ? (
+        <div className={styles.stack} aria-label="Loading machine twins">
+          <div className={styles.skeleton} style={{ height: 52 }} />
+          <div className={styles.splitSide}>
+            <div className={styles.skeleton} style={{ height: 320 }} />
+            <div className={styles.skeleton} style={{ height: 320 }} />
+          </div>
+        </div>
+      ) : !loading && machines.length === 0 ? (
         <div className={styles.panel}>
-          <div className={styles.panelBody} style={{ padding: "48px 24px", textAlign: "center" }}>
+          <div className={`${styles.panelBody} ${styles.emptyState}`}>
             <Cpu size={28} color="var(--t-muted)" />
-            <h2 style={{ fontSize: 19, fontWeight: 650, margin: "12px 0 6px" }}>No Machine Twins registered yet</h2>
-            <p className={styles.muted} style={{ maxWidth: 460, margin: "0 auto 18px" }}>
+            <h2 className={styles.emptyTitle}>No Machine Twins registered yet</h2>
+            <p className={styles.emptyCopy}>
               Add equipment via the Onboarding Wizard or synthesize a procedural 3D Digital Twin with Sarvam AI.
             </p>
             <div className={styles.row} style={{ justifyContent: "center" }}>
@@ -151,7 +159,7 @@ export default function MachineTwinPage() {
         </div>
       ) : selected ? (
         <>
-          <div style={{ marginBottom: 14 }}>
+          <div className={styles.mbMd}>
             <SimulatorPanel assetId={selected.id} onFaultApplied={handleFaultApplied} />
           </div>
 
@@ -169,7 +177,7 @@ export default function MachineTwinPage() {
                     onClick={() => setSelectedId(m.id)}
                   >
                     <div style={{ minWidth: 0 }}>
-                      <div className={styles.num} style={{ fontSize: 12, fontWeight: 650 }}>
+                      <div className={styles.num} style={{ fontSize: 12, fontWeight: 600 }}>
                         {m.id} · {m.code}
                       </div>
                       <div className={styles.muted} style={{ fontSize: 11, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
@@ -177,10 +185,10 @@ export default function MachineTwinPage() {
                       </div>
                     </div>
                     <div style={{ textAlign: "right", flexShrink: 0 }}>
-                      <div className={styles.num} style={{ fontSize: 13, fontWeight: 650, color: m.healthScore !== null && m.healthScore < 72 ? "var(--t-accent)" : undefined }}>
+                      <div className={`${styles.num} ${m.healthScore !== null && m.healthScore < 72 ? styles.accentValue : ""}`} style={{ fontSize: 13, fontWeight: 600 }}>
                         {m.healthScore !== null ? `${m.healthScore}%` : "—"}
                       </div>
-                      <div className={styles.muted} style={{ fontSize: 10, fontFamily: "var(--t-mono)" }}>
+                      <div className={styles.muted} style={{ fontSize: 11, fontFamily: "var(--t-mono)" }}>
                         {m.rulHours !== null ? `${m.rulHours}h` : "—"}
                       </div>
                     </div>
@@ -196,7 +204,7 @@ export default function MachineTwinPage() {
                     <div className={styles.kicker} style={{ marginBottom: 2 }}>
                       {selected.site || "Plant"} · {selected.department || "Dept"} · {selected.line || "Line"}
                     </div>
-                    <h2 style={{ fontSize: 19, fontWeight: 650, margin: 0 }}>{selected.name}</h2>
+                    <h2 style={{ fontSize: 22, fontWeight: 600, margin: 0 }}>{selected.name}</h2>
                   </div>
                   <div className={styles.row}>
                     <span className={styles.badge}>
@@ -209,10 +217,10 @@ export default function MachineTwinPage() {
                 </div>
 
                 <div className={styles.panelBody}>
-                  <div className={styles.kpiRow} style={{ marginBottom: 14 }}>
+                  <div className={`${styles.kpiRow} ${styles.mbMd}`}>
                     <div className={styles.kpiCell}>
                       <div className={styles.kpiLabel}>Health Score</div>
-                      <div className={styles.kpiValue} style={{ color: selected.healthScore !== null && selected.healthScore < 72 ? "var(--t-accent)" : undefined }}>
+                      <div className={`${styles.kpiValue} ${selected.healthScore !== null && selected.healthScore < 72 ? styles.accentValue : ""}`}>
                         {selected.healthScore !== null ? <>{selected.healthScore}<span style={{ fontSize: 13 }}>/100</span></> : "—"}
                       </div>
                     </div>

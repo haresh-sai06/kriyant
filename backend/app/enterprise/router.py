@@ -1101,6 +1101,8 @@ def read_graph(
     ctx: EnterpriseContext = Depends(get_enterprise_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    if not ctx.org_id:
+        return {"org_id": "", "nodes": [], "edges": []}
     return get_graph(db, ctx.org_id, node_type=node_type)
 
 
@@ -1418,6 +1420,8 @@ def list_machine_twins(
     ctx: EnterpriseContext = Depends(get_enterprise_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    if not ctx.org_id:
+        return {"org_id": "", "machines": []}
     assets = list(
         db.scalars(
             select(KGNode).where(KGNode.org_id == ctx.org_id, KGNode.node_type == "asset")
@@ -1838,13 +1842,21 @@ def create_process_record(
     ctx: EnterpriseContext = Depends(get_enterprise_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    if not ctx.org_id or db.get(Organisation, ctx.org_id) is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Complete organisation onboarding before creating process records.",
+        )
+    existing_line = db.scalar(
+        select(KGNode).where(KGNode.org_id == ctx.org_id, KGNode.node_type == "line").limit(1)
+    )
     if body.record_type == "production_order":
         d = body.data
         po = ProductionOrder(
             id=new_id("po"),
             org_id=ctx.org_id,
             order_no=d.get("order_no", new_id("PO")),
-            line_id=d.get("line_id", "line-ev-chassis"),
+            line_id=d.get("line_id") or (existing_line.id if existing_line else ""),
             product_name=d.get("product_name", "New Production Batch"),
             target_qty=int(d.get("target_qty", 100)),
             completed_qty=int(d.get("completed_qty", 0)),
@@ -1860,8 +1872,8 @@ def create_process_record(
         s = ShiftSchedule(
             id=new_id("shift"),
             org_id=ctx.org_id,
-            site_id=d.get("site_id", "default-site"),
-            line_id=d.get("line_id", "line-ev-chassis"),
+            site_id=d.get("site_id") or (existing_line.site_id if existing_line else ""),
+            line_id=d.get("line_id") or (existing_line.id if existing_line else ""),
             shift_name=d.get("shift_name", "Shift C"),
             start_time=d.get("start_time", "22:00"),
             end_time=d.get("end_time", "06:00"),
@@ -2530,13 +2542,19 @@ def materialize_twins(
             detail="Safety invariant 'ai_cannot_invent_limits': role cannot approve operating limits.",
         )
 
+    if not ctx.org_id or db.get(Organisation, ctx.org_id) is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Complete organisation onboarding before materializing 3D twins into a factory floor.",
+        )
+
     existing_line = None
     if body.line_id:
         existing_line = db.scalar(select(KGNode).where(KGNode.org_id == ctx.org_id, KGNode.id == body.line_id))
     if existing_line is None:
         existing_line = db.scalar(select(KGNode).where(KGNode.org_id == ctx.org_id, KGNode.node_type == "line").limit(1))
-    line_id = existing_line.id if existing_line else "line-ev-chassis"
-    site_id = body.site_id or (existing_line.site_id if existing_line else "default-site")
+    line_id = existing_line.id if existing_line else (body.line_id or "")
+    site_id = body.site_id or (existing_line.site_id if existing_line else "")
 
     created: list[dict[str, Any]] = []
     for idx, machine in enumerate(body.machines):

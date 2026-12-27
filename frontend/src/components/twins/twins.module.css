@@ -42,7 +42,7 @@
 
 .kicker {
   font-family: var(--t-mono);
-  font-size: 10.5px;
+  font-size: var(--t-micro);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--t-muted);
@@ -54,7 +54,7 @@
 
 .title {
   font-size: clamp(22px, 2.3vw, 30px);
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.03em;
   line-height: 1.08;
   margin: 0;
@@ -85,7 +85,7 @@
   background: var(--t-tile);
   color: var(--t-ink);
   font-family: var(--t-mono);
-  font-size: 10.5px;
+  font-size: var(--t-micro);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   white-space: nowrap;
@@ -110,7 +110,7 @@
 .badgeCritical {
   border-color: var(--t-accent);
   background: var(--t-accent);
-  color: #fff;
+  color: var(--accent-ink, #fff);
 }
 
 .badgeDot {
@@ -131,7 +131,7 @@
   background: var(--t-tile);
   color: var(--t-ink);
   font-size: 12px;
-  font-weight: 550;
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
   transition: background 120ms ease, border-color 120ms ease;
@@ -156,12 +156,12 @@
 .btnPrimary:hover:not(:disabled) {
   background: var(--t-accent);
   border-color: var(--t-accent);
-  color: #fff;
+  color: var(--accent-ink, #fff);
 }
 
 .btnAccent {
   background: var(--t-accent);
-  color: #fff;
+  color: var(--accent-ink, #fff);
   border-color: var(--t-accent);
 }
 
@@ -189,7 +189,7 @@
   background: var(--t-tile);
   color: var(--t-ink);
   padding: 7px 9px;
-  font-size: 12.5px;
+  font-size: var(--t-body);
   border-radius: 0;
   outline: none;
 }
@@ -334,8 +334,8 @@
   color: var(--t-muted);
   height: 30px;
   padding: 0 11px;
-  font-size: 11.5px;
-  font-weight: 550;
+  font-size: var(--t-sm);
+  font-weight: 500;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -359,7 +359,7 @@
 .table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12.5px;
+  font-size: var(--t-body);
 }
 
 .table th {
@@ -487,7 +487,7 @@
   background: color-mix(in srgb, var(--t-tile) 94%, transparent);
   border: 1px solid var(--t-rule);
   padding: 8px 11px;
-  font-size: 11.5px;
+  font-size: var(--t-sm);
   max-width: 340px;
 }
 
@@ -594,6 +594,137 @@
   padding: 10px 14px;
   background: var(--t-tile);
   border: 1px solid var(--t-rule);
+}
+
+/* Modal, Dropzone, Empty States & Skeletons */
+.modalBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: var(--backdrop);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.modalPanel {
+  width: min(1080px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+  background: var(--t-tile);
+  border: 1px solid var(--t-ink);
+}
+
+.dropzone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px;
+  border: 1px dashed var(--t-rule);
+  background: var(--t-subtle);
+  cursor: pointer;
+}
+
+.previewBox {
+  border: 1px solid var(--t-rule);
+  height: 290px;
+  position: relative;
+  background: var(--t-paper);
+}
+
+.previewEmpty {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  text-align: center;
+}
+
+.previewImg {
+  margin-top: 8px;
+  max-height: 110px;
+  border: 1px solid var(--t-rule);
+  object-fit: cover;
+}
+
+.emptyState {
+  padding: 48px 24px;
+  text-align: center;
+}
+
+.emptyTitle {
+  font-size: var(--t-h2);
+  font-weight: 600;
+  margin: 12px 0 6px;
+}
+
+.emptyCopy {
+  color: var(--t-muted);
+  font-size: var(--t-body);
+  max-width: 480px;
+  margin: 0 auto 18px;
+  line-height: 1.5;
+}
+
+.mbMd {
+  margin-bottom: 14px;
+}
+
+.mtSm {
+  margin-top: 8px;
+}
+
+.mtMd {
+  margin-top: 12px;
+}
+
+.fill {
+  width: 100%;
+  height: 100%;
+}
+
+.svgFallback {
+  width: 100%;
+  height: 100%;
+  background: var(--t-paper);
+}
+
+.accentValue {
+  color: var(--t-accent);
+}
+
+.hudCardInk {
+  border-color: var(--t-ink);
+}
+
+.hudCardAccent {
+  border-color: var(--t-accent);
+}
+
+.hudPinTitle {
+  margin-top: 4px;
+  font-weight: 600;
+}
+
+@keyframes twin-shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.skeleton {
+  background: linear-gradient(90deg, var(--t-subtle) 25%, var(--tile-hover, var(--t-rule)) 50%, var(--t-subtle) 75%);
+  background-size: 200% 100%;
+  animation: twin-shimmer 1.4s ease-in-out infinite;
+  border: 1px solid var(--t-rule);
+}
+
+.skeletonGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
 }
 
 /* Responsive */

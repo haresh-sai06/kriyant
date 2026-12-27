@@ -177,7 +177,7 @@ export default function AgentStudioPage() {
           <div className={styles.panel}>
             <div className={styles.panelBody} style={{ padding: "48px 24px", textAlign: "center" }}>
               <Workflow size={28} color="var(--t-muted)" />
-              <h2 style={{ fontSize: 18, fontWeight: 650, margin: "12px 0 6px" }}>No workflows created yet</h2>
+              <h2 style={{ fontSize: 22, fontWeight: 600, margin: "12px 0 6px" }}>No workflows created yet</h2>
               <p className={styles.muted} style={{ maxWidth: 460, margin: "0 auto" }}>
                 Enter an instruction above and click <strong>Compile DAG</strong> to generate your first typed multi-agent workflow.
               </p>

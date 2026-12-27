@@ -229,23 +229,61 @@ function buildEquipmentMesh(
   return g;
 }
 
+const EMPTY_IDS: string[] = [];
+
 export default function Factory3DCanvas({
   machines,
   selectedId,
   onSelect,
-  highlightedIds = [],
+  highlightedIds = EMPTY_IDS,
   compact = false,
 }: Factory3DCanvasProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [preset, setPreset] = useState<CameraPreset>("isometric");
   const [webglError, setWebglError] = useState(false);
   const [activePin, setActivePin] = useState<{ machineId: string; pin: SensorPin } | null>(null);
+  const [themeMode, setThemeMode] = useState<"light" | "dark">("light");
 
+  const highlightedKey = highlightedIds.join(",");
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
   const cameraStateRef = useRef({ ...PRESET_VIEWS.isometric });
+
+  useEffect(() => {
+    const syncTheme = () => {
+      setThemeMode(document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light");
+    };
+    syncTheme();
+    const obs = new MutationObserver(syncTheme);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => obs.disconnect();
+  }, []);
+
+  // Auto-frame camera onto the live bounding box of registered machines
+  const framing = useMemo(() => {
+    if (machines.length === 0) return PRESET_VIEWS.isometric;
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const m of machines) {
+      minX = Math.min(minX, m.position.x);
+      maxX = Math.max(maxX, m.position.x);
+      minZ = Math.min(minZ, m.position.z);
+      maxZ = Math.max(maxZ, m.position.z);
+    }
+    const cx = (minX + maxX) / 2;
+    const cz = (minZ + maxZ) / 2;
+    const span = Math.max(6, Math.hypot(maxX - minX + 5, maxZ - minZ + 5));
+    const dist = Math.max(12, Math.min(44, span * 1.35));
+    return { yaw: 0.72, pitch: 0.56, dist, target: [cx, 1.5, cz] as [number, number, number] };
+  }, [machines]);
+
+  useEffect(() => {
+    cameraStateRef.current = {
+      ...framing,
+      target: [...framing.target] as [number, number, number],
+    };
+  }, [framing]);
 
   const selectedMachine = useMemo(
     () => machines.find((m) => m.id === selectedId) ?? machines[0],
@@ -254,9 +292,12 @@ export default function Factory3DCanvas({
 
   const applyPreset = (p: CameraPreset) => {
     setPreset(p);
+    const base = PRESET_VIEWS[p];
     cameraStateRef.current = {
-      ...PRESET_VIEWS[p],
-      target: [...PRESET_VIEWS[p].target] as [number, number, number],
+      yaw: base.yaw,
+      pitch: base.pitch,
+      dist: p === "top" ? framing.dist * 1.15 : p === "line" ? Math.max(10, framing.dist * 0.72) : framing.dist,
+      target: [...framing.target] as [number, number, number],
     };
   };
 
@@ -288,6 +329,9 @@ export default function Factory3DCanvas({
     const height = Math.max(container.clientHeight || 0, compact ? 360 : 480);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
     // Disable flaky PCFSoftShadowMap on headless/SwiftShader WebGL so meshes render brightly everywhere.
     renderer.shadowMap.enabled = false;
     renderer.domElement.style.display = "block";
@@ -300,9 +344,11 @@ export default function Factory3DCanvas({
       e.preventDefault();
       setWebglError(true);
     };
+    const onContextError = () => setWebglError(true);
     renderer.domElement.addEventListener("webglcontextlost", onContextLost);
+    renderer.domElement.addEventListener("webglcontextcreationerror", onContextError);
 
-    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+    const isDark = themeMode === "dark";
     const bgHex = isDark ? 0x13171b : 0xf4f4f0;
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(bgHex);
@@ -510,7 +556,12 @@ export default function Factory3DCanvas({
         st.target[2] + Math.cos(st.yaw) * Math.cos(st.pitch) * st.dist
       );
       camera.lookAt(st.target[0], st.target[1], st.target[2]);
-      renderer.render(scene, camera);
+      try {
+        renderer.render(scene, camera);
+      } catch {
+        setWebglError(true);
+        return;
+      }
     }
 
     let rafId = 0;
@@ -559,6 +610,7 @@ export default function Factory3DCanvas({
       window.removeEventListener("pointerup", onUp);
       dom.removeEventListener("wheel", onWheel);
       dom.removeEventListener("webglcontextlost", onContextLost);
+      dom.removeEventListener("webglcontextcreationerror", onContextError);
       scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
           obj.geometry.dispose();
@@ -568,14 +620,14 @@ export default function Factory3DCanvas({
       disposables.forEach((d) => d.dispose());
       renderer.dispose();
     };
-  }, [machines, selectedId, highlightedIds, compact]);
+  }, [machines, selectedId, highlightedKey, compact, themeMode]);
 
   return (
     <div className={`${styles.viewport} ${compact ? styles.viewportCompact : ""}`}>
       {!webglError ? (
-        <div ref={mountRef} style={{ width: "100%", height: "100%" }} />
+        <div ref={mountRef} className={styles.fill} />
       ) : (
-        <svg viewBox="0 0 800 420" style={{ width: "100%", height: "100%", background: "var(--t-paper)" }}>
+        <svg viewBox="0 0 800 420" className={styles.svgFallback}>
           <defs>
             <pattern id="floorGrid" width="40" height="40" patternUnits="userSpaceOnUse">
               <path d="M 40 0 L 0 0 0 40" fill="none" stroke="var(--t-rule)" strokeWidth="0.6" />
@@ -600,7 +652,7 @@ export default function Factory3DCanvas({
                 <text x={x} y={y - 2} textAnchor="middle" fontSize="11" fontFamily="monospace" fill="var(--t-ink)">
                   {m.id}
                 </text>
-                <text x={x} y={y + 12} textAnchor="middle" fontSize="9" fontFamily="monospace" fill="var(--t-muted)">
+                <text x={x} y={y + 12} textAnchor="middle" fontSize="10" fontFamily="monospace" fill="var(--t-muted)">
                   {m.archetype.toUpperCase()} · {m.healthScore !== null ? `${m.healthScore}%` : "—"}
                 </text>
               </g>
@@ -659,9 +711,9 @@ export default function Factory3DCanvas({
           </div>
 
           {activePin && (
-            <div className={styles.hudCard} style={{ borderColor: "var(--t-ink)" }}>
+            <div className={`${styles.hudCard} ${styles.hudCardInk}`}>
               <span className={`${styles.badge} ${styles.badgeLive}`}>3D SENSOR PIN</span>
-              <div className={styles.num} style={{ marginTop: 4, fontWeight: 600 }}>
+              <div className={`${styles.num} ${styles.hudPinTitle}`}>
                 {activePin.machineId} · {activePin.pin.label}
               </div>
               <div className={styles.muted}>
@@ -671,9 +723,9 @@ export default function Factory3DCanvas({
           )}
 
           {highlightedIds.length > 0 && (
-            <div className={styles.hudCard} style={{ borderColor: "var(--t-accent)" }}>
+            <div className={`${styles.hudCard} ${styles.hudCardAccent}`}>
               <span className={`${styles.badge} ${styles.badgeAccent}`}>BLAST RADIUS ACTIVE</span>
-              <div className={styles.muted} style={{ marginTop: 4 }}>
+              <div className={`${styles.muted} ${styles.mtSm}`}>
                 {highlightedIds.length} asset(s) highlighted in cascade path
               </div>
             </div>

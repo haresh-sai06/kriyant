@@ -70,7 +70,7 @@ export default function TelemetryChart({ signal, height = 190 }: TelemetryChartP
     return (
       <div style={{ border: "1px solid var(--t-rule)", background: "var(--t-tile)", padding: "14px 12px" }}>
         <div className={styles.between} style={{ marginBottom: 8 }}>
-          <strong style={{ fontSize: 12.5 }}>{signal.label}</strong>
+          <strong style={{ fontSize: 13 }}>{signal.label}</strong>
           <span className={styles.badge}>AWAITING TELEMETRY</span>
         </div>
         <div className={styles.muted} style={{ fontSize: 12 }}>
@@ -85,13 +85,13 @@ export default function TelemetryChart({ signal, height = 190 }: TelemetryChartP
     <div style={{ border: "1px solid var(--t-rule)", background: "var(--t-tile)", padding: "10px 12px" }}>
       <div className={styles.between} style={{ marginBottom: 6 }}>
         <div className={styles.row}>
-          <strong style={{ fontSize: 12.5 }}>{signal.label}</strong>
+          <strong style={{ fontSize: 13 }}>{signal.label}</strong>
           <span className={`${styles.badge} ${latestBreach ? styles.badgeAccent : styles.badgeMuted}`}>
             {signal.trend}
           </span>
           {proj.length > 0 && <span className={styles.badge}>RUL FORECAST</span>}
         </div>
-        <div className={styles.num} style={{ fontSize: 15, fontWeight: 650, color: latestBreach ? "var(--t-accent)" : "var(--t-ink)" }}>
+        <div className={styles.num} style={{ fontSize: 16, fontWeight: 600, color: latestBreach ? "var(--t-accent)" : "var(--t-ink)" }}>
           {signal.value !== null ? signal.value.toFixed(2) : "—"}{" "}
           <span className={styles.muted} style={{ fontSize: 11 }}>
             {signal.unit}

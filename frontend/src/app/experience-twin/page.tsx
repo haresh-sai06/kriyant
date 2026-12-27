@@ -198,23 +198,23 @@ export default function ExperienceTwinPage() {
               </div>
             </div>
             <label className={styles.label}>Procedure / Lesson Content</label>
-            <textarea className={styles.textarea} value={newContent} onChange={(e) => setNewContent(e.target.value)} placeholder="Enter steps, fault codes, safety precautions…" required />
-            <div className={styles.row} style={{ marginTop: 10 }}>
+            <textarea className={styles.textarea} value={newContent} onChange={(e) => setNewContent(e.target.value)} placeholder="Step-by-step checks, fault codes, lockout precautions…" required />
+            <div className={`${styles.row} ${styles.mtSm}`}>
               <button type="submit" className={`${styles.btn} ${styles.btnPrimary}`}>Save to Database</button>
-              <button type="button" className={styles.btn} onClick={() => setShowAdd(false)}>Cancel</button>
+              <button type="button" className={styles.btn} onClick={() => setShowAdd(false)}>Discard Draft</button>
             </div>
           </div>
         </form>
       )}
 
       {docPreview && (
-        <div className={styles.panel} style={{ marginBottom: 14, borderColor: "var(--t-accent)" }}>
+        <div className={`${styles.panel} ${styles.mbMd} ${styles.hudCardAccent}`}>
           <div className={styles.panelHead}>
             <h3 className={styles.panelTitle}>Document Intelligence Extraction · {docPreview.fileName}</h3>
             <span className={styles.badge}>{docPreview.provider}</span>
           </div>
           <div className={styles.panelBody}>
-            <p style={{ fontSize: 12.5, margin: "0 0 8px" }}>{docPreview.summary}</p>
+            <p style={{ fontSize: 13, margin: "0 0 8px" }}>{docPreview.summary}</p>
             <div className={styles.row}>
               {docPreview.faultCodes.map((fc) => <span key={fc} className={styles.badge}>{fc}</span>)}
               {docPreview.spareParts.map((sp) => <span key={sp} className={`${styles.badge} ${styles.badgeAccent}`}>{sp}</span>)}
@@ -227,7 +227,7 @@ export default function ExperienceTwinPage() {
         <div className={styles.panel}>
           <div className={styles.panelBody} style={{ padding: "48px 24px", textAlign: "center" }}>
             <BookOpen size={28} color="var(--t-muted)" />
-            <h2 style={{ fontSize: 18, fontWeight: 650, margin: "12px 0 6px" }}>No SOPs or lessons stored yet</h2>
+            <h2 style={{ fontSize: 22, fontWeight: 600, margin: "12px 0 6px" }}>No SOPs or lessons stored yet</h2>
             <p className={styles.muted} style={{ maxWidth: 440, margin: "0 auto 16px" }}>
               Upload a manual or add your team&apos;s first technician lesson to populate the Experience Twin.
             </p>
@@ -263,7 +263,7 @@ export default function ExperienceTwinPage() {
                         {r.status.replace("_", " ")}
                       </span>
                     </div>
-                    <div style={{ fontSize: 12.5, marginTop: 4, fontWeight: 550 }}>{r.title}</div>
+                    <div style={{ fontSize: 13, marginTop: 4, fontWeight: 500 }}>{r.title}</div>
                   </div>
                 </button>
               ))}
@@ -275,7 +275,7 @@ export default function ExperienceTwinPage() {
               <div className={styles.panelHead}>
                 <div>
                   <div className={styles.kicker} style={{ marginBottom: 2 }}>{selected.id} · {selected.language}</div>
-                  <h2 style={{ fontSize: 17, fontWeight: 650, margin: 0 }}>{selected.title}</h2>
+                  <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>{selected.title}</h2>
                 </div>
                 <div className={styles.row}>
                   <button type="button" className={`${styles.btn} ${styles.btnSm} ${styles.btnPrimary}`} disabled={selected.status === "approved"} onClick={() => handleReview(selected.id, "approved")}>
@@ -299,7 +299,7 @@ export default function ExperienceTwinPage() {
                 <div className={styles.grid2}>
                   <div style={{ border: "1px solid var(--t-rule)", padding: 14, background: "var(--t-subtle)" }}>
                     <div className={styles.label}>Source ({selected.language})</div>
-                    <p style={{ fontSize: 12.5, lineHeight: 1.5, margin: "0 0 8px", whiteSpace: "pre-wrap" }}>{selected.content || selected.summary}</p>
+                    <p style={{ fontSize: 13, lineHeight: 1.5, margin: "0 0 8px", whiteSpace: "pre-wrap" }}>{selected.content || selected.summary}</p>
                   </div>
                   <div style={{ border: "1px solid var(--t-ink)", padding: 14, background: "var(--t-tile)" }}>
                     <div className={styles.label}>Translated ({targetLang})</div>
@@ -310,7 +310,7 @@ export default function ExperienceTwinPage() {
                     ) : (
                       <>
                         {translated?.title && <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>{translated.title}</div>}
-                        <p style={{ fontSize: 12.5, lineHeight: 1.55, margin: 0 }}>{translated?.summary || "—"}</p>
+                        <p style={{ fontSize: 13, lineHeight: 1.55, margin: 0 }}>{translated?.summary || "—"}</p>
                       </>
                     )}
                   </div>

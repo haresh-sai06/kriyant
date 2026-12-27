@@ -262,7 +262,7 @@ export default function AdministrationPage() {
               }}
             >
               <div className="ent-between">
-                <span className="ent-mono ent-xs" style={{ color: "var(--accent)", fontWeight: 650 }}>
+                <span className="ent-mono ent-xs" style={{ color: "var(--accent)", fontWeight: 600 }}>
                   {inv.key}
                 </span>
                 <span className="ent-badge ok">ENFORCED</span>
@@ -280,7 +280,7 @@ export default function AdministrationPage() {
       <section className="ent-section ent-cols-3">
         <div className="ent-panel">
           <div className="ent-label">Operating Mode</div>
-          <div style={{ fontSize: 18, fontWeight: 650, marginTop: 6 }}>
+          <div style={{ fontSize: 22, fontWeight: 600, marginTop: 6 }}>
             {session?.mode === "enterprise" ? "Enterprise RBAC" : "Local Dev Mode"}
           </div>
           <p className="ent-xs ent-muted" style={{ marginTop: 6 }}>
@@ -291,7 +291,7 @@ export default function AdministrationPage() {
           <div className="ent-label">Identity Provider</div>
           <div className="ent-row" style={{ marginTop: 8 }}>
             <KeyRound size={16} />
-            <span style={{ fontWeight: 650 }}>
+            <span style={{ fontWeight: 600 }}>
               {session?.auth_provider === "oidc" ? "OIDC Connected" : "Ready for SAML / OIDC"}
             </span>
           </div>
@@ -300,7 +300,7 @@ export default function AdministrationPage() {
           <div className="ent-label">Active Tenant Scope</div>
           <div className="ent-row" style={{ marginTop: 8 }}>
             <ShieldCheck size={16} style={{ color: "var(--ok)" }} />
-            <span className="ent-mono" style={{ fontWeight: 650 }}>{activeOrg?.id ?? "—"}</span>
+            <span className="ent-mono" style={{ fontWeight: 600 }}>{activeOrg?.id ?? "—"}</span>
           </div>
         </div>
       </section>
@@ -330,7 +330,7 @@ export default function AdministrationPage() {
               <tbody>
                 {ALL_PERMISSIONS.map((perm) => (
                   <tr key={perm}>
-                    <td className="ent-mono" style={{ fontSize: 11.5, fontWeight: 550 }}>{perm}</td>
+                    <td className="ent-mono" style={{ fontSize: 12, fontWeight: 500 }}>{perm}</td>
                     {roles.map((r) => (
                       <td key={`${r.id}-${perm}`} style={{ textAlign: "center" }}>
                         <input
@@ -364,7 +364,7 @@ export default function AdministrationPage() {
             {policies.map((pol) => (
               <div key={pol.id} className="ent-panel ent-stack">
                 <div className="ent-between">
-                  <span style={{ fontWeight: 650, fontSize: 13.5 }}>{pol.name}</span>
+                  <span style={{ fontWeight: 600, fontSize: 13 }}>{pol.name}</span>
                   <span className={`ent-badge ${pol.enabled ? "ok" : ""}`}>
                     {pol.enabled ? "active" : "paused"}
                   </span>

@@ -35,24 +35,24 @@ type KGFlowNode = Node<KGFlowNodeData, "kgNode">;
 function KGNodeCard({ data }: NodeProps<KGFlowNode>) {
   const isAccent = data.blastHighlighted || data.status === "critical" || data.status === "warning";
   const borderColor = data.selected || data.blastHighlighted
-    ? "var(--accent, #a33b0a)"
+    ? "var(--accent)"
     : data.kind === "machine"
-      ? "var(--ink, #191d20)"
-      : "var(--rule, #ccd0ce)";
+      ? "var(--ink)"
+      : "var(--rule)";
 
   return (
     <div
       style={{
         background: data.blastHighlighted
-          ? "color-mix(in srgb, var(--accent, #a33b0a) 10%, var(--tile, #fff))"
-          : "var(--tile, #fff)",
-        color: "var(--ink, #191d20)",
+          ? "color-mix(in srgb, var(--accent) 10%, var(--tile))"
+          : "var(--tile)",
+        color: "var(--ink)",
         border: `${data.selected || data.blastHighlighted ? 2 : 1}px solid ${borderColor}`,
         padding: "8px 11px",
         minWidth: 168,
         maxWidth: 210,
         fontFamily: "inherit",
-        boxShadow: data.blastHighlighted ? "0 0 0 2px color-mix(in srgb, var(--accent, #a33b0a) 22%, transparent)" : "none",
+        boxShadow: data.blastHighlighted ? "0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent)" : "none",
       }}
     >
       <Handle type="target" position={Position.Top} style={{ background: borderColor, width: 6, height: 6, borderRadius: 0 }} />
@@ -60,10 +60,10 @@ function KGNodeCard({ data }: NodeProps<KGFlowNode>) {
         <span
           style={{
             fontFamily: "monospace",
-            fontSize: 9.5,
+            fontSize: 11,
             letterSpacing: "0.09em",
             textTransform: "uppercase",
-            color: "var(--muted, #535e65)",
+            color: "var(--muted)",
           }}
         >
           {data.kind}
@@ -71,18 +71,18 @@ function KGNodeCard({ data }: NodeProps<KGFlowNode>) {
         <span
           style={{
             fontFamily: "monospace",
-            fontSize: 9,
+            fontSize: 11,
             padding: "1px 4px",
-            border: `1px solid ${isAccent ? "var(--accent, #a33b0a)" : "var(--rule, #ccd0ce)"}`,
-            color: isAccent ? "var(--accent, #a33b0a)" : "var(--muted, #535e65)",
+            border: `1px solid ${isAccent ? "var(--accent)" : "var(--rule)"}`,
+            color: isAccent ? "var(--accent)" : "var(--muted)",
             textTransform: "uppercase",
           }}
         >
           {data.status}
         </span>
       </div>
-      <div style={{ fontSize: 12, fontWeight: 650, fontFamily: "monospace", letterSpacing: "-0.02em" }}>{data.label}</div>
-      <div style={{ fontSize: 11, color: "var(--muted, #535e65)", marginTop: 2, lineHeight: 1.3 }}>{data.subtitle}</div>
+      <div style={{ fontSize: 12, fontWeight: 600, fontFamily: "monospace", letterSpacing: "-0.02em" }}>{data.label}</div>
+      <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 2, lineHeight: 1.3 }}>{data.subtitle}</div>
       <Handle type="source" position={Position.Bottom} style={{ background: borderColor, width: 6, height: 6, borderRadius: 0 }} />
     </div>
   );
@@ -161,22 +161,22 @@ export default function KnowledgeGraphCanvas({
           animated: hit,
           markerEnd: {
             type: MarkerType.ArrowClosed,
-            color: hit ? "#a33b0a" : "#6c767c",
+            color: hit ? "var(--accent)" : "var(--muted)",
             width: 14,
             height: 14,
           },
           style: {
-            stroke: hit ? "#a33b0a" : "#8b9499",
-            strokeWidth: hit ? 2.2 : 1.15,
+            stroke: hit ? "var(--accent)" : "var(--rule-strong)",
+            strokeWidth: hit ? 2.2 : 1.25,
           },
           labelStyle: {
             fontFamily: "monospace",
-            fontSize: 9.5,
-            fill: hit ? "#a33b0a" : "#606a70",
+            fontSize: 11,
+            fill: hit ? "var(--accent)" : "var(--muted)",
           },
           labelBgStyle: {
-            fill: "var(--tile, #fff)",
-            fillOpacity: 0.9,
+            fill: "var(--tile)",
+            fillOpacity: 0.92,
           },
         };
       }),
@@ -208,28 +208,31 @@ export default function KnowledgeGraphCanvas({
         onNodeClick={(_ev, node) => onSelectNode?.(node.id, node.data.kind)}
         onInit={(inst) => {
           setTimeout(() => {
-            inst.fitView({ padding: 0.2 }).catch(() => {});
+            inst.fitView({ padding: compact ? 0.24 : 0.3 }).catch(() => {});
           }, 60);
         }}
         fitView
-        fitViewOptions={{ padding: 0.2 }}
+        fitViewOptions={{ padding: compact ? 0.24 : 0.3 }}
         minZoom={0.35}
         maxZoom={1.7}
         proOptions={{ hideAttribution: true }}
       >
-        <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--rule, #ccd0ce)" />
+        <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--rule)" />
         <Controls showInteractive={false} />
-        <MiniMap
-          pannable
-          zoomable
-          nodeColor={(n) => {
-            const d = n.data as KGFlowNodeData | undefined;
-            if (d?.blastHighlighted) return "#a33b0a";
-            if (d?.kind === "machine") return "#191d20";
-            if (d?.kind === "process") return "#535e65";
-            return "#9aa4aa";
-          }}
-        />
+        {!compact && (
+          <MiniMap
+            pannable
+            zoomable
+            style={{ width: 128, height: 80 }}
+            nodeColor={(n) => {
+              const d = n.data as KGFlowNodeData | undefined;
+              if (d?.blastHighlighted) return "var(--accent)";
+              if (d?.kind === "machine") return "var(--ink)";
+              if (d?.kind === "process") return "var(--muted)";
+              return "var(--rule-strong)";
+            }}
+          />
+        )}
       </ReactFlow>
 
       <div className={styles.hudTopLeft} style={{ pointerEvents: "none" }}>

@@ -113,7 +113,14 @@ export function EnterpriseProvider({ children }: { children: React.ReactNode }) 
   const setTheme = useCallback((next: ThemeMode) => {
     setThemeState(next);
     if (typeof document !== "undefined") {
-      document.documentElement.dataset.theme = next;
+      const root = document.documentElement;
+      root.classList.add("theme-switching");
+      root.dataset.theme = next;
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          root.classList.remove("theme-switching");
+        });
+      });
     }
     try {
       window.localStorage.setItem("kriyant-theme", next);
