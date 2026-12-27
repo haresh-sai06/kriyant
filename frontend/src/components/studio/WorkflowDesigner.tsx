@@ -93,6 +93,11 @@ export default function WorkflowDesigner({ workflow, onUpdate }: WorkflowDesigne
         id: n.id,
         type: "studioNode",
         position: n.position,
+        width: 196,
+        height: 102,
+        initialWidth: 196,
+        initialHeight: 102,
+        measured: { width: 196, height: 102 },
         data: {
           label: n.data.label,
           agent: n.data.agent,
@@ -177,7 +182,7 @@ export default function WorkflowDesigner({ workflow, onUpdate }: WorkflowDesigne
               </button>
             </div>
           </div>
-          <div style={{ height: 390, width: "100%", background: "var(--t-paper)" }}>
+          <div style={{ height: 420, width: "100%", background: "var(--t-paper)", position: "relative" }}>
             <ReactFlow
               nodes={nodes}
               edges={edges}
@@ -185,8 +190,14 @@ export default function WorkflowDesigner({ workflow, onUpdate }: WorkflowDesigne
               onEdgesChange={onEdgesChange}
               nodeTypes={NODE_TYPES}
               onNodeClick={(_e, n) => setSelectedNodeId(n.id)}
+              onInit={(inst) => {
+                setTimeout(() => {
+                  inst.fitView({ padding: 0.2 }).catch(() => {});
+                }, 60);
+              }}
               fitView
-              fitViewOptions={{ padding: 0.18 }}
+              fitViewOptions={{ padding: 0.2 }}
+              minZoom={0.35}
               proOptions={{ hideAttribution: true }}
             >
               <Background variant={BackgroundVariant.Dots} gap={18} size={1} color="var(--rule, #ccd0ce)" />

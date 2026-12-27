@@ -5,6 +5,7 @@ import { AlertCircle, BrainCircuit, Lock, Radar, Sparkles, TrendingDown } from "
 import {
   INDUSTRIES,
   SEED_MACHINES,
+  buildPredictionsFromMachines,
   computeLocalBlastRadius,
   fetchBlastRadius,
   fetchMachines,
@@ -22,7 +23,7 @@ import styles from "@/components/twins/twins.module.css";
 
 export default function IntelligencePage() {
   const [machines, setMachines] = useState<MachineAsset[]>(SEED_MACHINES);
-  const [predictions, setPredictions] = useState<PredictionRecord[]>([]);
+  const [predictions, setPredictions] = useState<PredictionRecord[]>(() => buildPredictionsFromMachines(SEED_MACHINES));
   const [source, setSource] = useState<DataSourceMode>("DEMO FALLBACK");
   const [selectedAssetId, setSelectedAssetId] = useState<string>("M-12");
   const [blast, setBlast] = useState<BlastRadiusReport>(() => computeLocalBlastRadius("M-12", SEED_MACHINES));

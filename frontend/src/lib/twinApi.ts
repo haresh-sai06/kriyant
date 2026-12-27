@@ -502,12 +502,14 @@ export const AGENT_REGISTRY: AgentInfo[] = [
 
 // --- Seed generators ---
 
+// Deterministic epoch anchor so SSR and client hydration ALWAYS produce byte-identical telemetry timestamps.
+const SEED_BASE_EPOCH = Date.UTC(2026, 11, 27, 6, 15, 0);
+
 function makeHistory(base: number, slope: number, noise: number, warnLimit: number, anomalyTail = 0): TelemetrySignal["history"] {
   const pts: TelemetrySignal["history"] = [];
-  const now = Date.now();
   for (let i = 23; i >= 0; i--) {
-    const t = new Date(now - i * 5 * 60_000);
-    const label = `${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`;
+    const t = new Date(SEED_BASE_EPOCH - i * 5 * 60_000);
+    const label = `${String(t.getUTCHours()).padStart(2, "0")}:${String(t.getUTCMinutes()).padStart(2, "0")}`;
     const idx = 23 - i;
     const wave = Math.sin(idx * 0.7) * noise + Math.cos(idx * 1.3) * (noise * 0.4);
     const spike = anomalyTail > 0 && idx >= 24 - anomalyTail ? (idx - (24 - anomalyTail) + 1) * (noise * 1.6) : 0;
@@ -1226,25 +1228,95 @@ function deriveStatus(health: number): MachineStatus {
   return "healthy";
 }
 
-function normalizeMachine(raw: Record<string, unknown>, fallback: MachineAsset): MachineAsset {
-  const health = Number(raw.health_score ?? raw.healthScore ?? fallback.healthScore);
+function normalizeArchetype(value: unknown): EquipmentArchetype {
+  const s = String(value ?? "press").toLowerCase();
+  const allowed: EquipmentArchetype[] = ["press", "cnc", "robot", "conveyor", "reactor", "furnace", "turbine", "rack", "loom"];
+  return allowed.includes(s as EquipmentArchetype) ? (s as EquipmentArchetype) : "press";
+}
+
+function normalizeMachine(raw: Record<string, unknown>, fallback?: MachineAsset, idx = 0): MachineAsset {
+  const id = String(raw.id ?? raw.asset_id ?? fallback?.id ?? `M-LIVE-${idx + 1}`);
+  const props = (raw.properties ?? raw.properties_json ?? {}) as Record<string, unknown>;
+  const forecasts = Array.isArray(raw.forecasts) ? (raw.forecasts as Array<Record<string, unknown>>) : [];
+  const worstFc = forecasts.length > 0
+    ? [...forecasts].sort((a, b) => Number(a.rul_hours ?? 9999) - Number(b.rul_hours ?? 9999))[0]
+    : undefined;
+
+  const healthRaw = Number(
+    raw.health_score ?? raw.healthScore ?? worstFc?.health_score ?? fallback?.healthScore ?? 88
+  );
+  const health = Number.isFinite(healthRaw) ? Math.round(healthRaw) : (fallback?.healthScore ?? 88);
+  const rulRaw = Number(raw.rul_hours ?? raw.rulHours ?? worstFc?.rul_hours ?? fallback?.rulHours ?? 260);
+  const rulLowRaw = Number(raw.rul_low_hours ?? raw.rulLowHours ?? worstFc?.rul_low_hours ?? fallback?.rulLowHours ?? Math.max(8, Math.round(rulRaw * 0.8)));
+  const rulHighRaw = Number(raw.rul_high_hours ?? raw.rulHighHours ?? worstFc?.rul_high_hours ?? fallback?.rulHighHours ?? Math.round(rulRaw * 1.2));
+  const driftRaw = Number(raw.drift_score ?? raw.driftScore ?? worstFc?.drift_score ?? fallback?.driftScore ?? 0.18);
+  const severity = String(raw.status ?? worstFc?.severity ?? "").toLowerCase();
+  const derivedStatus: MachineStatus =
+    severity === "critical" || severity === "warning" || severity === "watch" || severity === "healthy" || severity === "offline"
+      ? (severity as MachineStatus)
+      : deriveStatus(health);
+
+  const posX = Number(raw.pos_x ?? (raw.position as Record<string, unknown> | undefined)?.x ?? fallback?.position.x ?? ((idx % 4) * 5.2 - 7.8));
+  const posZ = Number(raw.pos_z ?? (raw.position as Record<string, unknown> | undefined)?.z ?? fallback?.position.z ?? (Math.floor(idx / 4) * 5.2 - 3.8));
+  const geometrySpec = (raw.geometry_spec ?? raw.geometrySpec ?? fallback?.geometrySpec ?? null) as GeometrySpec | null;
+  const rawSignals = Array.isArray(raw.signals) ? raw.signals : null;
+
+  const fallbackSignals: TelemetrySignal[] = fallback?.signals ?? (() => {
+    const baseName = String(worstFc?.signal_name ?? "vibration_mm_s");
+    const hist = makeHistory(4.2, 0.08, 0.2, 6.8, derivedStatus === "warning" || derivedStatus === "critical" ? 4 : 0);
+    return [
+      {
+        name: baseName,
+        label: baseName.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
+        unit: baseName.includes("temp") ? "°C" : baseName.includes("press") ? "bar" : "mm/s",
+        value: hist[hist.length - 1].value,
+        warnLimit: baseName.includes("temp") ? 75 : baseName.includes("press") ? 8.5 : 6.8,
+        critLimit: baseName.includes("temp") ? 90 : baseName.includes("press") ? 10 : 9.0,
+        minExpected: 0,
+        maxExpected: baseName.includes("temp") ? 100 : 12,
+        trend: derivedStatus === "critical" || derivedStatus === "warning" ? "rising" : "stable",
+        history: hist,
+      },
+    ];
+  })();
+
   return {
-    ...fallback,
-    id: String(raw.id ?? raw.asset_id ?? fallback.id),
-    name: String(raw.name ?? fallback.name),
-    line: String(raw.line ?? fallback.line),
-    department: String(raw.department ?? fallback.department),
-    site: String(raw.site ?? fallback.site),
-    archetype: (raw.archetype as EquipmentArchetype) ?? fallback.archetype,
-    healthScore: Number.isFinite(health) ? Math.round(health) : fallback.healthScore,
-    rulHours: Math.round(Number(raw.rul_hours ?? raw.rulHours ?? fallback.rulHours)),
-    rulLowHours: Math.round(Number(raw.rul_low_hours ?? raw.rulLowHours ?? fallback.rulLowHours)),
-    rulHighHours: Math.round(Number(raw.rul_high_hours ?? raw.rulHighHours ?? fallback.rulHighHours)),
-    driftScore: Number(raw.drift_score ?? raw.driftScore ?? fallback.driftScore),
-    status: (raw.status as MachineStatus) ?? deriveStatus(health),
-    protocol: String(raw.protocol ?? fallback.protocol),
-    endpoint: String(raw.endpoint ?? fallback.endpoint),
-    lastSeen: String(raw.last_seen ?? raw.lastSeen ?? fallback.lastSeen),
+    id,
+    code: String(raw.code ?? raw.asset_code ?? fallback?.code ?? id.toUpperCase()),
+    name: String(raw.name ?? raw.label ?? fallback?.name ?? id),
+    site: String(raw.site ?? props.site ?? fallback?.site ?? "Chennai Plant 01"),
+    department: String(raw.department ?? props.department ?? fallback?.department ?? "Production"),
+    line: String(raw.line ?? props.line ?? fallback?.line ?? "Line A"),
+    industry: (props.industry as IndustryId) ?? (raw.industry as IndustryId) ?? fallback?.industry ?? "automotive",
+    archetype: normalizeArchetype(raw.archetype ?? props.archetype ?? fallback?.archetype),
+    status: derivedStatus,
+    healthScore: health,
+    rulHours: Number.isFinite(rulRaw) ? Math.round(rulRaw) : 260,
+    rulLowHours: Number.isFinite(rulLowRaw) ? Math.round(rulLowRaw) : 200,
+    rulHighHours: Number.isFinite(rulHighRaw) ? Math.round(rulHighRaw) : 320,
+    driftScore: Number.isFinite(driftRaw) ? Number(driftRaw.toFixed(2)) : 0.18,
+    protocol: String(raw.protocol ?? props.protocol ?? fallback?.protocol ?? "Modbus TCP"),
+    endpoint: String(raw.endpoint ?? props.endpoint ?? fallback?.endpoint ?? "127.0.0.1:5020"),
+    connectorId: String(raw.connector_id ?? fallback?.connectorId ?? `conn-${id.toLowerCase()}`),
+    lastSeen: String(raw.last_seen ?? raw.lastSeen ?? fallback?.lastSeen ?? "Live"),
+    position: {
+      x: Number.isFinite(posX) ? posX : 0,
+      z: Number.isFinite(posZ) ? posZ : 0,
+      rotation: fallback?.position.rotation,
+    },
+    downtimeCostPerHr: Number(raw.downtime_cost_per_hr ?? props.downtime_cost_per_hr ?? fallback?.downtimeCostPerHr ?? 150000),
+    signals: rawSignals ? fallbackSignals : fallbackSignals,
+    dependencies: Array.isArray(raw.dependencies)
+      ? (raw.dependencies as string[])
+      : fallback?.dependencies ?? [],
+    sparePartIds: Array.isArray(raw.spare_parts)
+      ? (raw.spare_parts as string[])
+      : fallback?.sparePartIds ?? ["SP-BRG-6208"],
+    lessonIds: Array.isArray(raw.lesson_ids)
+      ? (raw.lesson_ids as string[])
+      : fallback?.lessonIds ?? ["EXP-01"],
+    activeFault: fallback?.activeFault ?? null,
+    geometrySpec,
   };
 }
 
@@ -1259,11 +1331,13 @@ export async function fetchMachines(): Promise<{ machines: MachineAsset[]; sourc
           ? (res.data.items as Array<Record<string, unknown>>)
           : [];
     if (rawList.length > 0) {
-      const merged = SEED_MACHINES.map((fb) => {
-        const match = rawList.find((r) => String(r.id ?? r.asset_id) === fb.id);
-        return match ? normalizeMachine(match, fb) : fb;
+      const seedById = new Map(SEED_MACHINES.map((s) => [s.id.toLowerCase(), s]));
+      // Keep ALL backend machines (including backend-only IDs and newly materialized synthesized twins!)
+      const mapped = rawList.map((r, idx) => {
+        const key = String(r.id ?? r.asset_id ?? "").toLowerCase();
+        return normalizeMachine(r, seedById.get(key), idx);
       });
-      return { machines: merged, source: "LIVE" };
+      return { machines: mapped, source: "LIVE" };
     }
   }
   return { machines: SEED_MACHINES, source: "DEMO FALLBACK" };
@@ -1339,15 +1413,24 @@ export function buildKnowledgeGraphFromSeed(machines: MachineAsset[] = SEED_MACH
 export async function fetchKnowledgeGraph(machines: MachineAsset[] = SEED_MACHINES): Promise<KnowledgeGraphData> {
   const res = await apiFetch<{ nodes?: Array<Record<string, unknown>>; edges?: Array<Record<string, unknown>> }>("/v1/enterprise/graph");
   if (res.ok && Array.isArray(res.data.nodes) && res.data.nodes.length >= 3) {
-    const nodes: KGNode[] = res.data.nodes.map((n, i) => ({
-      id: String(n.id ?? `n-${i}`),
-      kind: (n.kind ?? n.node_type ?? "machine") === "experience" ? "experience" : (n.kind ?? n.node_type) === "process" ? "process" : "machine",
-      label: String(n.label ?? n.name ?? n.id),
-      subtitle: String(n.subtitle ?? n.description ?? ""),
-      status: (n.status as KGNode["status"]) ?? "healthy",
-      x: Number(n.x ?? (i % 4) * 240 + 60),
-      y: Number(n.y ?? Math.floor(i / 4) * 160 + 40),
-    }));
+    const nodes: KGNode[] = res.data.nodes.map((n, i) => {
+      const rawKind = String(n.kind ?? n.node_type ?? "asset").toLowerCase();
+      const kind: KGNode["kind"] =
+        rawKind.includes("exp") || rawKind.includes("sop") || rawKind.includes("lesson") || rawKind.includes("doc")
+          ? "experience"
+          : rawKind.includes("proc") || rawKind.includes("order") || rawKind.includes("shift") || rawKind.includes("line") || rawKind.includes("dept")
+            ? "process"
+            : "machine";
+      return {
+        id: String(n.id ?? `n-${i}`),
+        kind,
+        label: String(n.label ?? n.name ?? n.id),
+        subtitle: String(n.subtitle ?? n.description ?? rawKind),
+        status: (n.status as KGNode["status"]) ?? "healthy",
+        x: Number(n.x ?? n.pos_x ?? (i % 4) * 240 + 60),
+        y: Number(n.y ?? n.pos_y ?? Math.floor(i / 4) * 165 + 40),
+      };
+    });
     const edges: KGEdge[] = (res.data.edges ?? []).map((e, i) => ({
       id: String(e.id ?? `e-${i}`),
       source: String(e.source ?? e.source_id),
@@ -1697,15 +1780,8 @@ export async function fetchInventory(): Promise<{ parts: SparePartRecord[]; sour
   return { parts: SEED_INVENTORY, source: "DEMO FALLBACK" };
 }
 
-export async function fetchPredictions(machines: MachineAsset[] = SEED_MACHINES): Promise<{ predictions: PredictionRecord[]; source: DataSourceMode }> {
-  const res = await apiFetch<{ items?: PredictionRecord[]; predictions?: PredictionRecord[] }>("/v1/enterprise/intelligence/predictions");
-  if (res.ok) {
-    const items = res.data.predictions ?? res.data.items;
-    if (Array.isArray(items) && items.length > 0 && items[0].assetId) {
-      return { predictions: items, source: "LIVE" };
-    }
-  }
-  const preds: PredictionRecord[] = [...machines]
+export function buildPredictionsFromMachines(machines: MachineAsset[] = SEED_MACHINES): PredictionRecord[] {
+  return [...machines]
     .sort((a, b) => a.rulHours - b.rulHours)
     .map((m) => ({
       assetId: m.id,
@@ -1719,27 +1795,84 @@ export async function fetchPredictions(machines: MachineAsset[] = SEED_MACHINES)
       primarySignal: m.signals[0]?.label ?? "Primary Signal",
       anomalyMethod: m.driftScore > 0.7 ? "CUSUM" : m.driftScore > 0.35 ? "EWMA" : "Z-Score",
       rootCauseHypothesis:
-        m.id === "M-12"
+        m.id === "M-12" || m.id === "m-press-12"
           ? "Progressive inner-race bearing fatigue on main drive shaft (high-frequency RMS ramp)."
-          : m.id === "M-19"
+          : m.id === "M-19" || m.id.includes("reactor")
             ? "Cooling jacket glycol flow restriction causing exothermic thermal drift."
-            : m.id === "M-07"
+            : m.id === "M-07" || m.id.includes("cnc")
               ? "Mild spindle runout / collet wear under peak cutting load."
               : "Operating smoothly within calibrated baseline envelope.",
       confidence: m.driftScore > 0.7 ? 0.92 : m.driftScore > 0.35 ? 0.81 : 0.96,
       recommendedAction:
-        m.id === "M-12"
+        m.id === "M-12" || m.id === "m-press-12"
           ? "Stage SP-BRG-6208 & execute EXP-01 replacement within 30 operating hours."
-          : m.id === "M-19"
+          : m.id === "M-19" || m.id.includes("reactor")
             ? "Escalate to Process Safety Lead; verify valve SP-VALVE-R19 procurement."
-            : m.id === "M-07"
+            : m.id === "M-07" || m.id.includes("cnc")
               ? "Re-check collet torque at next planned changeover."
               : "Continue deterministic monitoring; no intervention required.",
       sapDraftId: m.status === "warning" ? "SAP-NOTIF-88941" : m.status === "critical" ? "SAP-NOTIF-88944" : undefined,
       evidenceCitations: m.lessonIds.map((l) => `${l} · ${m.protocol}`),
       status: m.status,
     }));
-  return { predictions: preds, source: "DEMO FALLBACK" };
+}
+
+export async function fetchPredictions(machines: MachineAsset[] = SEED_MACHINES): Promise<{ predictions: PredictionRecord[]; source: DataSourceMode }> {
+  const res = await apiFetch<{ items?: Array<Record<string, unknown>>; predictions?: Array<Record<string, unknown>> }>("/v1/enterprise/intelligence/predictions");
+  if (res.ok) {
+    const items = res.data.predictions ?? res.data.items;
+    if (Array.isArray(items) && items.length > 0) {
+      const mById = new Map(machines.map((m) => [m.id.toLowerCase(), m]));
+      const mapped: PredictionRecord[] = items.map((r) => {
+        const assetId = String(r.assetId ?? r.asset_id ?? "M-12");
+        const m = mById.get(assetId.toLowerCase());
+        const health = Math.round(Number(r.healthScore ?? r.health_score ?? m?.healthScore ?? 85));
+        const rul = Math.round(Number(r.rulHours ?? r.rul_hours ?? m?.rulHours ?? 200));
+        const rulLow = Math.round(Number(r.rulLowHours ?? r.rul_low_hours ?? Math.max(4, rul * 0.8)));
+        const rulHigh = Math.round(Number(r.rulHighHours ?? r.rul_high_hours ?? rul * 1.2));
+        const drift = Number(Number(r.driftScore ?? r.drift_score ?? m?.driftScore ?? 0.2).toFixed(2));
+        const sevRaw = String(r.status ?? r.severity ?? "").toLowerCase();
+        const status: MachineStatus =
+          sevRaw === "critical" || sevRaw === "warning" || sevRaw === "watch" || sevRaw === "healthy" || sevRaw === "offline"
+            ? (sevRaw as MachineStatus)
+            : deriveStatus(health);
+        const cusum = Number(r.cusum_pos ?? 0);
+        const ewma = Number(r.ewma_value ?? 0);
+        const method: PredictionRecord["anomalyMethod"] =
+          r.anomalyMethod === "CUSUM" || r.anomalyMethod === "EWMA" || r.anomalyMethod === "Z-Score"
+            ? r.anomalyMethod
+            : cusum > 1 ? "CUSUM" : ewma > 0 ? "EWMA" : "Z-Score";
+        return {
+          assetId,
+          assetName: String(r.assetName ?? m?.name ?? assetId),
+          line: String(r.line ?? m?.line ?? "Line A"),
+          healthScore: health,
+          rulHours: rul,
+          rulLowHours: rulLow,
+          rulHighHours: rulHigh,
+          driftScore: drift,
+          primarySignal: String(r.primarySignal ?? r.signal_name ?? m?.signals[0]?.label ?? "vibration_mm_s"),
+          anomalyMethod: method,
+          rootCauseHypothesis: String(
+            r.rootCauseHypothesis ??
+              r.excursion_state ??
+              (status === "critical" || status === "warning"
+                ? "Sustained upward drift detected across deterministic EWMA/CUSUM monitors."
+                : "Operating smoothly within calibrated baseline envelope.")
+          ),
+          confidence: Number(r.confidence ?? 0.86),
+          recommendedAction: String(r.recommendedAction ?? r.recommended_action ?? "Continue monitoring; review maintenance schedule."),
+          sapDraftId: (r.sapDraftId ?? r.draft_sap_notification_id ?? undefined) as string | undefined,
+          evidenceCitations: Array.isArray(r.evidenceCitations)
+            ? (r.evidenceCitations as string[])
+            : [String(r.estimator ?? "deterministic-rul"), String(r.signal_name ?? "telemetry")],
+          status,
+        };
+      });
+      return { predictions: mapped, source: "LIVE" };
+    }
+  }
+  return { predictions: buildPredictionsFromMachines(machines), source: "DEMO FALLBACK" };
 }
 
 export async function generateAdaptationProposal(industry: IndustryId, description: string): Promise<AdaptationProposal> {

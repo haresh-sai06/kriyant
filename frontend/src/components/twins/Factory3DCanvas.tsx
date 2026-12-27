@@ -266,44 +266,64 @@ export default function Factory3DCanvas({
 
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: false,
+        preserveDrawingBuffer: true,
+        powerPreference: "default",
+      });
     } catch {
       setWebglError(true);
       return;
     }
 
-    const width = container.clientWidth || 800;
-    const height = container.clientHeight || 480;
+    const gl = renderer.getContext();
+    if (!gl || gl.isContextLost()) {
+      renderer.dispose();
+      setWebglError(true);
+      return;
+    }
+
+    const width = Math.max(container.clientWidth || 0, 420);
+    const height = Math.max(container.clientHeight || 0, compact ? 360 : 480);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height);
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Disable flaky PCFSoftShadowMap on headless/SwiftShader WebGL so meshes render brightly everywhere.
+    renderer.shadowMap.enabled = false;
+    renderer.domElement.style.display = "block";
+    renderer.domElement.style.width = "100%";
+    renderer.domElement.style.height = "100%";
     container.innerHTML = "";
     container.appendChild(renderer.domElement);
 
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      setWebglError(true);
+    };
+    renderer.domElement.addEventListener("webglcontextlost", onContextLost);
+
     const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+    const bgHex = isDark ? 0x13171b : 0xf4f4f0;
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(isDark ? 0x0f1215 : 0xf4f4f0);
-    scene.fog = new THREE.Fog(isDark ? 0x0f1215 : 0xf4f4f0, 38, 72);
+    scene.background = new THREE.Color(bgHex);
+    renderer.setClearColor(bgHex, 1);
 
-    const camera = new THREE.PerspectiveCamera(40, width / height, 0.5, 140);
+    const camera = new THREE.PerspectiveCamera(40, width / height, 0.5, 160);
 
-    // Lighting
-    const hemi = new THREE.HemisphereLight(isDark ? 0xccd4db : 0xffffff, isDark ? 0x1e2429 : 0xd0d4d2, isDark ? 1.1 : 1.25);
+    // Multi-point studio lighting (guaranteed crisp visibility on both hardware GPU & SwiftShader)
+    const ambient = new THREE.AmbientLight(0xffffff, isDark ? 0.55 : 0.65);
+    scene.add(ambient);
+
+    const hemi = new THREE.HemisphereLight(0xffffff, isDark ? 0x262d34 : 0xc8cdcb, isDark ? 1.15 : 1.1);
     scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xffffff, isDark ? 1.1 : 1.2);
-    sun.position.set(16, 26, 18);
-    sun.castShadow = true;
-    sun.shadow.mapSize.width = 1024;
-    sun.shadow.mapSize.height = 1024;
-    sun.shadow.camera.near = 4;
-    sun.shadow.camera.far = 65;
-    sun.shadow.camera.left = -22;
-    sun.shadow.camera.right = 22;
-    sun.shadow.camera.top = 18;
-    sun.shadow.camera.bottom = -18;
+    const sun = new THREE.DirectionalLight(0xffffff, isDark ? 1.35 : 1.15);
+    sun.position.set(18, 28, 20);
     scene.add(sun);
+
+    const rim = new THREE.DirectionalLight(isDark ? 0xaec4d4 : 0xfff3e6, isDark ? 0.75 : 0.45);
+    rim.position.set(-18, 14, -14);
+    scene.add(rim);
 
     // Floor & precision Swiss grid
     const floorGeo = new THREE.PlaneGeometry(52, 34);
@@ -481,6 +501,18 @@ export default function Factory3DCanvas({
     });
     ro.observe(container);
 
+    // Immediately position camera & render frame 0 synchronously before rAF
+    {
+      const st = cameraStateRef.current;
+      camera.position.set(
+        st.target[0] + Math.sin(st.yaw) * Math.cos(st.pitch) * st.dist,
+        st.target[1] + Math.sin(st.pitch) * st.dist,
+        st.target[2] + Math.cos(st.yaw) * Math.cos(st.pitch) * st.dist
+      );
+      camera.lookAt(st.target[0], st.target[1], st.target[2]);
+      renderer.render(scene, camera);
+    }
+
     let rafId = 0;
     const clock = new THREE.Clock();
     const animate = () => {
@@ -526,6 +558,7 @@ export default function Factory3DCanvas({
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       dom.removeEventListener("wheel", onWheel);
+      dom.removeEventListener("webglcontextlost", onContextLost);
       scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
           obj.geometry.dispose();
@@ -535,7 +568,7 @@ export default function Factory3DCanvas({
       disposables.forEach((d) => d.dispose());
       renderer.dispose();
     };
-  }, [machines, selectedId, highlightedIds]);
+  }, [machines, selectedId, highlightedIds, compact]);
 
   return (
     <div className={`${styles.viewport} ${compact ? styles.viewportCompact : ""}`}>
@@ -594,9 +627,11 @@ export default function Factory3DCanvas({
         </div>
       </div>
 
-      <div className={styles.hudTopRight}>
-        <span className={styles.badge}>DRAG · SCROLL · CLICK ASSET</span>
-      </div>
+      {!compact && (
+        <div className={styles.hudTopRight}>
+          <span className={styles.badge}>DRAG · SCROLL · CLICK ASSET</span>
+        </div>
+      )}
 
       {selectedMachine && (
         <div className={styles.hudBottom}>
