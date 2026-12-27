@@ -285,6 +285,14 @@ export function EnterpriseProvider({ children }: { children: React.ReactNode }) 
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [commandOpen]);
 
+  useEffect(()=>{
+    if(!session) return;
+    const verify=()=>{ if(document.visibilityState==="visible") void enterpriseApi.getSession(orgId,devRole); };
+    const timer=window.setInterval(verify,60000);
+    document.addEventListener("visibilitychange",verify);
+    return ()=>{window.clearInterval(timer);document.removeEventListener("visibilitychange",verify);};
+  },[session,orgId,devRole]);
+
   const activeOrg = orgs.find((o) => o.id === orgId) ?? orgs[0] ?? null;
   const onboardingRequired =
     hydrated && !loadingSession && !apiOffline && (session?.onboarding_required === true || orgs.length === 0);

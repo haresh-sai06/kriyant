@@ -54,6 +54,7 @@ from app.enterprise.models import (
     UniversalConnector,
     Warehouse,
     WorkflowVersion,
+    WorkspaceMember,
     Workstation,
     new_id,
     utcnow,
@@ -246,10 +247,10 @@ class IncidentPatchIn(BaseModel):
 
 
 class HandoverCreateIn(BaseModel):
-    site_id: str = "chennai-auto"
+    site_id: str | None = None
     line_id: str | None = None
-    from_shift: str = "Shift A"
-    to_shift: str = "Shift B"
+    from_shift: str = Field(min_length=1, max_length=48)
+    to_shift: str = Field(min_length=1, max_length=48)
     outgoing_lead: str = ""
     incoming_lead: str = ""
     language_code: str = "en-IN"
@@ -294,6 +295,7 @@ class TwinSynthesizeIn(BaseModel):
 
 
 class TwinMaterializeIn(BaseModel):
+    target_asset_id: str | None = None
     machines: list[dict[str, Any]] = Field(default_factory=list)
     line_id: str | None = None
     site_id: str | None = None
@@ -374,6 +376,9 @@ def list_orgs(
 ) -> dict[str, Any]:
     if ctx.mode == "local_dev":
         orgs = list(db.scalars(select(Organisation)).all())
+    elif ctx.auth_method == "session_cookie":
+        orgs = list(db.scalars(select(Organisation).join(WorkspaceMember)
+                    .where(WorkspaceMember.email == ctx.user_id).order_by(Organisation.id)))
     else:
         org = db.get(Organisation, ctx.org_id)
         orgs = [org] if org else []
@@ -417,6 +422,8 @@ def create_org(
     )
     db.add(org)
     db.flush()
+    if ctx.auth_method == "session_cookie":
+        db.add(WorkspaceMember(org_id=org_id, email=ctx.user_id, role="org_admin"))
     seed_org_governance(db, org_id)
     record_audit(db, ctx, org_id, "org.created", "organisation", org_id, details={"name": body.name})
     db.commit()
@@ -460,6 +467,8 @@ def onboard_org(
     )
     db.add(org)
     db.flush()
+    if ctx.auth_method == "session_cookie":
+        db.add(WorkspaceMember(org_id=org_id, email=ctx.user_id, role="org_admin"))
 
     # Step 8: Custom roles & policies (always enforcing immutable safety invariants)
     created_roles: list[str] = []
@@ -489,7 +498,8 @@ def onboard_org(
                 )
                 created_roles.append(r_key)
     else:
-        seed_org_governance(db, org_id)
+        seed_org_governance(db, org_id, include_policies=not body.policies)
+        db.flush()
         created_roles = [r.role_key for r in db.scalars(select(OrgRole).where(OrgRole.org_id == org_id)).all()]
 
     created_policies: list[str] = []
@@ -638,22 +648,24 @@ def onboard_org(
 
     # Step 3: Edge Gateway
     gw_cfg = body.gateway or {}
-    gw_id = new_id("gw")
-    gw_name = str(gw_cfg.get("name") or f"{site_name} Edge Gateway").strip()
-    db.add(
-        EdgeGateway(
-            id=gw_id,
-            org_id=org_id,
-            site_id=site_id,
-            name=gw_name,
-            endpoint_url=str(gw_cfg.get("endpoint_url") or GATEWAY_URL()),
-            zone=str(gw_cfg.get("site_label") or gw_cfg.get("zone") or "OT-LAN-01"),
-            status="online",
-            buffer_capacity=max(100, int(gw_cfg.get("buffer_capacity") or 50000)),
-            last_heartbeat_at=utcnow(),
+    gw_id = None
+    if gw_cfg or body.connectors:
+        gw_id = new_id("gw")
+        gw_name = str(gw_cfg.get("name") or f"{site_name} Edge Gateway").strip()
+        db.add(
+            EdgeGateway(
+                id=gw_id,
+                org_id=org_id,
+                site_id=site_id,
+                name=gw_name,
+                endpoint_url=str(gw_cfg.get("endpoint_url") or GATEWAY_URL()),
+                zone=str(gw_cfg.get("site_label") or gw_cfg.get("zone") or "OT-LAN-01"),
+                status="unknown",
+                buffer_capacity=max(100, int(gw_cfg.get("buffer_capacity") or 50000)),
+                last_heartbeat_at=None,
+            )
         )
-    )
-    db.flush()
+        db.flush()
 
     # Step 4: Assets w/ optional geometry_spec and proposed signals (unapproved!)
     created_assets: list[str] = []
@@ -690,8 +702,8 @@ def onboard_org(
             site_id=site_id,
             line_id=target_line_id,
             archetype=str(asset.get("archetype") or "press"),
-            status="nominal",
-            health_score=100.0,
+            status="unknown",
+            health_score=None,
             pos_x=pos_x,
             pos_y=0.0,
             pos_z=pos_z,
@@ -729,7 +741,7 @@ def onboard_org(
                 protocol=proto,
                 endpoint=endpoint,
                 mode=c_mode,
-                status="connected",
+                status="unverified",
                 read_only=True,
                 polling_ms=int(conn.get("polling_ms") or 1000),
                 asset_bindings_json=bindings,
@@ -1188,8 +1200,8 @@ def create_gateway(
         name=body.name,
         endpoint_url=body.endpoint_url,
         zone=body.zone,
-        status="online",
-        last_heartbeat_at=utcnow(),
+        status="unknown",
+        last_heartbeat_at=None,
     )
     db.add(gw)
     record_audit(db, ctx, ctx.org_id, "gateway.registered", "edge_gateway", gw.id)
@@ -1258,7 +1270,7 @@ def create_connector(
 @router.post("/connectors/{connector_id}/test")
 def test_connector(
     connector_id: str,
-    ctx: EnterpriseContext = Depends(get_enterprise_context),
+    ctx: EnterpriseContext = Depends(require_permission("connectors:manage")),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     conn = db.scalar(
@@ -1267,10 +1279,15 @@ def test_connector(
     if conn is None:
         raise HTTPException(status_code=404, detail="Connector not found.")
     conn.last_tested_at = utcnow()
-    status = "connected"
-    latency_ms = 14
+    from time import monotonic
+    start = monotonic()
+    status = "offline"
     mode = conn.mode
-    if conn.protocol == "sap_api":
+    if conn.endpoint.startswith("registry://"):
+        from app.enterprise.live import probe
+        _, rows = probe(db, ctx, conn.endpoint.split("://", 1)[1])
+        status = "connected" if rows else "offline"
+    elif conn.protocol == "sap_api":
         health = check_sap_health(timeout=1.5)
         status = "connected" if health["reachable"] else "degraded"
     else:
@@ -1279,10 +1296,11 @@ def test_connector(
                 r = client.post(f"{GATEWAY_URL()}/connectors/{connector_id}/test")
                 if r.status_code == 200:
                     data = r.json()
-                    status = data.get("status", "connected")
+                    status = data.get("status", "unknown")
                     mode = data.get("mode", mode)
         except Exception:
             pass
+    latency_ms = round((monotonic() - start) * 1000)
     conn.status = status
     db.commit()
     return {"id": conn.id, "status": status, "mode": mode, "read_only": True, "latency_ms": latency_ms}
@@ -1291,7 +1309,7 @@ def test_connector(
 @router.post("/connectors/{connector_id}/discover")
 def discover_connector(
     connector_id: str,
-    ctx: EnterpriseContext = Depends(get_enterprise_context),
+    ctx: EnterpriseContext = Depends(require_permission("connectors:manage")),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     conn = db.scalar(
@@ -1299,6 +1317,10 @@ def discover_connector(
     )
     if conn is None:
         raise HTTPException(status_code=404, detail="Connector not found.")
+    if conn.endpoint.startswith("registry://"):
+        from app.enterprise.live import discover
+        assets = discover(conn.endpoint.split("://", 1)[1], db, ctx)
+        return {"connector_id": conn.id, "assets": assets, "discovered_assets": assets}
     try:
         with httpx.Client(timeout=1.5) as client:
             r = client.post(f"{GATEWAY_URL()}/connectors/{connector_id}/discover")
@@ -1312,24 +1334,8 @@ def discover_connector(
                 }
     except Exception:
         pass
-    fallback_assets = [
-        {
-            "asset_id": aid,
-            "signals": [
-                {"name": "vibration_mm_s", "unit": "mm/s", "data_type": "float"},
-                {"name": "temperature_c", "unit": "C", "data_type": "float"},
-            ],
-        }
-        for aid in (conn.asset_bindings_json or ["discovered-unit-01"])
-    ]
-    return {
-        "connector_id": conn.id,
-        "protocol": conn.protocol,
-        "mode": conn.mode,
-        "read_only": True,
-        "assets": fallback_assets,
-        "discovered_assets": fallback_assets,
-    }
+    return {"connector_id": conn.id, "status": "offline", "assets": [], "discovered_assets": [],
+            "error": "No discovery response from gateway."}
 
 
 @router.post("/ingest/batches")
@@ -1988,38 +1994,33 @@ def simulate_workflow(
     wf = db.scalar(select(EnterpriseWorkflow).where(EnterpriseWorkflow.org_id == ctx.org_id, EnterpriseWorkflow.id == workflow_id))
     if wf is None:
         raise HTTPException(status_code=404, detail="Workflow not found.")
+    if wf.id.startswith("monitor-"):
+        raise HTTPException(409, "Live monitors use immutable replayed versions.")
     rule = wf.rule_spec_json or {}
-    threshold = float(rule.get("threshold") or 4.5)
-    duration_s = int(rule.get("duration_seconds") or 300)
-    sim = {
-        "passed": True,
-        "simulated_at": utcnow().isoformat(),
+    from app.enterprise.live import replay
+    import math
+    try:
+        threshold = float(rule["threshold"])
+        duration = int(rule["duration_seconds"])
+        operator = rule.get("operator", "above")
+        if not math.isfinite(threshold) or not 1 <= duration <= 86400 or operator not in {"above", "below"}:
+            raise ValueError
+    except (KeyError, TypeError, ValueError, OverflowError):
+        raise HTTPException(422, "Supply a finite threshold, direction and valid duration.") from None
+    sim = replay(dict(threshold=threshold, duration_seconds=duration, operator=operator), [])
+    sim.update({
         "threshold": threshold,
-        "duration_seconds": duration_s,
+        "duration_seconds": duration,
         "scenarios": {
-            "brief_spike": {
-                "triggered": False,
-                "peak_value": round(threshold * 1.18, 2),
-                "sustained_seconds": 30,
-                "verdict": "ignored_transient",
-            },
-            "sustained_breach": {
-                "triggered": True,
-                "peak_value": round(threshold * 1.24, 2),
-                "sustained_seconds": duration_s + 45,
-                "verdict": "draft_alert_opened",
-            },
-            "sensor_gap": {
-                "triggered": False,
-                "gap_seconds": 45,
-                "verdict": "held_on_stale_data",
-            },
+            "brief_spike": {"triggered": bool(sim["brief"])},
+            "sustained_breach": {"triggered": bool(sim["sustained"])},
+            "sensor_gap": {"triggered": bool(sim["gap"])},
         },
         "plc_write_attempted": False,
-    }
+    })
     wf.last_simulation_json = sim
     wf.status = "pending_approval" if wf.status == "draft" else wf.status
-    record_audit(db, ctx, ctx.org_id, "workflow.simulated", "workflow", wf.id, details={"passed": True})
+    record_audit(db, ctx, ctx.org_id, "workflow.simulated", "workflow", wf.id, details={"passed": sim["passed"]})
     db.commit()
     return {"workflow_id": wf.id, "status": wf.status, "simulation": sim}
 
@@ -2028,12 +2029,19 @@ def simulate_workflow(
 def approve_workflow(
     workflow_id: str,
     body: WorkflowApproveIn,
-    ctx: EnterpriseContext = Depends(get_enterprise_context),
+    ctx: EnterpriseContext = Depends(require_permission("workflows:approve")),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     wf = db.scalar(select(EnterpriseWorkflow).where(EnterpriseWorkflow.org_id == ctx.org_id, EnterpriseWorkflow.id == workflow_id))
     if wf is None:
         raise HTTPException(status_code=404, detail="Workflow not found.")
+    if wf.id.startswith("monitor-"):
+        version = db.scalar(select(WorkflowVersion).where(WorkflowVersion.workflow_id == wf.id,
+                            WorkflowVersion.version == wf.current_version))
+        if not version or version.rule_spec_json != wf.rule_spec_json or not (version.simulation_json or {}).get("passed"):
+            raise HTTPException(409, "Replay the exact version before review.")
+        if wf.status != "pending_approval":
+            raise HTTPException(409, "Monitor is not awaiting review.")
     sim_passed = bool((wf.last_simulation_json or {}).get("passed", False))
     check_approval_policy(
         db=db,
@@ -2059,12 +2067,17 @@ def approve_workflow(
 @router.post("/workflows/{workflow_id}/activate")
 def activate_workflow(
     workflow_id: str,
-    ctx: EnterpriseContext = Depends(get_enterprise_context),
+    ctx: EnterpriseContext = Depends(require_permission("workflows:approve")),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     wf = db.scalar(select(EnterpriseWorkflow).where(EnterpriseWorkflow.org_id == ctx.org_id, EnterpriseWorkflow.id == workflow_id))
     if wf is None:
         raise HTTPException(status_code=404, detail="Workflow not found.")
+    if wf.id.startswith("monitor-"):
+        version = db.scalar(select(WorkflowVersion).where(WorkflowVersion.workflow_id == wf.id,
+                            WorkflowVersion.version == wf.current_version))
+        if not version or version.rule_spec_json != wf.rule_spec_json or not (version.simulation_json or {}).get("passed"):
+            raise HTTPException(409, "Replay the exact version before review.")
     if wf.status != "approved" or not wf.approved_by:
         raise HTTPException(status_code=409, detail="Workflow must be independently approved before activation.")
     wf.status = "active"
@@ -2084,6 +2097,8 @@ def rollback_workflow(
     wf = db.scalar(select(EnterpriseWorkflow).where(EnterpriseWorkflow.org_id == ctx.org_id, EnterpriseWorkflow.id == workflow_id))
     if wf is None:
         raise HTTPException(status_code=404, detail="Workflow not found.")
+    if wf.id.startswith("monitor-"):
+        raise HTTPException(409, "Live monitors use immutable replayed versions.")
     target = db.scalar(
         select(WorkflowVersion).where(WorkflowVersion.workflow_id == wf.id, WorkflowVersion.version == body.version)
     )
@@ -2175,7 +2190,7 @@ def create_incident(
 def update_incident(
     incident_id: str,
     body: IncidentPatchIn,
-    ctx: EnterpriseContext = Depends(get_enterprise_context),
+    ctx: EnterpriseContext = Depends(require_permission("incidents:manage")),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     inc = db.scalar(
@@ -2184,6 +2199,10 @@ def update_incident(
     if inc is None:
         raise HTTPException(status_code=404, detail="Incident not found.")
     if body.status:
+        if inc.evidence_json and inc.evidence_json[0].get("workflow_id", "").startswith("monitor-"):
+            allowed = {"open": "acknowledged", "acknowledged": "resolved"}
+            if allowed.get(inc.status) != body.status:
+                raise HTTPException(409, "Acknowledge an open incident before resolving it.")
         inc.status = body.status
         if body.status == "acknowledged":
             inc.acknowledged_by = ctx.name
@@ -2225,6 +2244,7 @@ def list_handovers(
                 "summary": h.summary,
                 "audio_base64": h.audio_base64,
                 "incident_ids": h.incident_ids_json,
+                "open_risks": [c["risk"] for c in h.citations_json if isinstance(c, dict) and "risk" in c],
                 "citations": h.citations_json,
                 "created_at": h.created_at.isoformat() if h.created_at else None,
             }
@@ -2236,23 +2256,36 @@ def list_handovers(
 @router.post("/handovers", status_code=201)
 def create_handover(
     body: HandoverCreateIn,
-    ctx: EnterpriseContext = Depends(get_enterprise_context),
+    ctx: EnterpriseContext = Depends(require_permission("handovers:create")),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    if not body.from_shift.strip() or not body.to_shift.strip() or body.from_shift.strip() == body.to_shift.strip():
+        raise HTTPException(422, "Choose two distinct shifts.")
+    sites = set(db.scalars(select(KGNode.site_id).where(KGNode.org_id == ctx.org_id, KGNode.node_type == "site")))
+    site = body.site_id or (next(iter(sites)) if len(sites) == 1 else None)
+    if not site or site not in sites:
+        raise HTTPException(422, "Select a site in this workspace.")
+    query = select(EnterpriseIncident).join(KGNode, KGNode.id == EnterpriseIncident.asset_id).where(
+        EnterpriseIncident.org_id == ctx.org_id, KGNode.org_id == ctx.org_id, KGNode.site_id == site,
+        EnterpriseIncident.status.in_(["open", "acknowledged"]))
+    if body.line_id:
+        query = query.where(KGNode.line_id == body.line_id)
+    pending = db.scalars(query.order_by(EnterpriseIncident.created_at)).all()
+    snapshot = [{"id": inc.id, "risk": f"{inc.title} ({inc.status}) | {inc.assigned_to}"} for inc in pending]
     ho = EnterpriseHandover(
         id=new_id("ho"),
         org_id=ctx.org_id,
-        site_id=body.site_id,
+        site_id=site,
         line_id=body.line_id,
         from_shift=body.from_shift,
         to_shift=body.to_shift,
         outgoing_lead=body.outgoing_lead or ctx.name,
-        incoming_lead=body.incoming_lead or "Incoming Shift Lead",
+        incoming_lead=body.incoming_lead or "",
         language_code=body.language_code,
         summary=body.summary,
         audio_base64=body.audio_base64,
-        incident_ids_json=body.incident_ids,
-        citations_json=body.citations,
+        incident_ids_json=[i.id for i in pending],
+        citations_json=[*body.citations, *snapshot],
     )
     db.add(ho)
     record_audit(db, ctx, ctx.org_id, "handover.created", "handover", ho.id)
@@ -2501,24 +2534,32 @@ def _fallback_synthesize(body: TwinSynthesizeIn) -> dict[str, Any]:
 @router.post("/twins/synthesize")
 async def synthesize_twin(
     body: TwinSynthesizeIn,
-    ctx: EnterpriseContext = Depends(get_enterprise_context),
+    ctx: EnterpriseContext = Depends(require_permission("twins:write")),
 ) -> dict[str, Any]:
     if not body.description.strip() and not body.image_base64:
         raise HTTPException(status_code=422, detail="Provide a text description and/or an image to synthesize a 3D twin.")
+    if len(body.description)>4000 or len(body.image_base64 or "")>5600000:
+        raise HTTPException(413, "Use a shorter description or a photo under 4 MB.")
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with httpx.AsyncClient(timeout=62.0) as client:
             resp = await client.post(
                 f"{AGENT_SERVICE_URL()}/ai/twin/synthesize",
                 json=body.model_dump(),
             )
             if resp.status_code == 200:
                 payload = resp.json()
+                if ctx.mode != "local_dev" and payload.get("provider") != "sarvam_live":
+                    raise HTTPException(503, "Live geometry generation is unavailable. Check the Sarvam configuration.")
                 payload.setdefault("limits_pending_engineer_approval", True)
                 payload.setdefault("plc_write_forbidden", True)
                 return payload
-    except Exception:
+            if resp.status_code == 422:
+                raise HTTPException(422, "No usable geometry. Try a clearer photo or description.")
+    except httpx.HTTPError:
         pass
-    return _fallback_synthesize(body)
+    if ctx.mode=="local_dev" and os.getenv("KRIYANT_WORKSTATION")!="1":
+        return _fallback_synthesize(body)
+    raise HTTPException(503, "3D service unavailable. Check your agent connection and Sarvam access.")
 
 
 @router.post("/twins/materialize", status_code=201)
@@ -2547,6 +2588,33 @@ def materialize_twins(
             status_code=400,
             detail="Complete organisation onboarding before materializing 3D twins into a factory floor.",
         )
+
+    if body.target_asset_id:
+        from app.enterprise.live import Feed
+        node = db.get(KGNode, body.target_asset_id)
+        if not node or node.org_id != ctx.org_id or not db.get(Feed, node.id):
+            raise HTTPException(404, "Connected asset not found.")
+        if len(body.machines) != 1:
+            raise HTTPException(422, "Choose a single 3D model.")
+        import math
+        geom = body.machines[0].get("geometry_spec") or {}
+        parts = geom.get("primitives") if isinstance(geom,dict) else None
+        if not isinstance(parts,list) or not 2 <= len(parts) <= 24:
+            raise HTTPException(422, "Invalid model.")
+        for part in parts:
+            if not isinstance(part,dict) or part.get("shape") not in ("box", "cylinder"):
+                raise HTTPException(422, "Unsupported geometry.")
+            for field in ("position","dimensions","rotation"):
+                vector = part.get(field)
+                if (not isinstance(vector,list) or len(vector)!=3 or
+                        any(type(n) not in (float,int) or not math.isfinite(n) or abs(n)>10
+                            or (field=="dimensions" and n<=0) for n in vector)):
+                    raise HTTPException(422, "Invalid geometry.")
+        node.geometry_spec = {**geom, "sensor_pins":[]}
+        record_audit(db,ctx,ctx.org_id,"geometry.attached","asset",node.id,
+                     details={"part_count":len(parts)})
+        db.commit()
+        return {"machines":[serialize_node(node)], "message":"3D model attached to the existing twin."}
 
     existing_line = None
     if body.line_id:
@@ -2601,9 +2669,9 @@ def materialize_twins(
             site_id=site_id,
             line_id=line_id,
             archetype=str(machine.get("archetype", "press")),
-            status="nominal",
-            health_score=96.0,
-            rul_hours=480.0,
+            status="unknown",
+            health_score=None,
+            rul_hours=None,
             pos_x=pos_x,
             pos_y=0.0,
             pos_z=pos_z,

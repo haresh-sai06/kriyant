@@ -50,6 +50,13 @@ class Organisation(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
 
+class WorkspaceMember(Base):
+    __tablename__ = "enterprise_workspace_members"
+    org_id: Mapped[str] = mapped_column(ForeignKey("organisations.id", ondelete="CASCADE"), primary_key=True)
+    email: Mapped[str] = mapped_column(ForeignKey("accounts.email", ondelete="CASCADE"), primary_key=True)
+    role: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
 class Department(Base):
     __tablename__ = "departments"
 
@@ -142,7 +149,7 @@ class KGNode(Base):
     line_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     archetype: Mapped[str | None] = mapped_column(String(48), nullable=True)  # press, cnc, robot, conveyor, reactor, furnace, turbine, rack, loom
     status: Mapped[str] = mapped_column(String(32), default="nominal", nullable=False)
-    health_score: Mapped[float | None] = mapped_column(Float, default=95.0, nullable=True)
+    health_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     rul_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
     pos_x: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     pos_y: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
@@ -200,7 +207,7 @@ class UniversalConnector(Base):
     protocol: Mapped[str] = mapped_column(String(40), nullable=False)
     endpoint: Mapped[str] = mapped_column(String(255), nullable=False)
     mode: Mapped[str] = mapped_column(String(24), default="simulated", nullable=False)
-    status: Mapped[str] = mapped_column(String(32), default="connected", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="unverified", nullable=False)
     read_only: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     polling_ms: Mapped[int] = mapped_column(Integer, default=1000, nullable=False)
     asset_bindings_json: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)

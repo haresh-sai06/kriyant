@@ -105,7 +105,7 @@ export default function IntelligencePage() {
         <>
           <section className={styles.panel} style={{ marginBottom: 14, borderColor: "var(--t-ink)" }}>
             <div className={styles.panelHead}>
-              <h2 className={styles.panelTitle}><Radar size={13} /> Interactive What-If Failure Blast-Radius Simulator</h2>
+              <h2 id="blast-radius" className={styles.panelTitle}><Radar size={13} /> Interactive What-If Failure Blast-Radius Simulator</h2>
               <div className={styles.row}>
                 <select className={styles.select} style={{ width: 250, height: 28, padding: "0 8px" }} value={selectedAssetId} onChange={(e) => setSelectedAssetId(e.target.value)} aria-label="Select machine for blast-radius simulation">
                   {machines.map((m) => <option key={m.id} value={m.id}>{m.id} · {m.name}</option>)}
@@ -150,7 +150,7 @@ export default function IntelligencePage() {
           <div className={styles.splitMain} style={{ marginBottom: 14 }}>
             <div className={styles.panel}>
               <div className={styles.panelHead}>
-                <h2 className={styles.panelTitle}><TrendingDown size={13} /> Predictive Maintenance RUL Rankings</h2>
+                <h2 id="drift" className={styles.panelTitle}><TrendingDown size={13} /> Predictive Maintenance RUL Rankings</h2>
                 <span className={styles.badge}>{predictions.length} FORECASTS</span>
               </div>
               {predictions.length === 0 ? (
@@ -196,7 +196,7 @@ export default function IntelligencePage() {
 
       <section className={styles.panel}>
         <div className={styles.panelHead}>
-          <h2 className={styles.panelTitle}><BrainCircuit size={13} /> Industry Adaptation Agent</h2>
+          <h2 id="adapt" className={styles.panelTitle}><BrainCircuit size={13} /> Industry Adaptation Agent</h2>
           <span className={`${styles.badge} ${styles.badgeAccent}`}><Lock size={9} /> PENDING ENGINEER APPROVAL</span>
         </div>
         <div className={styles.panelBody}>

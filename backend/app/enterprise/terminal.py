@@ -22,11 +22,11 @@ import threading
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Body, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.database import SessionLocal
+from app.database import SessionLocal, get_db
 from app.enterprise.auth import (
     EnterpriseContext,
     _resolve_active_org,
@@ -34,6 +34,7 @@ from app.enterprise.auth import (
     is_local_request,
     operating_mode,
     record_audit,
+    require_permission,
     set_rls_org_context,
     verify_jwt_token,
 )
@@ -52,6 +53,7 @@ router = APIRouter(prefix="/v1/enterprise/terminal", tags=["enterprise-terminal"
 CLI_HELP = """Kriyant Operations CLI (Enterprise Safe Mode — OS shell disabled)
 Commands:
   help                        Show available commands
+  doctor                      Check server platform and permissions
   status                      Fleet & platform subsystem status
   gateways                    List Edge Gateways and offline buffer depth
   connectors                  List configured Universal Connectors
@@ -73,7 +75,17 @@ def execute_ops_cli_command(db: Session, ctx: EnterpriseContext, raw_command: st
         tokens = shlex.split(cmd)
     except ValueError:
         tokens = cmd.split()
+    if not tokens or len(cmd)>1024:
+        return {"output":"Invalid command.", "action":"invalid", "clear":False}
     head = tokens[0].lower()
+    if head == "doctor":
+        import platform
+        local = os.getenv("KRIYANT_WORKSTATION") == "1" and os.getenv("RENDER") != "true"
+        target = f"Local workstation ({platform.system()})" if local else "Hosted workspace"
+        record_audit(db, ctx, ctx.org_id, "terminal.doctor", "terminal", "cli")
+        db.commit()
+        return {"output":f"{target} | Signed in as {ctx.role} | Kriyant commands only. Type help.",
+                "action":"doctor", "clear":False}
 
     if head == "clear":
         return {"output": "", "action": "clear", "clear": True}
@@ -181,6 +193,15 @@ def execute_ops_cli_command(db: Session, ctx: EnterpriseContext, raw_command: st
     }
 
 
+@router.post("/command")
+def terminal_command(command: str = Body(embed=True, min_length=1, max_length=1024),
+                     ctx: EnterpriseContext = Depends(require_permission("terminal:exec")),
+                     db: Session = Depends(get_db)):
+    if not ctx.org_id or ctx.auth_method == "local_dev":
+        raise HTTPException(403, "Sign in and select a workspace.")
+    return execute_ops_cli_command(db,ctx,command)
+
+
 def _resolve_ws_context(ws: WebSocket, db: Session) -> EnterpriseContext | None:
     mode = operating_mode()
     if mode == "local_dev":
@@ -204,7 +225,27 @@ def _resolve_ws_context(ws: WebSocket, db: Session) -> EnterpriseContext | None:
             onboarding_required=onboarding_required,
         )
 
-    token = ws.query_params.get("token")
+    from app.auth import COOKIE
+    if ws.cookies.get(COOKIE):
+        from app.enterprise.models import WorkspaceMember
+        from app.models import Account, LoginSession
+        from app.auth import digest
+        from time import time
+
+        member = db.scalar(select(Account).join(LoginSession).where(
+            LoginSession.digest == digest(ws.cookies[COOKIE]), LoginSession.expires > int(time())))
+        org_id = ws.query_params.get("org_id")
+        if not member or not org_id:
+            return None
+        binding = db.get(WorkspaceMember, (org_id,member.email))
+        if not binding:
+            return None
+        set_rls_org_context(db,org_id)
+        return EnterpriseContext(user_id=member.email,name=member.name,role=binding.role,
+            org_id=org_id, mode="enterprise",permissions=_resolve_permissions(db,org_id,binding.role),
+            auth_method="session_cookie")
+
+    token = None
     if not token:
         auth_h = ws.headers.get("Authorization", "")
         if auth_h.startswith("Bearer "):
@@ -240,17 +281,21 @@ def _pick_local_shell() -> list[str]:
 
 @router.websocket("/ws")
 async def terminal_ws(ws: WebSocket) -> None:
+    from app.config import get_settings
+    if ws.headers.get("origin") not in get_settings().cors_origin_list:
+        await ws.close(code=1008)
+        return
     await ws.accept()
     with SessionLocal() as db:
         ctx = _resolve_ws_context(ws, db)
-    if ctx is None:
+    if ctx is None or not ctx.org_id or not ctx.has_permission("terminal:exec"):
         await ws.send_json({"type": "error", "data": "Unauthorized terminal session."})
         await ws.close(code=1008)
         return
 
     # Optional explicit mode override for ops CLI even in local_dev (never escalates enterprise -> shell!)
     force_cli = ws.query_params.get("mode") == "cli"
-    use_shell = ctx.mode == "local_dev" and not force_cli
+    use_shell = ctx.mode == "local_dev" and not force_cli and os.getenv("KRIYANT_DEV_SHELL") == "1"
 
     if not use_shell:
         await ws.send_json(
@@ -271,7 +316,11 @@ async def terminal_ws(ws: WebSocket) -> None:
                 except Exception:
                     cmd = raw
                 with SessionLocal() as db:
-                    res = execute_ops_cli_command(db, ctx, cmd)
+                    current = _resolve_ws_context(ws, db)
+                    if not current or current.org_id != ctx.org_id or not current.has_permission("terminal:exec"):
+                        await ws.close(code=1008)
+                        return
+                    res = execute_ops_cli_command(db, current, cmd)
                 if res["clear"]:
                     await ws.send_json({"type": "clear"})
                 else:

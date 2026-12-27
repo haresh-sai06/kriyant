@@ -23,8 +23,8 @@ export default function OperationsPage() {
   const [source, setSource] = useState<DataSourceMode>("LIVE");
   const [loading, setLoading] = useState(true);
   const [language, setLanguage] = useState("en-IN");
-  const [fromShift, setFromShift] = useState("Shift A");
-  const [toShift, setToShift] = useState("Shift B");
+  const [fromShift, setFromShift] = useState("");
+  const [toShift, setToShift] = useState("");
   const [shiftNote, setShiftNote] = useState("");
   const [briefBusy, setBriefBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -149,7 +149,7 @@ export default function OperationsPage() {
                     <td>
                       <div className={styles.row} style={{ gap: 5 }}>
                         <button type="button" className={`${styles.btn} ${styles.btnSm}`} disabled={inc.status !== "open"} onClick={() => updateIncident(inc.id, "acknowledged")}>Ack</button>
-                        <button type="button" className={`${styles.btn} ${styles.btnSm} ${styles.btnPrimary}`} disabled={inc.status === "resolved"} onClick={() => updateIncident(inc.id, "resolved")}>
+                        <button type="button" className={`${styles.btn} ${styles.btnSm} ${styles.btnPrimary}`} disabled={inc.status !== "acknowledged"} onClick={() => updateIncident(inc.id, "resolved")}>
                           <CheckCircle2 size={10} /> Resolve
                         </button>
                       </div>
@@ -183,6 +183,7 @@ export default function OperationsPage() {
                       <span className={styles.muted}>{h.createdAt}</span>
                     </div>
                     <p style={{ fontSize: 13, lineHeight: 1.5, margin: "6px 0" }}>{h.summary}</p>
+                    {h.openRisks.map((risk,index)=><p key={index} className={styles.muted}>{risk}</p>)}
                     {h.audioBase64 && (
                       <button type="button" className={`${styles.btn} ${styles.btnSm}`} onClick={() => setAudioUrl(`data:audio/wav;base64,${h.audioBase64}`)}>
                         <Volume2 size={11} /> Play Audio
@@ -197,13 +198,13 @@ export default function OperationsPage() {
 
         <div className={styles.panel}>
           <div className={styles.panelHead}>
-            <h3 className={styles.panelTitle}><Radio size={13} /> Create Shift Handover</h3>
+            <h3 id="handover" className={styles.panelTitle}><Radio size={13} /> Create Shift Handover</h3>
           </div>
           <div className={styles.panelBody}>
             <div className={styles.stack}>
               <div className={styles.grid2}>
-                <div><label className={styles.label}>From Shift</label><input className={styles.input} value={fromShift} onChange={(e) => setFromShift(e.target.value)} /></div>
-                <div><label className={styles.label}>To Shift</label><input className={styles.input} value={toShift} onChange={(e) => setToShift(e.target.value)} /></div>
+                <div><label className={styles.label}>From Shift</label><input className={styles.input} aria-label="From shift" value={fromShift} onChange={(e) => setFromShift(e.target.value)} /></div>
+                <div><label className={styles.label}>To Shift</label><input className={styles.input} aria-label="To shift" value={toShift} onChange={(e) => setToShift(e.target.value)} /></div>
               </div>
               <div>
                 <label className={styles.label}>Language</label>
@@ -213,9 +214,9 @@ export default function OperationsPage() {
               </div>
               <div>
                 <label className={styles.label}>Handover Summary / Notes (leave blank to auto-draft via Token Factory)</label>
-                <textarea className={styles.textarea} value={shiftNote} onChange={(e) => setShiftNote(e.target.value)} placeholder="Summarize open risks, maintenance progress, or leave empty to generate via AI…" />
+                <textarea className={styles.textarea} aria-label="Handover notes" value={shiftNote} onChange={(e) => setShiftNote(e.target.value)} placeholder="Summarize open risks, maintenance progress, or leave empty to generate via AI…" />
               </div>
-              <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} disabled={briefBusy} onClick={handleCreateHandover}>
+              <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} disabled={briefBusy || !fromShift.trim() || !toShift.trim() || fromShift.trim()===toShift.trim()} onClick={handleCreateHandover}>
                 <Volume2 size={13} /> {briefBusy ? "Saving…" : shiftNote.trim() ? "Save Shift Handover" : "Generate AI Brief & Save"}
               </button>
               {audioUrl && <audio controls src={audioUrl} style={{ width: "100%", height: 34 }} />}

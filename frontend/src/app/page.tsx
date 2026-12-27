@@ -1,713 +1,333 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import {
-  Activity,
-  ArrowRight,
-  ArrowUpRight,
-  AudioLines,
-  Bot,
-  Box,
-  Building2,
-  Cpu,
-  Gauge,
-  Mic,
-  PlugZap,
-  Radar,
-  RefreshCw,
-  RotateCcw,
-  Send,
-  ShieldCheck,
-  Sparkles,
-  Terminal,
-  WifiOff,
-  Wrench,
-  Zap,
-} from "lucide-react";
-import {
-  type EdgeGateway,
-  type HandoverBrief,
-  type IncidentSummary,
-  type MachineSummary,
-  ORG_CHANGED_EVENT,
-  type PredictionAlert,
-  SUPPORTED_LANGUAGES,
-  type VoiceCommandResponse,
-  enterpriseApi,
-} from "@/lib/enterpriseApi";
+import dynamic from "next/dynamic";
+const TwinSynthesizer=dynamic(()=>import("@/components/twins/TwinSynthesizer"),{ssr:false});
+import { useRouter, useSearchParams } from "next/navigation";
+import { FormEvent, Suspense, useEffect, useState } from "react";
+import { ArrowRight, ArrowLeft, Factory, Server, Plus, Check, Plug, Pause, Play, ChevronRight, Radio } from "lucide-react";
+import { enterpriseApi, enterpriseFetch } from "@/lib/enterpriseApi";
 import { useEnterprise } from "@/components/chrome/EnterpriseProvider";
-import { ENTERPRISE_TABS } from "@/components/chrome/EnterpriseRibbon";
 
-const MODULE_DESCRIPTIONS: Record<string, string> = {
-  home: "Executive KPI strip, voice dispatch, drift alerts & module launcher.",
-  organisation: "Multi-plant hierarchy tree & 8-step onboarding wizard.",
-  factory: "Synchronized 3D floor canvas & 2D Knowledge Graph topology.",
-  "machine-twin": "Health scores, RUL degradation bands & live telemetry streams.",
-  "experience-twin": "SOPs, manuals, verified technician lessons & 10-language translation.",
-  "process-twin": "Shift schedules, production orders & active workflow links.",
-  "agent-studio": "Voice compiler, visual multi-agent DAG & isolated replay sandbox.",
-  integrations: "Edge gateways, SQLite WAL offline buffer & 10-protocol hub.",
-  operations: "Incident command, SAP notifications & spoken shift handover.",
-  inventory: "Spare parts stock, SAP OData sync & Knowledge Graph links.",
-  intelligence: "Predictive RUL ranks, drift workbench & what-if blast radius.",
-  administration: "Role matrix, approval policies, safety lockbox & audit trail.",
+type Signal = {name:string; value:number; unit:string; fresh:boolean; ts:number};
+type Asset = {has_model:boolean; id:string; key:string; name:string; label:string; mode:string; line:string; source:string; signals:Signal[]};
+type Point = [number, number];
+type Rule = {id:string; asset:string; name:string; status:string; author:string;
+  replay:{sample_count:number; history_matches:number}; spec:{signal:string; threshold:number}};
+type Workspace = {
+  lines:{id:string; label:string}[];
+  sources:{id:string; name:string; kind:string}[];
+  assets:Asset[]; chart:Point[]; gap:number; rules:Rule[];
+  incidents:{id:string; asset:string; status:string; text:string; created:string}[];
 };
+type Found = {key:string; label:string; signals:Signal[]};
+const root = "/v1/enterprise";
+const num = (v:number) => v.toLocaleString(undefined,{maximumFractionDigits:4});
+const time = (ts:number) => new Date(ts*1000).toLocaleTimeString();
+const message = (e:unknown) => e instanceof Error ? e.message : "Request failed. Try again.";
 
-export default function HomePage() {
-  const router = useRouter();
-  const {
-    activeOrg,
-    orgId,
-    language,
-    setTerminalOpen,
-    apiOffline,
-    apiError,
-    onboardingRequired,
-    loadingSession,
-    refreshSession,
-  } = useEnterprise();
-
-  const [machines, setMachines] = useState<MachineSummary[]>([]);
-  const [predictions, setPredictions] = useState<PredictionAlert[]>([]);
-  const [incidents, setIncidents] = useState<IncidentSummary[]>([]);
-  const [gateways, setGateways] = useState<EdgeGateway[]>([]);
-  const [handover, setHandover] = useState<HandoverBrief | null>(null);
-  const [voiceText, setVoiceText] = useState("");
-  const [voiceBusy, setVoiceBusy] = useState(false);
-  const [voiceResult, setVoiceResult] = useState<VoiceCommandResponse | null>(null);
-  const [voiceError, setVoiceError] = useState<string | null>(null);
-  const [simNotice, setSimNotice] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-
-  const loadDashboard = useCallback(async () => {
-    if (!orgId || onboardingRequired || apiOffline) {
-      setMachines([]);
-      setPredictions([]);
-      setIncidents([]);
-      setGateways([]);
-      setHandover(null);
-      return;
-    }
-    setLoading(true);
-    const [m, p, inc, gw, ho] = await Promise.all([
-      enterpriseApi.getMachines(),
-      enterpriseApi.getPredictions(),
-      enterpriseApi.getIncidents(),
-      enterpriseApi.getGateways(),
-      enterpriseApi.getHandovers(),
-    ]);
-    setMachines(m.data);
-    setPredictions(p.data);
-    setIncidents(inc.data);
-    setGateways(gw.data);
-    setHandover(ho.data[0] ?? null);
-    setLoading(false);
-  }, [orgId, onboardingRequired, apiOffline]);
-
-  useEffect(() => {
-    loadDashboard();
-  }, [loadDashboard]);
-
-  useEffect(() => {
-    const onChanged = () => loadDashboard();
-    window.addEventListener(ORG_CHANGED_EVENT, onChanged);
-    return () => window.removeEventListener(ORG_CHANGED_EVENT, onChanged);
-  }, [loadDashboard]);
-
-  async function handleVoiceSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!voiceText.trim()) return;
-    setVoiceBusy(true);
-    setVoiceError(null);
-    setVoiceResult(null);
-    try {
-      const res = await enterpriseApi.voiceCommand({
-        text: voiceText.trim(),
-        language,
-        asset_id: machines[0]?.id,
-      });
-      setVoiceResult(res);
-    } catch (err) {
-      setVoiceError(
-        err instanceof Error ? err.message : "Failed to reach Voice Agent service."
-      );
-    } finally {
-      setVoiceBusy(false);
-    }
-  }
-
-  async function triggerSim(action: string, fault?: string, assetId?: string) {
-    setSimNotice(`Dispatching ${action}${fault ? ` (${fault})` : ""}…`);
-    try {
-      await enterpriseApi.simulatorControl({ action, fault, asset_id: assetId });
-      setSimNotice(`Simulator executed: ${action}${fault ? ` → ${fault}` : ""}.`);
-      loadDashboard();
-    } catch (err) {
-      setSimNotice(
-        err instanceof Error ? err.message : "Machine Simulator unreachable."
-      );
-    }
-  }
-
-  const activeLang = SUPPORTED_LANGUAGES.find((l) => l.code === language) ?? SUPPORTED_LANGUAGES[0];
-
-  // ── Explicit Offline State (Zero Fake Data) ────────────────────────────────
-  if (apiOffline) {
-    return (
-      <div className="ent-page">
-        <div className="ent-panel" style={{ borderLeft: "3px solid var(--crit)", padding: "28px 30px" }}>
-          <div className="ent-row" style={{ gap: 10 }}>
-            <WifiOff size={20} style={{ color: "var(--crit)" }} />
-            <h1 className="ent-h1" style={{ fontSize: 22 }}>Core API Unreachable</h1>
-          </div>
-          <p className="ent-lead" style={{ marginTop: 10 }}>
-            Kriyant operates strictly on live backend data and does not fabricate fallback metrics.
-            Start the enterprise stack (`python run_enterprise.py`) and reconnect.
-          </p>
-          {apiError && (
-            <div className="ent-mono ent-xs ent-muted" style={{ marginTop: 10 }}>
-              Error: {apiError}
-            </div>
-          )}
-          <div className="ent-row" style={{ marginTop: 18 }}>
-            <button type="button" className="ent-btn primary" onClick={() => refreshSession()}>
-              <RefreshCw size={13} /> Retry Connection
-            </button>
-            <button type="button" className="ent-btn" onClick={() => setTerminalOpen(true)}>
-              <Terminal size={13} /> Open Terminal
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // ── Session Resolving Skeleton (prevents Command Center flash) ────────────
-  if (loadingSession && !activeOrg) {
-    return (
-      <div className="ent-page" aria-label="Loading workspace session">
-        <div className="ent-stack">
-          <div className="ent-skeleton" style={{ height: 32, width: "42%" }} />
-          <div className="ent-skeleton" style={{ height: 18, width: "68%" }} />
-          <div className="ent-cols-3 ent-mt-md">
-            <div className="ent-skeleton" style={{ height: 108 }} />
-            <div className="ent-skeleton" style={{ height: 108 }} />
-            <div className="ent-skeleton" style={{ height: 108 }} />
-          </div>
-          <div className="ent-skeleton ent-mt-sm" style={{ height: 76 }} />
-        </div>
-      </div>
-    );
-  }
-
-  // ── Clean First-Run Welcome & Onboarding Launch (0 Organisations) ──────────
-  if (onboardingRequired) {
-    return (
-      <div className="ent-page">
-        <header className="ent-header" style={{ paddingBottom: 28 }}>
-          <div>
-            <div className="ent-eyebrow">
-              <span>KRIYANT</span>
-              <span className="sep">/</span>
-              <span className="dim">FIRST-RUN SETUP</span>
-            </div>
-            <h1 className="ent-h1">Welcome to Kriyant Industrial Intelligence OS</h1>
-            <p className="ent-lead">
-              Your workspace is clean with zero pre-seeded data. Complete the 8-step onboarding
-              wizard to register your organisation, factories, edge gateways, industrial connectors,
-              machine twins, knowledge SOPs, voice languages, and governance policies.
-            </p>
-          </div>
-          <div className="ent-header-actions">
-            <Link href="/organisation?mode=onboarding" className="ent-btn accent">
-              <Sparkles size={14} /> Start 8-Step Onboarding <ArrowRight size={14} />
-            </Link>
-          </div>
-        </header>
-
-        <section className="ent-cols-3">
-          <div className="ent-panel ent-stack">
-            <div className="ent-panel-title">
-              <Building2 size={16} /> 1. Structure &amp; Hierarchy
-            </div>
-            <p className="ent-sm ent-muted">
-              Define your real company, industry sector, plant sites, departments, production lines,
-              warehouses, and shift calendars.
-            </p>
-          </div>
-          <div className="ent-panel ent-stack">
-            <div className="ent-panel-title">
-              <PlugZap size={16} /> 2. Edge &amp; 3D Twins
-            </div>
-            <p className="ent-sm ent-muted">
-              Bind read-only industrial connectors across 10 protocols and synthesize interactive 3D
-              Digital Twins from descriptions or photos using Sarvam AI.
-            </p>
-          </div>
-          <div className="ent-panel ent-stack">
-            <div className="ent-panel-title">
-              <ShieldCheck size={16} /> 3. Governance &amp; Voice
-            </div>
-            <p className="ent-sm ent-muted">
-              Configure custom roles, independent approval gates, immutable safety invariants, and
-              multilingual voice automation across 10 Indian languages + English.
-            </p>
-          </div>
-        </section>
-
-        <section className="ent-section ent-panel">
-          <div className="ent-between">
-            <div>
-              <div className="ent-panel-title">Ready to launch your first plant?</div>
-              <div className="ent-panel-desc">
-                Every record you configure is persisted atomically to the live database.
-              </div>
-            </div>
-            <div className="ent-row">
-              <button type="button" className="ent-btn" onClick={() => setTerminalOpen(true)}>
-                <Terminal size={13} /> Open Terminal
-              </button>
-              <Link href="/organisation?mode=onboarding" className="ent-btn primary">
-                Launch Onboarding Wizard <ArrowRight size={13} />
-              </Link>
-            </div>
-          </div>
-        </section>
-      </div>
-    );
-  }
-
-  // ── Live Onboarded Executive Command Center ────────────────────────────────
-  const avgHealth = machines.length
-    ? Math.round(machines.reduce((acc, m) => acc + m.health_score, 0) / machines.length)
-    : null;
-  const rulList = machines.map((m) => m.rul_hours).filter((v) => v > 0);
-  const lowestRul = rulList.length ? Math.min(...rulList) : null;
-  const lowestRulMachine = lowestRul != null ? machines.find((m) => m.rul_hours === lowestRul) : null;
-  const openIncidents = incidents.filter((i) => i.status !== "resolved").length;
-  const sapDrafts = predictions.filter((p) => p.sap_draft_id).length;
-  const totalBuffered = gateways.reduce((acc, g) => acc + (g.buffer?.buffered_rows ?? 0), 0);
-
-  return (
-    <div className="ent-page">
-      {/* Bold Architectural Header */}
-      <header className="ent-header">
-        <div>
-          <div className="ent-eyebrow">
-            <span>{activeOrg?.name ?? (loadingSession ? "Loading…" : "Workspace")}</span>
-            <span className="sep">/</span>
-            <span className="dim">{(activeOrg?.industry ?? "PLANT").toUpperCase()}</span>
-            <span className="sep">/</span>
-            <span className="dim">EXECUTIVE COMMAND</span>
-          </div>
-          <h1 className="ent-h1">Operational Command Center</h1>
-          <p className="ent-lead">
-            Live fleet health, deterministic anomaly supervision, multilingual voice workflow
-            compilation, and SAP S/4HANA draft readiness synced directly from your database.
-          </p>
-        </div>
-
-        <div className="ent-header-actions">
-          <button
-            type="button"
-            className="ent-btn"
-            onClick={() => {
-              refreshSession();
-              loadDashboard();
-            }}
-          >
-            <RefreshCw size={13} />
-            {loading ? "Syncing…" : "Refresh"}
-          </button>
-          <button type="button" className="ent-btn" onClick={() => setTerminalOpen(true)}>
-            <Terminal size={13} />
-            Terminal
-          </button>
-          <Link href="/factory" className="ent-btn primary">
-            <Box size={13} />
-            Open 3D Factory
-          </Link>
-        </div>
-      </header>
-
-      {/* Live 6-KPI Hairline Strip */}
-      <section className="ent-grid-hairline ent-kpi-grid" aria-label="Fleet KPIs">
-        <div className="ent-kpi">
-          <div className="ent-kpi-top">
-            <span>Fleet Health</span>
-            <Gauge size={13} />
-          </div>
-          <div
-            className={`ent-kpi-val ${
-              avgHealth == null ? "" : avgHealth < 70 ? "crit" : avgHealth < 85 ? "warn" : "ok"
-            }`}
-          >
-            {avgHealth != null ? `${avgHealth}%` : "—"}
-          </div>
-          <div className="ent-kpi-sub">
-            {machines.length ? `Across ${machines.length} twin asset(s)` : "No assets registered"}
-          </div>
-        </div>
-
-        <div className="ent-kpi">
-          <div className="ent-kpi-top">
-            <span>Active Machines</span>
-            <Cpu size={13} />
-          </div>
-          <div className="ent-kpi-val">{machines.length}</div>
-          <div className="ent-kpi-sub">
-            {machines.filter((m) => m.status === "critical").length} critical ·{" "}
-            {machines.filter((m) => m.status === "warning").length} drift
-          </div>
-        </div>
-
-        <div className="ent-kpi">
-          <div className="ent-kpi-top">
-            <span>Lowest RUL</span>
-            <Activity size={13} />
-          </div>
-          <div className={`ent-kpi-val ${lowestRul != null && lowestRul < 24 ? "accent" : ""}`}>
-            {lowestRul != null ? `${lowestRul.toFixed(1)}h` : "—"}
-          </div>
-          <div className="ent-kpi-sub">
-            {lowestRulMachine ? `${lowestRulMachine.code} · ${lowestRulMachine.name}` : "Awaiting forecasts"}
-          </div>
-        </div>
-
-        <div className="ent-kpi">
-          <div className="ent-kpi-top">
-            <span>Open Incidents</span>
-            <Wrench size={13} />
-          </div>
-          <div className={`ent-kpi-val ${openIncidents > 0 ? "crit" : "ok"}`}>{openIncidents}</div>
-          <div className="ent-kpi-sub">{incidents.length} tracked in org</div>
-        </div>
-
-        <div className="ent-kpi">
-          <div className="ent-kpi-top">
-            <span>SAP Drafts</span>
-            <ShieldCheck size={13} />
-          </div>
-          <div className="ent-kpi-val">{sapDrafts}</div>
-          <div className="ent-kpi-sub">Awaiting human release</div>
-        </div>
-
-        <div className="ent-kpi">
-          <div className="ent-kpi-top">
-            <span>Edge Buffer</span>
-            <Zap size={13} />
-          </div>
-          <div className="ent-kpi-val">{totalBuffered.toLocaleString()}</div>
-          <div className="ent-kpi-sub">{gateways.length} gateway(s) registered</div>
-        </div>
-      </section>
-
-      {/* Multilingual Quick Voice Command Bar */}
-      <section className="ent-section" aria-label="Quick multilingual voice command">
-        <form onSubmit={handleVoiceSubmit} className="ent-voice-bar">
-          <span className="ent-badge accent" style={{ height: 26, paddingInline: 9 }}>
-            <Mic size={11} />
-            {activeLang.label}
-          </span>
-          <input
-            id="quick-voice-input"
-            className="ent-voice-input"
-            value={voiceText}
-            onChange={(e) => setVoiceText(e.target.value)}
-            placeholder="Describe a monitoring rule in any of 10 Indian languages or English…"
-            aria-label="Quick voice command"
-          />
-          <button type="submit" className="ent-btn accent sm" disabled={voiceBusy || !voiceText.trim()}>
-            <Send size={12} />
-            {voiceBusy ? "Compiling…" : "Compile Rule"}
-          </button>
-          <button
-            type="button"
-            className="ent-btn sm"
-            onClick={() => router.push("/agent-studio")}
-          >
-            <Bot size={12} />
-            Agent Studio
-          </button>
-        </form>
-
-        {voiceError && (
-          <div className="ent-notice crit" style={{ marginTop: 10 }}>
-            {voiceError}
-          </div>
-        )}
-
-        {voiceResult && (
-          <div className="ent-panel" style={{ marginTop: 10, borderLeft: "3px solid var(--accent)" }}>
-            <div className="ent-between">
-              <div className="ent-row">
-                <span className="ent-badge accent">{voiceResult.intent}</span>
-                <span className="ent-badge">{voiceResult.provider}</span>
-                {voiceResult.requires_approval && (
-                  <span className="ent-badge warn">Pending Human Approval</span>
-                )}
-              </div>
-              <Link href="/agent-studio" className="ent-btn sm">
-                Open in DAG Designer <ArrowUpRight size={12} />
-              </Link>
-            </div>
-            <p className="ent-sm" style={{ marginTop: 8, color: "var(--ink)" }}>
-              {voiceResult.readback}
-            </p>
-            {voiceResult.safety_checks && voiceResult.safety_checks.length > 0 && (
-              <div className="ent-row" style={{ marginTop: 8 }}>
-                {voiceResult.safety_checks.map((chk) => (
-                  <span key={chk} className="ent-badge ok">
-                    {chk}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </section>
-
-      {/* Main Split: Fleet Health Grid + Proactive Drift & Active Shift */}
-      <section className="ent-section ent-cols-asym">
-        <div className="ent-panel">
-          <div className="ent-panel-head">
-            <div>
-              <div className="ent-panel-title">
-                <Cpu size={15} />
-                Fleet Health Snapshot
-              </div>
-              <div className="ent-panel-desc">
-                Real registered Digital Twin assets for {activeOrg?.name}.
-              </div>
-            </div>
-            <Link href="/machine-twin" className="ent-btn sm">
-              All Twins <ArrowUpRight size={12} />
-            </Link>
-          </div>
-
-          {machines.length === 0 ? (
-            <div style={{ padding: "24px 12px", textAlign: "center" }}>
-              <p className="ent-sm ent-muted">No machine twins registered yet in this organisation.</p>
-              <div className="ent-row" style={{ justifyContent: "center", marginTop: 12 }}>
-                <Link href="/factory" className="ent-btn sm primary">
-                  <Sparkles size={12} /> Generate 3D Twin
-                </Link>
-                <Link href="/organisation?mode=onboarding" className="ent-btn sm">
-                  Add in Onboarding
-                </Link>
-              </div>
-            </div>
-          ) : (
-            <div className="ent-cols-2" style={{ gap: 10 }}>
-              {machines.slice(0, 8).map((m) => {
-                const tone =
-                  m.status === "critical" ? "crit" : m.status === "warning" ? "warn" : "ok";
-                return (
-                  <Link
-                    key={m.id}
-                    href={`/machine-twin?asset=${encodeURIComponent(m.id)}`}
-                    style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: 8,
-                      padding: "12px 14px",
-                      border: "1px solid var(--rule)",
-                      borderRadius: "var(--r-sm)",
-                      background: "var(--paper-elev)",
-                    }}
-                  >
-                    <div className="ent-between">
-                      <span className="ent-mono" style={{ fontSize: 12, fontWeight: 600 }}>
-                        {m.code}
-                      </span>
-                      <span className={`ent-badge ${tone}`}>{m.status}</span>
-                    </div>
-                    <div style={{ fontSize: 13, fontWeight: 600 }}>{m.name}</div>
-                    <div className="ent-meter">
-                      <div
-                        className={`ent-meter-fill ${tone}`}
-                        style={{ width: `${Math.max(4, Math.min(100, m.health_score))}%` }}
-                      />
-                    </div>
-                    <div className="ent-between ent-mono ent-xs ent-muted">
-                      <span>
-                        Health {m.health_score}% · RUL {m.rul_hours > 0 ? `${m.rul_hours.toFixed(0)}h` : "—"}
-                      </span>
-                      <span>
-                        {m.primary_signal}
-                      </span>
-                    </div>
-                  </Link>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* Right Rail: Drift Alerts + Active Shift Summary */}
-        <div className="ent-stack">
-          <div className="ent-panel">
-            <div className="ent-panel-head">
-              <div>
-                <div className="ent-panel-title">
-                  <Radar size={15} />
-                  Proactive Drift Alerts
-                </div>
-                <div className="ent-panel-desc">
-                  EWMA / CUSUM / Z-Score drift detectors (read-only on PLCs).
-                </div>
-              </div>
-              <Link href="/intelligence" className="ent-btn sm">
-                Workbench
-              </Link>
-            </div>
-
-            {predictions.length === 0 ? (
-              <p className="ent-sm ent-muted">
-                No predictive drift alerts yet. Stream telemetry through your Edge Gateway to start RUL forecasting.
-              </p>
-            ) : (
-              <div className="ent-stack" style={{ gap: 10 }}>
-                {predictions.slice(0, 5).map((p) => (
-                  <div
-                    key={p.id}
-                    style={{
-                      padding: "11px 12px",
-                      border: "1px solid var(--rule-subtle)",
-                      borderLeft: `3px solid ${p.severity === "crit" ? "var(--crit)" : "var(--warn-tone)"}`,
-                      borderRadius: "var(--r-sm)",
-                      background: "var(--paper-elev)",
-                    }}
-                  >
-                    <div className="ent-between">
-                      <span className="ent-mono" style={{ fontSize: 12, fontWeight: 600 }}>
-                        {p.asset_id} · {p.detector}
-                      </span>
-                      <span className={`ent-badge ${p.severity === "crit" ? "crit" : "warn"}`}>
-                        RUL {p.rul_hours.toFixed(1)}h
-                      </span>
-                    </div>
-                    <p className="ent-xs" style={{ marginTop: 6, color: "var(--ink-secondary)", lineHeight: 1.45 }}>
-                      {p.summary}
-                    </p>
-                    {p.sap_draft_id && (
-                      <div className="ent-row" style={{ marginTop: 6 }}>
-                        <span className="ent-badge info">SAP Draft: {p.sap_draft_id}</span>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="ent-panel">
-            <div className="ent-panel-head">
-              <div>
-                <div className="ent-panel-title">
-                  <AudioLines size={15} />
-                  Active Shift Handover
-                </div>
-                <div className="ent-panel-desc">
-                  Grounded brief synthesized from verified incidents &amp; citations.
-                </div>
-              </div>
-              <Link href="/operations#handover" className="ent-btn sm">
-                Open
-              </Link>
-            </div>
-            {handover ? (
-              <div className="ent-stack" style={{ gap: 8 }}>
-                <div className="ent-between ent-xs ent-mono ent-muted">
-                  <span>{handover.from_shift} → {handover.to_shift}</span>
-                  <span className="ent-badge">{handover.language}</span>
-                </div>
-                <p className="ent-sm" style={{ color: "var(--ink-secondary)", lineHeight: 1.5 }}>
-                  {handover.summary}
-                </p>
-                <div className="ent-row">
-                  <span className="ent-badge warn">{handover.unresolved_count} unresolved</span>
-                  <span className="ent-badge">{handover.id}</span>
-                </div>
-              </div>
-            ) : (
-              <p className="ent-sm ent-muted">No handover briefs recorded yet for this organisation.</p>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* Simulator Quick-Action Bar */}
-      <section className="ent-section ent-panel">
-        <div className="ent-between">
-          <div>
-            <div className="ent-panel-title">
-              <Zap size={14} />
-              Machine Simulator Controls
-            </div>
-            <div className="ent-panel-desc">
-              Optional protocol-level fault injection against the standalone simulator (`:8030` / `:5020`).
-            </div>
-          </div>
-          <div className="ent-row">
-            <button
-              type="button"
-              className="ent-btn sm"
-              onClick={() => triggerSim("inject", "bearing_drift", machines[0]?.id)}
-            >
-              Bearing Drift
-            </button>
-            <button
-              type="button"
-              className="ent-btn sm"
-              onClick={() => triggerSim("inject", "sustained_breach", machines[0]?.id)}
-            >
-              Sustained Breach
-            </button>
-            <button
-              type="button"
-              className="ent-btn sm danger"
-              onClick={() => triggerSim("clear")}
-            >
-              <RotateCcw size={12} /> Reset Nominal
-            </button>
-          </div>
-        </div>
-        {simNotice && (
-          <div className="ent-notice" style={{ marginTop: 12 }}>
-            {simNotice}
-          </div>
-        )}
-      </section>
-
-      {/* Jump Tiles to All 12 Modules */}
-      <section className="ent-section" aria-label="All 12 platform modules">
-        <div className="ent-between" style={{ marginBottom: 12 }}>
-          <span className="ent-label">Platform Modules · 12 Workspaces</span>
-          <span className="ent-badge ok">Live Database</span>
-        </div>
-        <div className="ent-module-grid">
-          {ENTERPRISE_TABS.map((tab, idx) => {
-            const Icon = tab.icon;
-            return (
-              <Link key={tab.id} href={tab.href} className="ent-module-card">
-                <div className="ent-module-card-head">
-                  <Icon size={16} strokeWidth={1.8} />
-                  <span className="ent-module-card-idx">
-                    {String(idx + 1).padStart(2, "0")}
-                  </span>
-                </div>
-                <div className="ent-module-card-title">{tab.label}</div>
-                <div className="ent-module-card-desc">
-                  {MODULE_DESCRIPTIONS[tab.id] ?? "Open workspace module."}
-                </div>
-              </Link>
-            );
-          })}
-        </div>
-      </section>
-    </div>
-  );
+function Blueprint({it}:{it:boolean}) {
+  const units = it ? [[0,0,3],[1,0,4],[2,0,3],[0,1,3],[1,1,4],[2,1,3]] :
+    [[0,0,2],[1,0,2],[2,0,4],[0,1,1],[2,1,1],[0,2,2],[1,2,1],[2,2,2]];
+  return <svg className="kr-print" viewBox="0 0 400 270" fill="none" stroke="currentColor" strokeLinejoin="round" aria-hidden>
+    <g opacity=".19">{Array.from({length:19},(_,i)=><path key={i} d={`M-20 ${i*24-200}l440 220M-20 ${i*24+20}l440 -220`}/>)}</g>
+    <g transform={it?"translate(167 102)":"translate(200 86)"}>
+      {units.map(([x,y,h])=><g key={x+"-"+y} transform={`translate(${(x-y)*61} ${(x+y)*30})`}>
+        {Array.from({length:h},(_,n)=><g key={n} transform={`translate(0 ${-n*18})`}>
+          <path d="M-25 0v-18l25 -12.5 25 12.5V0L0 12.5Z" fill="#242a31"/>
+          <path d="M-25 -18 0 -5.5 25 -18M0 -5.5v18M-20 -7l11 5.5"/>
+          <path d="M7 -1l12 -6" stroke="#91d6ba" strokeWidth="2.4"/>
+        </g>)}
+      </g>)}
+    </g>
+  </svg>;
 }
+
+function Setup() {
+  const {selectOrg, orgs, language} = useEnterprise();
+  const router = useRouter();
+  const [it,setIt] = useState(false);
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState("");
+  async function submit(e:FormEvent<HTMLFormElement>){
+    e.preventDefault();
+    const fields=new FormData(e.currentTarget);
+    const get=(key:string)=>String(fields.get(key)).trim();
+    if(!get("org")||!get("site")||!get("line")) return setError("Enter all three names.");
+    setBusy(true);
+    try {
+      const res=await enterpriseApi.onboardOrg({organisation:{name:get("org"),industry:it?"it":"manufacturing",default_language:language},
+        factory:{name:get("site"),lines:[get("line")]}});
+      selectOrg(String(res.org_id));
+      router.replace("/");
+    } catch(e) { setError(message(e)); setBusy(false); }
+  }
+  return <div className="kr-setup">
+    <aside><small>01 / 02 &nbsp; Workspace setup</small>
+      <Blueprint it={it}/>
+      <div><h2>{it?"Infrastructure":"Manufacturing"}</h2>
+        <p>{it?"Group hosts by environment and cluster. Connect server metrics or a registered Prometheus query.":"Organize machines by site and line. Connect a registered feed or try the separate machine simulator."}</p></div>
+    </aside>
+    <form onSubmit={submit}>
+      <h1>Create a workspace</h1><p>Choose how to organize your digital twins.</p>
+      <div className="kr-pair">
+        <button type="button" aria-pressed={!it} onClick={()=>setIt(false)}><Factory size={17}/>Manufacturing</button>
+        <button type="button" aria-pressed={it} onClick={()=>setIt(true)}><Server size={17}/>IT infrastructure</button>
+      </div>
+      <label>Organization<input required name="org" autoComplete="organization" maxLength={120}/></label>
+      <div key={String(it)} className="kr-pair">
+        <label>{it?"Environment":"Site"}<input required name="site" maxLength={120}/></label>
+        <label>{it?"Cluster":"Production line"}<input required name="line" maxLength={120}/></label>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      <div className="kr-actions">{!!orgs.length && <Link href="/">Cancel</Link>}
+        <button className="solid" disabled={busy}>{busy?"Creating…":"Continue"} <ArrowRight size={16}/></button></div>
+    </form>
+  </div>;
+}
+
+function Connect({data, done}:{data:Workspace; done:(id:string)=>void}){
+  const [source,setSource]=useState(data.sources[0]?.id||"");
+  const [line,setLine]=useState(data.lines[0]?.id||"");
+  const [found,setFound]=useState<Found[]>([]);
+  const [keys,setKeys]=useState<string[]>([]);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const selected=data.sources.find(s=>s.id===source);
+  async function run(){
+    setBusy(true); setError("");
+    try {
+      if(!found.length){
+        const result=await enterpriseFetch<Found[]>(root+"/live/discover/"+encodeURIComponent(source));
+        const available=result.filter(r=>!data.assets.some(a=>a.key===r.key && a.source===source));
+        setFound(available);
+        if(!available.length) setError("No new assets found on this source.");
+        if(available.length===1) setKeys([available[0].key]);
+      }else{
+        const result=await enterpriseFetch<string[]>(root+"/live/connect",{method:"POST",body:JSON.stringify({source,line,keys})});
+        done(result[0]);
+      }
+    } catch(e){setError(message(e));}
+    finally{setBusy(false);}
+  }
+  return <section className="kr-connect">
+    {data.assets.length ? <Link href="/"><ArrowLeft size={15}/> All twins</Link> : <small>02 / 02 &nbsp; Data source</small>}
+    <h1>Connect a source</h1><p>Preview the latest readings and choose which assets to monitor.</p>
+    <div className="kr-pair">
+      <label>Source<select value={source} disabled={busy} onChange={e=>{setSource(e.target.value);setFound([]);setKeys([]);setError("");}}>
+        {data.sources.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
+      </select></label>
+      <label>Destination<select value={line} onChange={e=>setLine(e.target.value)}>
+        {data.lines.map(l=><option key={l.id} value={l.id}>{l.label}</option>)}
+      </select></label>
+    </div>
+    <p>{!line?"Add a line or cluster under Organization first.":!selected?"No sources registered. Ask your administrator to register a feed for this workspace.":
+      selected.kind==="host"?"Reads CPU and memory on the machine running the API.":selected.kind==="simulator"?"Simulated machine data from the standalone service. No physical equipment is connected.":"Read-only connection · "+selected.kind}</p>
+    {!!found.length && <div className="kr-found">{found.map(r=><label key={r.key}>
+      <input type="checkbox" checked={keys.includes(r.key)} onChange={e=>setKeys(e.target.checked?[...keys,r.key]:keys.filter(k=>k!==r.key))}/>
+      <span>{r.label}<em>{r.signals.length} signals</em></span>
+      <span>{r.signals[0].name.replaceAll("_"," ")}<em>{num(r.signals[0].value)} {r.signals[0].unit}</em></span>
+    </label>)}</div>}
+    {error && <p role="alert">{error}</p>}
+    <div className="kr-actions">{!!found.length && <button onClick={()=>{setFound([]);setKeys([]);setError("");}}>Back</button>}
+      <button className="solid" disabled={!line||!source||busy||(!!found.length&&!keys.length)} onClick={run}>
+        {busy?"Checking…":found.length?"Connect selected":"Discover assets"} <ArrowRight size={16}/>
+      </button>
+    </div>
+  </section>;
+}
+
+function Chart({points,gap,limit}:{points:Point[];gap:number;limit?:number}){
+  if(points.length<2)return <p>Waiting for another reading…</p>;
+  const values=points.map(p=>p[1]);
+  if(limit!==undefined)values.push(limit);
+  const min=Math.min(...values),max=Math.max(...values);
+  const pad=(max-min)*.1||1;
+  const first=points[0][0],last=points[points.length-1][0];
+  const y=(v:number)=>160-150*(v-min+pad)/(max-min+pad*2);
+  const x=(t:number)=>600*(t-first)/(last-first||1);
+  return <div className="kr-chart">
+    <div><span>{num(max+pad)}</span><span>{num(min-pad)}</span></div>
+    <svg viewBox="0 0 600 170" preserveAspectRatio="none" role="img" aria-label="Recent readings over time">
+      {[10,60,110,160].map(v=><path key={v} d={"M0 "+v+"h600"} stroke="var(--rule-subtle)"/>)}
+      {limit!==undefined&&<path d={"M0 "+y(limit)+"h600"} stroke="var(--crit)" strokeDasharray="5 4"/>}
+      <path d={points.map(([t,v],i)=>(!i||t-points[i-1][0]>gap?"M":"L")+x(t)+" "+y(v)).join(" ")}
+        stroke="currentColor" vectorEffect="non-scaling-stroke" strokeWidth="1.8" fill="none"/>
+    </svg>
+    <footer><span>{time(first)}</span><span>{time(last)}</span></footer>
+  </div>;
+}
+
+function Members(){
+  const {activeOrg,orgId,session}=useEnterprise();
+  const [notice,setNotice]=useState("");
+  const [busy,setBusy]=useState(false);
+  if(session?.role!=="org_admin")return <p>Only the workspace administrator can add members.</p>;
+  async function add(e:FormEvent<HTMLFormElement>){
+    e.preventDefault();
+    const form=e.currentTarget;
+    setBusy(true); setNotice("");
+    try{
+      await enterpriseFetch(root+"/live/members",{orgId,method:"POST",body:JSON.stringify(Object.fromEntries(new FormData(form)))});
+      form.reset();
+      setNotice("Member added. They can sign in to access this workspace.");
+    }catch(e){setNotice(message(e));}
+    finally{setBusy(false);}
+  }
+  return <form className="kr-connect" onSubmit={add}>
+    <Link href="/"><ArrowLeft size={15}/>Workspace</Link>
+    <h1>Add a member</h1>
+    <p>Grant access to {activeOrg?.name}. Your teammate needs an account on this installation.</p>
+    <label>Account email<input name="email" type="email" required/></label>
+    <label>Workspace role<select name="role">
+      <option value="operator">Operator</option><option value="technician">Technician</option>
+      <option value="supervisor">Supervisor</option><option value="engineer">Engineer</option>
+    </select></label>
+    {notice&&<p role="status">{notice}</p>}
+    <button className="solid" disabled={busy}>Add member</button>
+  </form>;
+}
+
+function Operations({view}:{view:string}){
+  const {orgId,activeOrg,session}=useEnterprise();
+  const [data,setData]=useState<Workspace>();
+  const [assetId,setAsset]=useState("");
+  const [modelOpen,setModelOpen]=useState(false);
+  const [metric,setMetric]=useState("");
+  const [error,setError]=useState("");
+  const [offline,setOffline]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [refresh,update]=useState(0);
+  const router=useRouter();
+  const can=(p:string)=>session?.permissions.some(x=>x===p||x==="*");
+  useEffect(()=>{
+    let stopped=false;
+    let timer:ReturnType<typeof setTimeout>;
+    async function load(){
+      try {
+        const args=new URLSearchParams({asset:assetId,signal:metric});
+        const result=await enterpriseFetch<Workspace>(root+"/live/workspace?"+args,{orgId});
+        if(!stopped){setData(result);setOffline("");}
+      }catch(e){if(!stopped)setOffline(message(e));}
+      finally{if(!stopped)timer=setTimeout(load,2500);}
+    }
+    load();
+    return ()=>{stopped=true;clearTimeout(timer);};
+  },[orgId,assetId,metric,refresh]);
+  async function action(path:string,body={},method="POST",go=""){
+    setError("");setBusy(true);
+    try {
+      await enterpriseFetch(root+path,{method,orgId,body:JSON.stringify(body)});
+      update(v=>v+1);
+      if(go)router.push(go);
+    }catch(e){setError(message(e));}
+    finally{setBusy(false);}
+  }
+  if(offline)return <p role="alert">Readings unavailable. {offline} Retrying…</p>;
+  if(!data)return <p>Loading workspace…</p>;
+  const {assets,chart,rules,incidents}=data;
+  const asset=assets.find(a=>a.id===assetId)||assets[0];
+  function choose(id:string){
+    setAsset(id);setMetric("");setData(d=>d&&({...d,chart:[]}));setError("");
+  }
+  if(!asset||view==="connect")return can("connectors:manage")?
+    <Connect data={data} done={id=>{choose(id);update(v=>v+1);router.replace("/");}}/>:
+    <p>Ask a workspace administrator to connect a source.</p>;
+  const signal=asset.signals.find(s=>s.name===metric)||asset.signals[0];
+  const label=(id:string)=>assets.find(a=>a.id===id)?.label;
+  const it=activeOrg?.industry==="it";
+  const open=incidents.filter(i=>!["resolved","closed"].includes(i.status)).length;
+  const limit=rules.find(r=>r.asset===asset.id && r.status==="active" && r.spec.signal===signal.name)?.spec.threshold;
+  function submit(e:FormEvent<HTMLFormElement>){
+    e.preventDefault();
+    const fields=new FormData(e.currentTarget);
+    action("/live/rules",{asset:asset.id,signal:signal.name,operator:fields.get("operator"),
+      threshold:Number(fields.get("threshold")), duration_seconds:Number(fields.get("seconds"))},"POST","/?view=rules");
+  }
+  return <>
+    {error&&<p role="alert">{error}</p>}
+    {view==="draft"?<form className="kr-connect" onSubmit={submit}>
+      <Link href="/"><ArrowLeft size={15}/> Digital twins</Link>
+      <h1>New automation</h1>
+      <p>{asset.label} · {signal.name.replaceAll("_"," ")} · {signal.fresh?num(signal.value)+" "+signal.unit:"Unavailable"}</p>
+      <div className="kr-pair">
+        <label>Condition<select name="operator"><option value="above">Above</option><option value="below">Below</option></select></label>
+        <label>Threshold ({signal.unit||"value"})<input required name="threshold" type="number" step="any"/></label>
+      </div>
+      <label>Continuous duration in seconds<input required name="seconds" type="number" min="1" max="86400"/></label>
+      <p>An uninterrupted breach opens one incident. Invalid readings and gaps over {data.gap} seconds reset the timer.</p>
+      <button className="solid" disabled={busy||!signal.fresh}>Replay & request review <ArrowRight size={15}/></button>
+    </form>:view==="rules"?<>
+      <div className="kr-title"><h1>Automations</h1>{can("workflows:create")&&<Link className="solid" href="/?view=draft"><Plus size={15}/>New rule</Link>}</div>
+      {!rules.length&&<p>Choose a signal in Digital twins to create your first rule.</p>}
+      {rules.map(r=><article key={r.id}>
+        <div><small>{label(r.asset)} · {r.status.replaceAll("_"," ")}</small>
+          <h3>{r.name.replaceAll("_"," ")} <ArrowRight size={15}/> Open incident</h3>
+          <p>Replay passed · {r.replay.history_matches} triggers across {r.replay.sample_count} readings · Spike and gap checks passed</p>
+          {r.status==="pending_approval"&&r.author===session?.user_id&&<p>Waiting for an independent reviewer. {session.role==="org_admin"&&<Link href="/?view=members">Add a reviewer</Link>}</p>}
+        </div>
+        {can("workflows:approve")&&<div className="kr-actions">
+          {r.status==="pending_approval"&&r.author!==session?.user_id&&<button disabled={busy} onClick={()=>action("/workflows/"+r.id+"/approve")}><Check size={15}/>Approve</button>}
+          {r.status==="approved"&&<button disabled={busy} className="solid" onClick={()=>action("/workflows/"+r.id+"/activate")}><Play size={14}/>Activate</button>}
+          {r.status==="active"&&<button disabled={busy} onClick={()=>action("/live/pause/"+r.id)}><Pause size={14}/>Pause</button>}
+        </div>}
+      </article>)}
+    </>:view==="incidents"?<>
+      <div className="kr-title"><h1>Incidents ({open} open)</h1><Link href="/operations">Operations <ChevronRight size={14}/></Link></div>
+      {!incidents.length&&<p>No incidents from connected twins.</p>}
+      {incidents.map(i=><article key={i.id}>
+        <div><small>{i.status} · {new Date(i.created).toLocaleString()}</small><h3>{i.text}</h3></div>
+        {can("incidents:manage")&&["open","acknowledged"].includes(i.status)&&<button disabled={busy} onClick={()=>action("/incidents/"+i.id,{status:i.status==="open"?"acknowledged":"resolved"},"PATCH")}>
+          {i.status==="open"?"Acknowledge":"Resolve"}</button>}
+      </article>)}
+    </>:<>
+      <div className="kr-title"><h1>{it?"Infrastructure":"Machine twins"}</h1>
+        {can("connectors:manage")&&<Link className="solid" href="/?view=connect"><Plug size={15}/>Connect source</Link>}</div>
+      <div className="kr-panel">
+        <div className="kr-top">
+          <div>{it?<Server size={21}/>:<Factory size={21}/>}
+            <select aria-label="Active twin" value={asset.id} onChange={e=>choose(e.target.value)}>
+              {assets.map(a=><option key={a.id} value={a.id}>{a.label}</option>)}
+            </select>
+          </div>
+          <p>{data.lines.find(l=>l.id===asset.line)?.label} / {asset.name} {asset.mode==="simulated"&&"· Simulated"}</p>
+        </div>
+        {can("twins:write")&&<div className="kr-model">
+          <button onClick={()=>setModelOpen(true)}>{asset.has_model?"Replace 3D model":"Create 3D model"}</button>
+          {asset.has_model&&<Link href="/factory">View 3D factory <ChevronRight size={14}/></Link>}
+        </div>}
+        <div className="kr-grid">
+          <div className="kr-signals"><small>Signals · {asset.signals.length}</small>
+            {asset.signals.map(s=><button key={s.name} aria-pressed={signal.name===s.name} onClick={()=>{setMetric(s.name);setData({...data,chart:[]});}}>
+              {s.name.replaceAll("_"," ")}<strong>{s.fresh?num(s.value)+" "+s.unit:"Unknown"}</strong>
+            </button>)}
+          </div>
+          <section>
+            <div className="kr-title"><small>{signal.name.replaceAll("_"," ")}</small>
+              <span className={signal.fresh?"kr-ok":""}><Radio size={15}/>{signal.fresh?"Receiving":"Unavailable"}</span>
+            </div>
+            <div className="kr-reading">{signal.fresh?num(signal.value):"—"} <span>{signal.unit}</span></div>
+            <p>Last reading · {new Date(signal.ts*1000).toLocaleString()}{limit!==undefined&&" · Limit "+num(limit)}</p>
+            <Chart points={chart} gap={data.gap} limit={limit}/>
+            <div className="kr-title"><details><summary>Reading history</summary>
+              {chart.slice().reverse().map(([t,v])=><p key={t}>{new Date(t*1000).toLocaleString()} · {num(v)} {signal.unit}</p>)}
+            </details>
+            {can("workflows:create")&&signal.fresh&&<Link href="/?view=draft"><Plus size={15}/>Create automation</Link>}</div>
+          </section>
+        </div>
+      </div>
+      {modelOpen&&<TwinSynthesizer open target={{id:asset.id,label:asset.label,industry:activeOrg?.industry||"general"}}
+        onClose={()=>setModelOpen(false)} onMaterialized={()=>update(v=>v+1)}/>}
+    </>}
+  </>;
+}
+
+function Home(){
+  const {loadingSession,apiOffline,orgId,onboardingRequired,refreshSession}=useEnterprise();
+  const view=useSearchParams().get("view")||"";
+  return <div className="kr">
+    {loadingSession?<p>Opening workspace…</p>:apiOffline?<div><p>Workspace service unavailable.</p><button onClick={()=>refreshSession()}>Retry</button></div>:
+      onboardingRequired||view==="new"?<Setup/>:view==="members"?<Members/>:<Operations key={orgId} view={view}/>}
+  </div>;
+}
+export default function Page(){return <Suspense><Home/></Suspense>;}

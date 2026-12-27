@@ -183,7 +183,7 @@ export default function WorkflowDesigner({ workflow, onUpdate }: WorkflowDesigne
       <div className={styles.splitMain}>
         <div className={styles.panel}>
           <div className={styles.panelHead}>
-            <h3 className={styles.panelTitle}>Multi-Agent Workflow DAG · {workflow.id}</h3>
+            <h3 id="designer" className={styles.panelTitle}>Multi-Agent Workflow DAG · {workflow.id}</h3>
             <div className={styles.row}>
               <span className={styles.badge}>{workflow.version}</span>
               <span className={`${styles.badge} ${workflow.status === "pending_approval" ? styles.badgeAccent : styles.badgeLive}`}>
@@ -277,7 +277,7 @@ export default function WorkflowDesigner({ workflow, onUpdate }: WorkflowDesigne
       <div className={styles.grid2}>
         <div className={styles.panel}>
           <div className={styles.panelHead}>
-            <h3 className={styles.panelTitle}>Isolated Replay Simulation Sandbox</h3>
+            <h3 id="simulation" className={styles.panelTitle}>Isolated Replay Simulation Sandbox</h3>
             <span className={styles.badge}>
               {simResults.filter((r) => r.passed).length}/{simResults.length || 3} PASSED
             </span>

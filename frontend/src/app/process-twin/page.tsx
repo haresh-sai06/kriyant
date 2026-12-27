@@ -201,7 +201,7 @@ export default function ProcessTwinPage() {
         </div>
 
         <div className={styles.panel}>
-          <div className={styles.panelHead}><h2 className={styles.panelTitle}><ClipboardList size={13} /> Production Orders</h2></div>
+          <div className={styles.panelHead}><h2 id="orders" className={styles.panelTitle}><ClipboardList size={13} /> Production Orders</h2></div>
           {!loading && data.orders.length === 0 ? (
             <div className={styles.panelBody}><div className={styles.muted}>No production orders scheduled yet. Click <strong>Add Production Order</strong> to create one.</div></div>
           ) : (

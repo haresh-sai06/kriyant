@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import "@/styles/enterprise.css";
+import "@/styles/workspace.css";
 import { EnterpriseShell } from "@/components/chrome/EnterpriseShell";
-import { LocalSessionProvider } from "@/components/Session";
+import { SessionGate } from "@/components/Session";
 
 export const metadata: Metadata = {
-  title: "Kriyant — Enterprise Industrial Intelligence OS",
-  description:
-    "Unified multi-plant Digital Twin, Predictive Maintenance, Knowledge Graph, Multilingual Voice Automation, and Edge Telemetry Platform.",
+  title: "Kriyant | Operations",
+  description: "Live digital twins, monitoring and incident response.",
 };
 
 export default function RootLayout({
@@ -31,9 +31,9 @@ export default function RootLayout({
         />
       </head>
       <body>
-        <LocalSessionProvider>
+        <SessionGate>
           <EnterpriseShell>{children}</EnterpriseShell>
-        </LocalSessionProvider>
+        </SessionGate>
       </body>
     </html>
   );

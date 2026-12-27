@@ -129,7 +129,7 @@ DEFAULT_APPROVAL_POLICIES: list[dict[str, Any]] = [
 ]
 
 
-def seed_org_governance(db: Session, org_id: str) -> None:
+def seed_org_governance(db: Session, org_id: str, *, include_policies: bool = True) -> None:
     for tpl in DEFAULT_ROLE_TEMPLATES:
         exists = db.scalar(
             select(OrgRole).where(OrgRole.org_id == org_id, OrgRole.role_key == tpl["role_key"])
@@ -146,6 +146,8 @@ def seed_org_governance(db: Session, org_id: str) -> None:
                     is_system=tpl["is_system"],
                 )
             )
+    if not include_policies:
+        return
     for pol in DEFAULT_APPROVAL_POLICIES:
         exists = db.scalar(
             select(ApprovalPolicy).where(

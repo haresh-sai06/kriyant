@@ -41,7 +41,7 @@ export function getTerminalWsUrl(orgId: string, role: string): string {
   const base =
     configuredOrigin && configuredOrigin !== "same-origin"
       ? configuredOrigin
-      : `${window.location.protocol}//${window.location.hostname}:8000`;
+      : configuredOrigin === "same-origin" ? window.location.origin : "http://127.0.0.1:8000";
   const wsProto = base.startsWith("https") ? "wss" : "ws";
   const host = base.replace(/^https?:\/\//, "");
   const params = new URLSearchParams();
@@ -324,8 +324,8 @@ export interface MachineSummary {
   archetype: string;
   site: string;
   line: string;
-  status: "healthy" | "warning" | "critical";
-  health_score: number;
+  status: "healthy" | "warning" | "critical" | "unknown" | "online";
+  health_score: number | null;
   rul_hours: number;
   rul_confidence_low?: number;
   rul_confidence_high?: number;
@@ -427,6 +427,7 @@ export async function enterpriseFetch<T>(
       signal: rest.signal || controller.signal,
     });
     if (!res.ok) {
+      if (res.status === 401) window.dispatchEvent(new Event("session-ended"));
       let msg = `API error (${res.status})`;
       try {
         const body = await res.json();
@@ -599,13 +600,13 @@ function normalizeMachine(raw: Record<string, unknown>): MachineSummary {
   const forecasts = Array.isArray(raw.forecasts) ? (raw.forecasts as Array<Record<string, unknown>>) : [];
   const fc = forecasts[0];
   const props = (raw.properties && typeof raw.properties === "object" ? raw.properties : {}) as Record<string, unknown>;
-  const health = Number(raw.health_score ?? fc?.health_score ?? 100);
+  const health = Number(raw.health_score ?? fc?.health_score ?? NaN);
   const rul = Number(raw.rul_hours ?? fc?.rul_hours ?? 0);
   const rawStatus = String(
     raw.status ?? fc?.severity ?? (health < 65 ? "critical" : health < 82 ? "warning" : "healthy")
   ).toLowerCase();
   const status: MachineSummary["status"] =
-    rawStatus === "critical" || rawStatus === "crit" || rawStatus === "fault"
+    !Number.isFinite(health) ? (rawStatus==="online"?"online":"unknown") : rawStatus === "critical" || rawStatus === "crit" || rawStatus === "fault"
       ? "critical"
       : rawStatus === "warning" || rawStatus === "warn" || rawStatus === "degraded"
       ? "warning"
@@ -618,7 +619,7 @@ function normalizeMachine(raw: Record<string, unknown>): MachineSummary {
     site: String(raw.site ?? raw.site_id ?? ""),
     line: String(raw.line ?? raw.line_id ?? ""),
     status,
-    health_score: Math.round(health),
+    health_score: Number.isFinite(health) ? Math.round(health) : null,
     rul_hours: Number(rul.toFixed(1)),
     rul_confidence_low: fc?.rul_low_hours != null ? Number(fc.rul_low_hours) : undefined,
     rul_confidence_high: fc?.rul_high_hours != null ? Number(fc.rul_high_hours) : undefined,

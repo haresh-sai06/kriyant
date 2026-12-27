@@ -17,18 +17,13 @@ import styles from "./twins.module.css";
 
 interface TwinSynthesizerProps {
   open: boolean;
+  target?: {id:string;label:string;industry:string};
   onClose: () => void;
   onMaterialized: (assets: MachineAsset[], message: string) => void;
 }
 
-const EXAMPLE_CHIPS = [
-  { label: "Hydraulic Stamping Press", prompt: "250-ton hydraulic stamping press with dual frame columns, servo valve manifold, and drive-end bearing sensors" },
-  { label: "5-Axis CNC + Loader", prompt: "5-axis CNC machining center with rotating tool carousel paired with a part loader transfer conveyor belt" },
-  { label: "Pharma Bioreactor Line", prompt: "Jacketed stainless steel pharmaceutical bioreactor with glycol cooling coil, sight glass, and agitator motor" },
-];
-
-export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinSynthesizerProps) {
-  const [prompt, setPrompt] = useState(EXAMPLE_CHIPS[0].prompt);
+export default function TwinSynthesizer({ open, onClose, onMaterialized, target }: TwinSynthesizerProps) {
+  const [prompt, setPrompt] = useState("");
   const [language, setLanguage] = useState("en-IN");
   const [industry, setIndustry] = useState<IndustryId>("automotive");
   const [imagePreview, setImagePreview] = useState<string | null>(null);
@@ -105,6 +100,17 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
       showPins: true,
     });
     scene.add(assembly.group);
+    const bounds=new THREE.Box3().setFromObject(assembly.group);
+    const center=bounds.getCenter(new THREE.Vector3());
+    const radius=bounds.getBoundingSphere(new THREE.Sphere()).radius;
+    const resize=new ResizeObserver(()=>{
+      const width=container.clientWidth, height=container.clientHeight;
+      if(!width||!height)return;
+      camera.aspect=width/height;
+      camera.updateProjectionMatrix();
+      renderer.setSize(width,height);
+    });
+    resize.observe(container);
 
     let yaw = 0.7;
     let dragging = false;
@@ -126,15 +132,16 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
       rafId = requestAnimationFrame(tick);
       const t = clock.getElapsedTime();
       if (!dragging) yaw += 0.004;
-      const dist = 9.2;
-      camera.position.set(Math.sin(yaw) * dist, 4.4, Math.cos(yaw) * dist);
-      camera.lookAt(0, 1.9, 0);
+      const dist = Math.max(1.5, radius * 2.85 / Math.min(camera.aspect,1));
+      camera.position.set(Math.sin(yaw)*dist,dist*.35,Math.cos(yaw)*dist).add(center);
+      camera.lookAt(center);
       assembly.animate(t);
       renderer.render(scene, camera);
     };
     tick();
 
     return () => {
+      resize.disconnect();
       cancelAnimationFrame(rafId);
       renderer.domElement.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointermove", onMove);
@@ -148,6 +155,10 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
 
   const handleFile = (file?: File) => {
     if (!file) return;
+    if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size>4_000_000){
+      setErrorMsg("Choose a PNG, JPEG or WebP image under 4 MB."); return;
+    }
+    setResult(null);
     setImageName(file.name);
     const reader = new FileReader();
     reader.onload = () => setImagePreview(String(reader.result));
@@ -160,7 +171,7 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
     const res = await synthesizeTwin({
       description: prompt,
       language,
-      industry,
+      industry:target ? target.industry as IndustryId : industry,
       image_base64: imagePreview ?? undefined,
       image_filename: imageName,
     });
@@ -178,7 +189,7 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
     if (!result) return;
     setMatBusy(true);
     setErrorMsg(null);
-    const out = await materializeTwins(result.machines, false);
+    const out = await materializeTwins(result.machines, false, target?.id);
     if (!out.ok) {
       setErrorMsg(`Materialize failed: ${out.message}`);
       setMatBusy(false);
@@ -193,16 +204,16 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="AI 3D Twin Generator"
-      className={styles.modalBackdrop}
+      aria-label="3D model preview"
+      className={`${styles.modalBackdrop} ${styles.modelBackdrop}`}
     >
       <div className={`${styles.panel} ${styles.modalPanel}`}>
         <div className={styles.panelHead}>
           <div className={styles.row}>
             <Sparkles size={14} color="var(--accent)" />
-            <h2 className={styles.panelTitle}>AI 3D Twin Generator · Sarvam Vision + 105B</h2>
+            <h2 className={styles.panelTitle}>3D model preview</h2>
             <span className={`${styles.badge} ${styles.badgeAccent}`}>
-              <Lock size={9} /> LIMITS PENDING APPROVAL
+              <Lock size={9} /> ILLUSTRATIVE MODEL
             </span>
           </div>
           <button type="button" className={`${styles.btn} ${styles.btnSm}`} onClick={onClose}>
@@ -214,22 +225,11 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
           <div className={styles.grid2}>
             {/* Left: Multimodal Inputs */}
             <div className={styles.stack}>
-              <div>
-                <label className={styles.label}>Quick Example Presets</label>
-                <div className={styles.row}>
-                  {EXAMPLE_CHIPS.map((c) => (
-                    <button
-                      key={c.label}
-                      type="button"
-                      className={`${styles.btn} ${styles.btnSm}`}
-                      onClick={() => setPrompt(c.prompt)}
-                    >
-                      {c.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
+              <p className={styles.muted}>
+                {target ? "Attach a model to "+target.label+". " : ""}
+                Generating a preview sends the description and any selected image to Sarvam.
+                Dimensions are estimates. The model does not set operating limits.
+              </p>
               <div className={styles.grid2}>
                 <div>
                   <label className={styles.label}>Language (10 Indian + English)</label>
@@ -239,22 +239,22 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
                     ))}
                   </select>
                 </div>
-                <div>
+                {!target&&<div>
                   <label className={styles.label}>Industry Sector</label>
                   <select className={styles.select} value={industry} onChange={(e) => setIndustry(e.target.value as IndustryId)}>
                     {INDUSTRIES.map((i) => (
                       <option key={i.id} value={i.id}>{i.label}</option>
                     ))}
                   </select>
-                </div>
+                </div>}
               </div>
 
               <div>
-                <label className={styles.label}>Machine / Line Description</label>
+                <label className={styles.label}>Equipment description</label>
                 <textarea
                   className={styles.textarea}
                   value={prompt}
-                  onChange={(e) => setPrompt(e.target.value)}
+                  aria-label="Equipment description" onChange={(e) => {setPrompt(e.target.value);setResult(null);}}
                   placeholder="Describe machine geometry, parts, axes, sensors, or upload a photo/nameplate..."
                 />
               </div>
@@ -265,16 +265,17 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
                   <div className={styles.row}>
                     {imagePreview ? <ImagePlus size={16} /> : <Upload size={16} />}
                     <span className={styles.muted}>
-                      {imageName ? `Attached: ${imageName}` : "Drop or choose machine photo / P&ID / nameplate"}
+                      {imageName ? `Attached: ${imageName}` : "Choose an equipment photo"}
                     </span>
                   </div>
                   <input
                     type="file"
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp"
                     style={{ display: "none" }}
                     onChange={(e) => handleFile(e.target.files?.[0])}
                   />
                 </label>
+                {imagePreview && <button type="button" className={styles.btn} onClick={()=>{setImagePreview(null);setImageName(undefined);setResult(null)}}>Remove photo</button>}
                 {imagePreview && (
                   <img
                     src={imagePreview}
@@ -284,8 +285,8 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
                 )}
               </div>
 
-              <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} disabled={busy} onClick={handleSynthesize}>
-                <Sparkles size={13} /> {busy ? "Synthesizing 3D Assembly…" : "Synthesize 3D Digital Twin"}
+              <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} disabled={busy||(!prompt.trim()&&!imagePreview)} onClick={handleSynthesize}>
+                <Sparkles size={13} /> {busy ? "Synthesizing 3D Assembly…" : "Generate preview"}
               </button>
 
               {errorMsg && (
@@ -315,7 +316,7 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
                     )}
                     <div className={styles.hudTopLeft}>
                       <span className={`${styles.badge} ${styles.badgeLive}`}>
-                        {result?.provider.toUpperCase()} · {activeMachine.geometry_spec.primitives.length} PARTS
+                        {result?.provider==="sarvam_live"?"Sarvam":"Template"} · {activeMachine.geometry_spec.primitives.length} PARTS
                       </span>
                       <span className={styles.badge}>
                         {activeMachine.geometry_spec.sensor_pins.length} SENSOR PINS
@@ -327,7 +328,7 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
                     <div>
                       <Sparkles size={22} color="var(--t-muted)" />
                       <div className={`${styles.muted} ${styles.mtSm}`}>
-                        Click <strong>Synthesize 3D Digital Twin</strong> to generate a live-orbiting procedural Three.js assembly with sensor pins.
+                        Click <strong>Generate preview</strong> to generate an interactive 3D model.
                       </div>
                     </div>
                   </div>
@@ -357,25 +358,13 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
                         <strong className={styles.num}>{activeMachine.asset_code} · {activeMachine.name}</strong>
                         <span className={styles.badge}>{activeMachine.connector_hint.protocol}</span>
                       </div>
-                      <div className={`${styles.muted} ${styles.mtSm}`}>
-                        KG Links: {activeMachine.kg_links.spare_parts.join(", ")} · Lessons: {activeMachine.kg_links.matched_lessons.join(", ")}
-                      </div>
-                      <div className={styles.mtSm}>
-                        <div className={styles.label}>Proposed Signals (Limits Require Engineer Sign-Off)</div>
-                        <div className={styles.row}>
-                          {activeMachine.recommended_signals.map((sig) => (
-                            <span key={sig.name} className={`${styles.badge} ${styles.badgeAccent}`}>
-                              {sig.name}{sig.proposed_limit !== null ? ` ≤ ${sig.proposed_limit}` : ""} {sig.unit}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
+                      <p className={styles.muted}>Review the shape before saving. Live readings and monitoring rules stay unchanged.</p>
                     </div>
                   </div>
 
                   <button type="button" className={`${styles.btn} ${styles.btnAccent}`} disabled={matBusy} onClick={handleMaterialize}>
                     <CheckCircle2 size={13} />
-                    {matBusy ? "Materializing…" : `Approve & Materialize ${result.machines.length} Twin(s) onto 3D Factory`}
+                    {matBusy ? "Saving…" : target ? "Attach model to twin" : "Save to 3D factory"}
                   </button>
                 </>
               )}

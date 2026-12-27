@@ -42,7 +42,9 @@ def main() -> int:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     db_url = os.environ.get("DATABASE_URL") or f"sqlite:///{(DATA_DIR / 'enterprise.db').as_posix()}"
     v1_url = os.environ.get("V1_DATABASE_URL") or f"sqlite:///{(DATA_DIR / 'ops.db').as_posix()}"
-    local_open = os.environ.get("KRIYANT_LOCAL_OPEN", "1")
+    from dotenv import dotenv_values
+    private = dotenv_values(ROOT / "backend" / ".env")
+    local_open = os.environ.get("KRIYANT_LOCAL_OPEN", "0")
 
     env = dict(os.environ)
     env.update(
@@ -50,7 +52,8 @@ def main() -> int:
             "DATABASE_URL": db_url,
             "V1_DATABASE_URL": v1_url,
             "KRIYANT_LOCAL_OPEN": local_open,
-            "DEMO_MOCK_AI": os.environ.get("DEMO_MOCK_AI", "true"),
+            "KRIYANT_WORKSTATION": "1",
+            "DEMO_MOCK_AI": os.environ.get("DEMO_MOCK_AI", private.get("DEMO_MOCK_AI") or "false"),
             "CORE_API_URL": "http://127.0.0.1:8000",
             "MOCK_ERP_URL": "http://127.0.0.1:8010",
             "AGENT_SERVICE_URL": "http://127.0.0.1:8020",
@@ -64,7 +67,7 @@ def main() -> int:
 
     services: list[tuple[str, Path, list[str], str]] = [
         ("mock-erp", ROOT / "mock-erp", [sys.executable, "-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", "8010"], "http://127.0.0.1:8010/erp/health"),
-        ("backend", ROOT / "backend", [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"], "http://127.0.0.1:8000/v1/enterprise/session"),
+        ("backend", ROOT / "backend", [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"], "http://127.0.0.1:8000/api/auth/options"),
     ]
     if (ROOT / "agent_service" / "main.py").exists():
         services.append(
@@ -112,7 +115,12 @@ def main() -> int:
     try:
         for name, cwd, cmd, _health in services:
             print(f"[start] {name}: {' '.join(cmd)}")
-            procs.append((name, subprocess.Popen(cmd, cwd=cwd, env=env)))
+            child = env.copy()
+            if name in {"backend", "agent-service"}:
+                child.setdefault("SARVAM_API_KEY", private.get("SARVAM_API_KEY") or "")
+            else:
+                child.pop("SARVAM_API_KEY", None)
+            procs.append((name, subprocess.Popen(cmd, cwd=cwd, env=child)))
 
         for name, _cwd, _cmd, health_url in services:
             wait_for(health_url, name)

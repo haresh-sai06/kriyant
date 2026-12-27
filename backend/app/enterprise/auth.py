@@ -38,6 +38,7 @@ from app.enterprise.models import (
     EnterpriseAuditLog,
     OrgRole,
     Organisation,
+    WorkspaceMember,
     new_id,
 )
 from app.models import Account, LoginSession
@@ -121,8 +122,12 @@ LOCALHOST_HOSTS = frozenset({"127.0.0.1", "::1"})
 LOCALHOST_NAMES = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
+_process_secret = os.urandom(32)
+
+
 def _jwt_secret() -> bytes:
-    return os.environ.get("KRIYANT_JWT_SECRET", "kriyant-dev-enterprise-jwt-secret").encode("utf-8")
+    configured = os.environ.get("KRIYANT_JWT_SECRET")
+    return configured.encode("utf-8") if configured else _process_secret
 
 
 def operating_mode() -> str:
@@ -298,7 +303,10 @@ def get_enterprise_context(
             onboarding_required=False,
         )
 
-    cookie_token = request.cookies.get("kriyant_dev_session") or request.cookies.get("kriyant_session")
+    from app.auth import COOKIE, check_origin
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        check_origin(request)
+    cookie_token = request.cookies.get(COOKIE)
     if cookie_token:
         digest = hashlib.sha256(cookie_token.encode()).hexdigest()
         account = db.scalar(
@@ -307,16 +315,24 @@ def get_enterprise_context(
             .where(LoginSession.digest == digest, LoginSession.expires > int(time.time()))
         )
         if account:
-            org_id, onboarding_required = _resolve_active_org(
-                db, (request.headers.get("X-Org-Id") or "").strip() or None
-            )
+            # Cookie identities have no implicit access to any existing tenant.
+            header = (request.headers.get("X-Org-Id") or "").strip()
+            query = select(WorkspaceMember).where(WorkspaceMember.email == account.email)
+            if header:
+                query = query.where(WorkspaceMember.org_id == header)
+            membership = db.scalar(query.order_by(WorkspaceMember.org_id))
+            if not membership and header:
+                raise HTTPException(403, "Workspace membership required.")
+            org_id = membership.org_id if membership else ""
+            onboarding_required = membership is None
+            role_key = membership.role if membership else account.role
             if org_id:
                 set_rls_org_context(db, org_id)
-            perms = _resolve_permissions(db, org_id, account.role)
+            perms = _resolve_permissions(db, org_id, role_key)
             return EnterpriseContext(
                 user_id=account.email,
                 name=account.name,
-                role=account.role,
+                role=role_key,
                 org_id=org_id,
                 mode="enterprise",
                 permissions=perms,

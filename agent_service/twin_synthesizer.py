@@ -473,6 +473,12 @@ def synthesize_twins(
     # Safety check: flag PLC write or unauthorized discovery requests immediately
     violations = detect_safety_violations(desc_text)
     inferred_industry = (industry or "").strip().lower().replace(" ", "_")
+    if client.settings.is_live:
+        from agent_service.live_geometry import generate
+        if violations:
+            raise ValueError("Unsafe instruction")
+        return generate(client,desc_text,image_base64,image_info.get("mime_type"),
+                        inferred_industry or "general",lang)
     if not inferred_industry:
         low = combined_text.lower()
         if any(k in low for k in ("pharma", "bioreactor", "gmp", "cleanroom")):

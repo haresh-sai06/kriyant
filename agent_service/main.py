@@ -237,13 +237,19 @@ def translate(payload: TranslateRequest) -> dict[str, Any]:
 
 @app.post("/ai/twin/synthesize")
 def twin_synthesize(payload: TwinSynthesizeRequest) -> dict[str, Any]:
-    return orchestrator.run_twin_synthesis(
-        description=payload.description,
-        language=payload.language,
-        image_base64=payload.image_base64,
-        image_filename=payload.image_filename,
-        industry=payload.industry,
-    )
+    try:
+        return orchestrator.run_twin_synthesis(
+            description=payload.description,
+            language=payload.language,
+            image_base64=payload.image_base64,
+            image_filename=payload.image_filename,
+            industry=payload.industry,
+        )
+    except ValueError:
+        raise HTTPException(422, "No valid geometry. Use a clear equipment photo or a more specific description.") from None
+    except Exception:
+        raise HTTPException(502, "The geometry provider did not respond successfully.") from None
+
 
 
 @app.get("/ai/traces")

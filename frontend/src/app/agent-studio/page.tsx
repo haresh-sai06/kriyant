@@ -34,6 +34,12 @@ export default function AgentStudioPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [tab, setTab] = useState<"designer" | "traces">("designer");
+  useEffect(() => {
+    function followRibbon() { setTab(location.hash === "#traces" ? "traces" : "designer"); }
+    followRibbon();
+    window.addEventListener("hashchange", followRibbon);
+    return () => window.removeEventListener("hashchange", followRibbon);
+  }, []);
 
   const loadData = useCallback(async () => {
     const [wfRes, agRes, trRes] = await Promise.all([fetchWorkflows(), fetchAgents(), fetchTraces()]);

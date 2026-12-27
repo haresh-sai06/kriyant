@@ -555,7 +555,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<ApiResult<
 
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
+    const timer = setTimeout(() => controller.abort(), path.endsWith("/synthesize") ? 68000 : 8000);
     const res = await fetch(path, {
       ...init,
       headers,
@@ -1577,13 +1577,14 @@ export async function synthesizeTwin(req: SynthesizeTwinRequest): Promise<Synthe
 
 export async function materializeTwins(
   machines: SynthesizedMachine[],
-  approveLimits = false
+  approveLimits = false,
+  targetAssetId?: string
 ): Promise<{ ok: boolean; created: MachineAsset[]; source: DataSourceMode; message: string }> {
   const res = await apiFetch<{ message?: string; machines?: Array<Record<string, unknown>>; created?: Array<Record<string, unknown>> }>(
     "/v1/enterprise/twins/materialize",
     {
       method: "POST",
-      body: JSON.stringify({ machines, approve_limits: approveLimits }),
+      body: JSON.stringify({ machines, approve_limits: approveLimits, target_asset_id: targetAssetId }),
     }
   );
   if (!res.ok) {

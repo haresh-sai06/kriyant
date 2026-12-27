@@ -30,6 +30,12 @@ export default function FactoryPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string>("");
   const [viewMode, setViewMode] = useState<ViewMode>("split");
+  useEffect(() => {
+    function followRibbon() { setViewMode(location.hash === "#graph" ? "graph" : "split"); }
+    followRibbon();
+    window.addEventListener("hashchange", followRibbon);
+    return () => window.removeEventListener("hashchange", followRibbon);
+  }, []);
   const [blastAssetId, setBlastAssetId] = useState<string | null>(null);
   const [blast, setBlast] = useState<BlastRadiusReport | null>(null);
   const [synthOpen, setSynthOpen] = useState(false);

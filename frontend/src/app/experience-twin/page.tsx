@@ -28,6 +28,12 @@ export default function ExperienceTwinPage() {
   const [translating, setTranslating] = useState(false);
 
   const [showAdd, setShowAdd] = useState(false);
+  useEffect(() => {
+    function followRibbon() { setShowAdd(location.hash === "#upload"); }
+    followRibbon();
+    window.addEventListener("hashchange", followRibbon);
+    return () => window.removeEventListener("hashchange", followRibbon);
+  }, []);
   const [newTitle, setNewTitle] = useState("");
   const [newType, setNewType] = useState<"sop" | "manual" | "lesson">("lesson");
   const [newAsset, setNewAsset] = useState("");
@@ -168,7 +174,7 @@ export default function ExperienceTwinPage() {
       {showAdd && (
         <form onSubmit={handleCreate} className={styles.panel} style={{ marginBottom: 14 }}>
           <div className={styles.panelHead}>
-            <h3 className={styles.panelTitle}>Add Verified Lesson / SOP</h3>
+            <h3 id="upload" className={styles.panelTitle}>Add Verified Lesson / SOP</h3>
           </div>
           <div className={styles.panelBody}>
             <div className={styles.grid3} style={{ marginBottom: 10 }}>
@@ -292,7 +298,7 @@ export default function ExperienceTwinPage() {
                     <Languages size={14} color="var(--t-accent)" />
                     <strong style={{ fontSize: 12 }}>Sarvam Translate Side-by-Side</strong>
                   </div>
-                  <select className={styles.select} style={{ width: 190, height: 30, padding: "0 8px" }} value={targetLang} onChange={(e) => setTargetLang(e.target.value)}>
+                  <select className={styles.select} style={{ width: 190, height: 30, padding: "0 8px" }} id="translate" value={targetLang} onChange={(e) => setTargetLang(e.target.value)}>
                     {SUPPORTED_LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
                   </select>
                 </div>

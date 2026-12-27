@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Activity,
   AudioLines,
@@ -13,6 +13,10 @@ import {
   CalendarClock,
   ChevronDown,
   ChevronUp,
+  ChevronLeft,
+  ChevronRight,
+  Bell,
+  ClipboardList,
   Cpu,
   Factory,
   Gauge,
@@ -36,6 +40,7 @@ import {
   Zap,
 } from "lucide-react";
 import { DEV_ROLES, type DevRoleId, type LanguageCode, SUPPORTED_LANGUAGES } from "@/lib/enterpriseApi";
+import { AccountMenu } from "@/components/Session";
 import { useEnterprise } from "./EnterpriseProvider";
 
 export interface RibbonTab {
@@ -64,26 +69,36 @@ export const ENTERPRISE_TABS: RibbonTab[] = [
     icon: Home,
     groups: [
       {
-        label: "Command",
+        label: "Workspace",
         items: [
-          { label: "Executive View", href: "/", icon: Activity },
-          { label: "Voice Command", action: "voice", icon: Mic, accent: true },
-          { label: "Command Palette", action: "command", icon: Search },
+          { label: "Digital twins", href: "/", icon: Box },
+          { label: "Automations", href: "/?view=rules", icon: GitBranch },
+          { label: "Incidents", href: "/?view=incidents", icon: Bell },
+          { label: "Handover", href: "/operations#handover", icon: ClipboardList },
         ],
       },
       {
-        label: "Quick Jump",
+        label: "Monitor",
         items: [
-          { label: "3D Factory", href: "/factory", icon: Box },
+          { label: "Overview", href: "/overview", icon: Activity },
+          { label: "3D factory", href: "/factory", icon: Factory },
+          { label: "Intelligence", href: "/intelligence", icon: Radar },
+        ],
+      },
+      {
+        label: "Create",
+        items: [
+          { label: "Connect source", href: "/?view=connect", icon: PlugZap },
+          { label: "Voice command", action: "voice", icon: Mic },
           { label: "Agent Studio", href: "/agent-studio", icon: Bot },
-          { label: "Intelligence", href: "/intelligence", icon: Sparkles },
         ],
       },
       {
-        label: "Runtime",
+        label: "System",
         items: [
-          { label: "Open Terminal", action: "terminal", icon: Terminal },
-          { label: "Sync Status", action: "refresh", icon: RefreshCw },
+          { label: "Commands", action: "command", icon: Search },
+          { label: "Terminal", action: "terminal", icon: Terminal },
+          { label: "Refresh", action: "refresh", icon: RefreshCw },
         ],
       },
     ],
@@ -98,7 +113,8 @@ export const ENTERPRISE_TABS: RibbonTab[] = [
         label: "Structure",
         items: [
           { label: "Hierarchy Tree", href: "/organisation#hierarchy", icon: Layers },
-          { label: "8-Step Onboarding", href: "/organisation#onboarding", icon: Sparkles, accent: true },
+          { label: "New workspace", href: "/?view=new", icon: Building2 },
+          { label: "8-Step Onboarding", href: "/organisation?mode=onboarding", icon: Sparkles, accent: true },
         ],
       },
       {
@@ -173,7 +189,7 @@ export const ENTERPRISE_TABS: RibbonTab[] = [
         label: "Multilingual",
         items: [
           { label: "10-Lang Translate", href: "/experience-twin#translate", icon: Globe2 },
-          { label: "Shift Handover", href: "/operations", icon: AudioLines },
+          { label: "Shift Handover", href: "/operations#handover", icon: AudioLines },
         ],
       },
     ],
@@ -234,6 +250,7 @@ export const ENTERPRISE_TABS: RibbonTab[] = [
       {
         label: "Edge",
         items: [
+          { label: "Connect source", href: "/?view=connect", icon: PlugZap },
           { label: "Gateway Fleet", href: "/integrations#gateways", icon: Cpu, accent: true },
           { label: "Offline WAL Buffer", href: "/integrations#buffer", icon: Layers },
         ],
@@ -258,6 +275,8 @@ export const ENTERPRISE_TABS: RibbonTab[] = [
         label: "Command",
         items: [
           { label: "Incidents", href: "/operations", icon: Wrench, accent: true },
+          { label: "Incident desk", href: "/incidents", icon: Bell },
+          { label: "Shift handover", href: "/handover", icon: ClipboardList },
           { label: "Spoken Handover", href: "/operations#handover", icon: AudioLines },
         ],
       },
@@ -339,7 +358,7 @@ export const ENTERPRISE_TABS: RibbonTab[] = [
 ];
 
 function isTabActive(pathname: string, tab: RibbonTab): boolean {
-  if (tab.href === "/") return pathname === "/";
+  if (tab.href === "/") return pathname === "/" || pathname === "/overview";
   if (pathname === tab.href || pathname.startsWith(`${tab.href}/`)) return true;
   if (tab.matchPrefixes) {
     return tab.matchPrefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`));
@@ -347,261 +366,160 @@ function isTabActive(pathname: string, tab: RibbonTab): boolean {
   return false;
 }
 
-export function EnterpriseRibbon() {
-  const pathname = usePathname() || "/";
-  const router = useRouter();
-  const {
-    theme,
-    toggleTheme,
-    language,
-    setLanguage,
-    orgId,
-    selectOrg,
-    orgs,
-    devRole,
-    setDevRole,
-    session,
-    apiOffline,
-    onboardingRequired,
-    status,
-    ribbonCollapsed,
-    toggleRibbon,
-    setCommandOpen,
-    terminalOpen,
-    toggleTerminal,
-    refreshSession,
-  } = useEnterprise();
+// Keep every module in the command palette. The ribbon groups related pages.
+function moduleTab(id:string) {
+  return ENTERPRISE_TABS.find(t=>t.id===id)!;
+}
+function groupTab(id:string,label:string,ids:string[]):RibbonTab {
+  const base=moduleTab(id);
+  const modules=ids.map(moduleTab);
+  return {...base,label,
+    matchPrefixes:modules.flatMap(t=>[t.href,...(t.matchPrefixes||[])]),
+    groups:modules.flatMap(t=>t.groups)};
+}
+const ribbonTabs:RibbonTab[]=[
+  {...moduleTab("home"),groups:[
+    moduleTab("home").groups[0],
+    {label:"Explore",items:[
+      {label:"Overview",href:"/overview",icon:Activity},
+      {label:"3D factory",href:"/factory",icon:Factory},
+      {label:"Intelligence",href:"/intelligence",icon:Radar},
+    ]},
+    {label:"Create",items:[
+      {label:"Connect source",href:"/?view=connect",icon:PlugZap},
+      {label:"Voice command",href:"/overview#quick-voice-input",icon:Mic},
+    ]},
+  ]},
+  {...moduleTab("organisation"),label:"Workspace",groups:[
+    ...moduleTab("organisation").groups,
+    {label:"Team",items:[{label:"Add member",href:"/?view=members",icon:Building2}]},
+  ]},
+  {...groupTab("factory","Digital twins",["factory","machine-twin","experience-twin","process-twin"]),
+    groups:[
+      {label:"Live views",items:[
+        {label:"Live signals",href:"/",icon:Activity},
+        {label:"3D factory",href:"/factory",icon:Box},
+        {label:"Knowledge graph",href:"/factory#graph",icon:GitBranch},
+      ]},
+      {label:"Twins",items:["machine-twin","experience-twin","process-twin"].map(id=>{
+        const {label,icon,href}=moduleTab(id);
+        return {label,icon,href};
+      })},
+    ]},
+  {...moduleTab("agent-studio"),groups:[{label:"Automation",items:[
+    {label:"Rules",href:"/?view=rules",icon:GitBranch},
+    {label:"New rule",href:"/?view=draft",icon:Zap}
+  ]},...moduleTab("agent-studio").groups]},
+  {...groupTab("operations","Operations",["operations","inventory"]),groups:[
+    ...moduleTab("operations").groups,
+    {label:"Resources",items:[{label:"Plant operations",href:"/ops",icon:Factory},{label:"Inventory",href:"/inventory",icon:Package},
+      {label:"Shifts",href:"/process-twin",icon:CalendarClock}]},
+  ]},
+  moduleTab("integrations"), moduleTab("intelligence"), moduleTab("administration")
+];
 
-  const activeTab = ENTERPRISE_TABS.find((t) => isTabActive(pathname, t)) ?? ENTERPRISE_TABS[0];
-
-  function handleStripAction(action: "command" | "terminal" | "refresh" | "voice") {
-    if (action === "command") setCommandOpen(true);
-    else if (action === "terminal") toggleTerminal();
-    else if (action === "refresh") refreshSession();
-    else if (action === "voice") {
-      if (pathname === "/") {
-        document.getElementById("quick-voice-input")?.focus();
-      } else {
-        router.push("/agent-studio");
-      }
-    }
+function RibbonContents({tab}:{tab:RibbonTab}){
+  const {setCommandOpen,toggleTerminal,refreshSession}=useEnterprise();
+  const router=useRouter();
+  const view=useSearchParams().get("view");
+  const pathname=usePathname();
+  const row=React.useRef<HTMLDivElement>(null);
+  React.useEffect(()=>{
+    if(row.current)row.current.scrollLeft=0;
+  },[tab.id]);
+  function command(action:string){
+    if(action==="command")setCommandOpen(true);
+    if(action==="terminal")toggleTerminal();
+    if(action==="refresh")void refreshSession();
+    if(action==="voice")router.push("/overview#quick-voice-input");
   }
-
-  return (
-    <header className="ent-chrome" role="banner">
-      {/* Top Carbon Utility Bar */}
-      <div className="ent-titlebar">
-        <Link href="/" className="ent-brand" aria-label="Kriyant Enterprise Home">
-          <span className="ent-brand-mark" aria-hidden="true">
-            <AudioLines size={14} strokeWidth={2.2} />
-          </span>
-          <span>Kriyant</span>
-          <span className="ent-brand-sub">Industrial Intelligence OS</span>
-        </Link>
-
-        {/* Org / Site Switcher or Honest Setup Required CTA */}
-        {orgs.length > 0 ? (
-          <label className="ent-site-pill" title="Active Organisation">
-            <Building2 size={12} />
-            <select
-              aria-label="Active organisation"
-              value={orgId}
-              onChange={(e) => selectOrg(e.target.value)}
-            >
-              {orgs.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : apiOffline ? (
-          <span className="ent-site-pill offline">
-            <Building2 size={12} />
-            <span>API Offline</span>
-          </span>
-        ) : (
-          <Link
-            href="/organisation?mode=onboarding"
-            className="ent-site-pill setup"
-          >
-            <Sparkles size={12} />
-            <span>Setup Required</span>
-          </Link>
-        )}
-
-        {/* Live Service Dots */}
-        <div className="ent-titlebar-status" aria-label="Subsystem health">
-          <span className="ent-status-dot" data-state={status.edge} title="Edge Gateway Telemetry">
-            <i />
-            EDGE
-          </span>
-          <span className="ent-status-dot" data-state={status.ai} title="Isolated Agent Service">
-            <i />
-            AI
-          </span>
-          <span className="ent-status-dot" data-state={status.sap} title="SAP S/4HANA OData">
-            <i />
-            SAP
-          </span>
-        </div>
-
-        {/* Right Controls */}
-        <div className="ent-titlebar-actions">
-          <button
-            type="button"
-            className="ent-tb-btn cmdk"
-            onClick={() => setCommandOpen(true)}
-            aria-label="Open command palette"
-          >
-            <span className="ent-cmdk-label">
-              <Search size={12} />
-              <span className="ent-cmdk-text">Search or jump…</span>
-            </span>
-            <span className="ent-kbd">Ctrl K</span>
-          </button>
-
-          <button
-            type="button"
-            className="ent-tb-btn"
-            onClick={() => router.push("/agent-studio")}
-            title="Quick Voice Command Studio"
-            aria-label="Quick Voice Command"
-          >
-            <Mic size={13} />
-          </button>
-
-          {/* Language Selector (10 Indian languages + English) */}
-          <label className="ent-tb-select-wrap" title="Interface & Voice Language">
-            <Globe2 size={12} />
-            <select
-              aria-label="Select language"
-              value={language}
-              onChange={(e) => setLanguage(e.target.value as LanguageCode)}
-            >
-              {SUPPORTED_LANGUAGES.map((l) => (
-                <option key={l.code} value={l.code}>
-                  {l.label} ({l.native})
-                </option>
-              ))}
-            </select>
-          </label>
-
-          {/* Local Dev Role Switcher */}
-          <label className="ent-tb-select-wrap" title="Active Role (Local Dev Mode)">
-            <ShieldCheck size={12} />
-            <select
-              aria-label="Switch active role"
-              value={devRole}
-              onChange={(e) => setDevRole(e.target.value as DevRoleId)}
-            >
-              {DEV_ROLES.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          {/* Web Terminal Toggle */}
-          <button
-            type="button"
-            className="ent-tb-btn"
-            data-active={terminalOpen}
-            onClick={toggleTerminal}
-            title="Toggle Interactive Terminal (Ctrl+`)"
-            aria-label="Toggle interactive terminal"
-          >
-            <Terminal size={13} />
-          </button>
-
-          {/* Theme Toggle */}
-          <button
-            type="button"
-            className="ent-tb-btn"
-            onClick={toggleTheme}
-            title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-            aria-label="Toggle color theme"
-          >
-            {theme === "dark" ? <Sun size={13} /> : <Moon size={13} />}
-          </button>
-        </div>
+  return <div ref={row} id="kr-commands" className="kr-commands" role="toolbar" aria-label={tab.label+" commands"}>
+    {tab.groups.map(group=><div key={group.label} role="group" aria-label={group.label}>
+      <div>
+        {group.items.map(item=>{
+          const content=<><item.icon size={18} strokeWidth={1.7}/><span>{item.label}</span></>;
+          return item.href?.includes("#") ? <a key={item.label} href={item.href}>{content}</a> :
+            item.href ? <Link key={item.label} href={item.href} prefetch={false}
+            aria-current={item.href===(pathname+(view?"?view="+view:""))?"page":undefined}>{content}</Link> :
+            <button key={item.label} onClick={()=>command(item.action||"")}>{content}</button>;
+        })}
       </div>
+      <small>{group.label}</small>
+    </div>)}
+  </div>;
+}
 
-      {/* 12-Tab Monochromatic PowerPoint-Style Ribbon Bar */}
-      <nav className="ent-tabs-bar" aria-label="Enterprise modules">
-        <div className="ent-tabs-list">
-          {ENTERPRISE_TABS.map((tab) => {
-            const Icon = tab.icon;
-            const active = tab.id === activeTab.id;
-            return (
-              <Link
-                key={tab.id}
-                href={tab.href}
-                className="ent-tab"
-                aria-current={active ? "page" : undefined}
-              >
-                <Icon size={13} strokeWidth={active ? 2.1 : 1.7} />
-                <span>{tab.label}</span>
-              </Link>
-            );
-          })}
-        </div>
-        <button
-          type="button"
-          className="ent-tab-collapse"
-          onClick={toggleRibbon}
-          title={ribbonCollapsed ? "Expand command ribbon" : "Collapse command ribbon"}
-          aria-label={ribbonCollapsed ? "Expand command ribbon" : "Collapse command ribbon"}
-        >
-          {ribbonCollapsed ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-        </button>
+export function EnterpriseRibbon() {
+  const path=usePathname();
+  const router=useRouter();
+  const {theme,toggleTheme,orgs,orgId,selectOrg,session,devRole,setDevRole,
+    setCommandOpen,language,setLanguage,ribbonCollapsed,toggleRibbon,toggleTerminal}=useEnterprise();
+  const active=ribbonTabs.find(t=>isTabActive(path,t))||ribbonTabs[0];
+  const sub=ENTERPRISE_TABS.find(t=>isTabActive(path,t));
+  const current=sub&&sub.id!==active.id?{...active,groups:[
+    ...active.groups.slice(0,2),
+    ...sub.groups
+  ]}:active;
+  const tabs=React.useRef<HTMLElement>(null);
+  const [edges,setEdges]=React.useState({left:false,right:false});
+  function measure(){
+    const el=tabs.current;
+    if(el)setEdges({left:el.scrollLeft>1,right:el.scrollWidth-el.clientWidth-el.scrollLeft>1});
+  }
+  React.useEffect(()=>{
+    const el=tabs.current;
+    if(!el)return;
+    const listener=new ResizeObserver(measure);
+    listener.observe(el);
+    const current=el.querySelector<HTMLElement>("[aria-current=page]");
+    if(current){
+      const gap=current.getBoundingClientRect().left-el.getBoundingClientRect().left;
+      if(gap<0||gap+current.offsetWidth>el.clientWidth)el.scrollLeft+=gap-20;
+    }
+    measure();
+    return ()=>listener.disconnect();
+  },[active.id]);
+  return <header className="kr-header">
+    <div className="kr-bar">
+      <Link href="/" className="kr-brand">
+        <svg viewBox="0 0 32 32" width="27" height="27" fill="currentColor" aria-hidden="true">
+          <path d="M3 3h6v26H3zM11 15 21 3h8L18 16l11 13h-8L11 17z"/>
+        </svg>Kriyant
+      </Link>
+      {!!orgs.length && <select aria-label="Workspace" value={orgId} onChange={e => {
+        if(e.target.value === "new") router.push("/?view=new");
+        else { selectOrg(e.target.value); router.push("/"); }
+      }}>
+        {orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+        <option value="new">+ New workspace</option>
+      </select>}
+      <div className="kr-tools">
+        {session?.mode === "local_dev" && <select aria-label="Local role" value={devRole}
+          onChange={e => setDevRole(e.target.value as DevRoleId)}>
+          {DEV_ROLES.map(r => <option key={r.id} value={r.id}>Local · {r.label}</option>)}
+        </select>}
+        <select aria-label="Voice language" value={language} onChange={e => setLanguage(e.target.value as LanguageCode)}>
+          {SUPPORTED_LANGUAGES.map(l => <option key={l.code} value={l.code}>{l.native}</option>)}
+        </select>
+        <button aria-label="Search commands" title="Search (Ctrl+K)" onClick={() => setCommandOpen(true)}><Search size={17}/></button>
+        <button aria-label="Open terminal" title="Terminal" onClick={toggleTerminal}><Terminal size={17}/></button>
+        <AccountMenu/>
+        <button aria-label="Change theme" title="Change theme" onClick={toggleTheme}>{theme === "dark" ? <Sun size={17}/> : <Moon size={17}/>}</button>
+      </div>
+    </div>
+    <div className="kr-tabbar">
+      {edges.left&&<button aria-label="Previous tabs" onClick={()=>tabs.current?.scrollBy({left:-320,behavior:"smooth"})}><ChevronLeft size={15}/></button>}
+      <nav aria-label="Main modules" ref={tabs} onScroll={measure}>
+        {ribbonTabs.map(t=><Link key={t.id} href={t.href} prefetch={false} aria-current={active.id===t.id?"page":undefined}
+          onClick={()=>{if(ribbonCollapsed)toggleRibbon();}}>
+          <t.icon size={15} strokeWidth={1.7}/>{t.label}
+        </Link>)}
       </nav>
-
-      {/* Contextual Command Strip */}
-      {!ribbonCollapsed && (
-        <div className="ent-strip" role="toolbar" aria-label={`${activeTab.label} commands`}>
-          {activeTab.groups.map((group) => (
-            <div key={group.label} className="ent-strip-group">
-              <div className="ent-strip-items">
-                {group.items.map((item) => {
-                  const Icon = item.icon;
-                  if (item.href) {
-                    return (
-                      <Link
-                        key={item.label}
-                        href={item.href}
-                        className={`ent-strip-btn${item.accent ? " accent" : ""}`}
-                      >
-                        <Icon size={13} strokeWidth={1.8} />
-                        <span>{item.label}</span>
-                      </Link>
-                    );
-                  }
-                  return (
-                    <button
-                      key={item.label}
-                      type="button"
-                      className={`ent-strip-btn${item.accent ? " accent" : ""}`}
-                      onClick={() => item.action && handleStripAction(item.action)}
-                    >
-                      <Icon size={13} strokeWidth={1.8} />
-                      <span>{item.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              <span className="ent-strip-label">{group.label}</span>
-            </div>
-          ))}
-          <div className="ent-strip-meta">
-            <span className={`ent-badge ${apiOffline ? "crit" : onboardingRequired ? "warn" : "ok"}`}>
-              {apiOffline ? "API OFFLINE" : onboardingRequired ? "SETUP REQUIRED" : "LIVE API"}
-            </span>
-            <span>{session?.mode === "enterprise" ? "ENTERPRISE RBAC" : "LOCAL DEV"}</span>
-          </div>
-        </div>
-      )}
-    </header>
-  );
+      {edges.right&&<button aria-label="Next tabs" onClick={()=>tabs.current?.scrollBy({left:320,behavior:"smooth"})}><ChevronRight size={15}/></button>}
+      <button aria-label={ribbonCollapsed?"Expand ribbon":"Collapse ribbon"} aria-expanded={!ribbonCollapsed} aria-controls="kr-commands" onClick={toggleRibbon}>
+        {ribbonCollapsed?<ChevronDown size={15}/>:<ChevronUp size={15}/>}
+      </button>
+    </div>
+    {!ribbonCollapsed && <React.Suspense><RibbonContents tab={current}/></React.Suspense>}
+  </header>;
 }

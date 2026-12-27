@@ -18,12 +18,6 @@ interface TermLine {
   text: string;
 }
 
-const LOCAL_HELP = [
-  "Kriyant Ops CLI (Local Fallback — Core API WS unreachable)",
-  "Commands: help | status | gateways | connectors | incidents | kg impact <asset> | clear",
-  "Tip: Start `python run_enterprise.py` to attach a live PowerShell / Kriyant Ops WebSocket shell.",
-].join("\n");
-
 export function WebTerminalDrawer() {
   const { terminalOpen, setTerminalOpen, orgId, devRole, session } = useEnterprise();
   const [height, setHeight] = useState(290);
@@ -44,85 +38,45 @@ export function WebTerminalDrawer() {
     setLines((prev) => [...prev.slice(-600), { id, kind, text }]);
   }, []);
 
+  const allowed=!!orgId&&!!session?.permissions.some(p=>p==="terminal:exec"||p==="*");
   const connect = useCallback(() => {
-    if (wsRef.current) {
-      try {
-        wsRef.current.close();
-      } catch {
-        // ignore
-      }
-      wsRef.current = null;
+    wsRef.current?.close();
+    wsRef.current=null;
+    setLines([]); setHistory([]); setInput(""); setHistoryIdx(-1);
+    if(!allowed){
+      setWsState("fallback");
+      append("err",orgId?"Your workspace role does not allow terminal access.":"Create or select a workspace first.");
+      return;
     }
     setWsState("connecting");
-    const url = getTerminalWsUrl(orgId, devRole);
-    append("sys", `Connecting to ${url} …`);
-
-    try {
-      const ws = new WebSocket(url);
-      wsRef.current = ws;
-
-      const timer = window.setTimeout(() => {
-        if (ws.readyState !== WebSocket.OPEN) {
-          ws.close();
-        }
-      }, 3500);
-
-      ws.onopen = () => {
-        window.clearTimeout(timer);
+    const ws=new WebSocket(getTerminalWsUrl(orgId,devRole));
+    wsRef.current=ws;
+    const timer=window.setTimeout(()=>{ if(ws.readyState!==WebSocket.OPEN)ws.close(); },8000);
+    ws.onmessage=(event)=>{
+      if(wsRef.current!==ws)return;
+      const frame=JSON.parse(event.data);
+      if(frame.type==="banner"){
         setWsState("connected");
-        append(
-          "ok",
-          `Connected (${session?.mode === "enterprise" ? "Enterprise Kriyant Ops CLI" : "Local Dev Terminal"} · role=${devRole} · org=${orgId})`
-        );
-      };
-
-      ws.onmessage = (event) => {
-        const raw = typeof event.data === "string" ? event.data : "";
-        if (!raw) return;
-        try {
-          const parsed = JSON.parse(raw);
-          if (parsed?.output || parsed?.data || parsed?.text) {
-            append(parsed.stream === "stderr" ? "err" : "out", String(parsed.output ?? parsed.data ?? parsed.text));
-            return;
-          }
-          if (parsed?.type === "banner" && parsed?.message) {
-            append("sys", String(parsed.message));
-            return;
-          }
-        } catch {
-          // plain text frame
-        }
-        append("out", raw);
-      };
-
-      ws.onerror = () => {
-        window.clearTimeout(timer);
-      };
-
-      ws.onclose = () => {
-        window.clearTimeout(timer);
-        if (wsRef.current === ws) {
-          wsRef.current = null;
-          setWsState((prev) => {
-            if (prev !== "fallback") {
-              append("muted", "WebSocket closed — local Ops CLI preview active. Type `help` or click Reconnect.");
-            }
-            return "fallback";
-          });
-        }
-      };
-    } catch {
-      setWsState("fallback");
-      append("err", "Unable to open WebSocket — using local Ops CLI fallback.");
-    }
-  }, [append, devRole, orgId, session?.mode]);
-
-  useEffect(() => {
-    if (terminalOpen) {
-      if (wsState === "idle") connect();
-      setTimeout(() => inputRef.current?.focus(), 40);
-    }
-  }, [terminalOpen, wsState, connect]);
+        append("ok",frame.data);
+        append("sys","Type doctor to check the connection or help for Kriyant commands. To use the same console from your device, run python kriyant_cli.py on Windows or python3 kriyant_cli.py on macOS or Linux from your installation folder.");
+      }else if(frame.type==="clear")setLines([]);
+      else if(frame.type!=="prompt")append(frame.type==="error"?"err":"out",String(frame.data??""));
+    };
+    ws.onclose=()=>{
+      clearTimeout(timer);
+      if(wsRef.current===ws){
+        wsRef.current=null;
+        setWsState("fallback");
+        append("err","Disconnected. Check your session and workspace permissions, then reconnect.");
+      }
+    };
+  },[allowed,append,orgId,devRole]);
+  useEffect(()=>{
+    if(!terminalOpen)return;
+    connect();
+    return ()=>{const ws=wsRef.current;wsRef.current=null;ws?.close();};
+  },[terminalOpen,connect]);
+  useEffect(()=>{if(wsState==="connected")inputRef.current?.focus();},[wsState]);
 
   useEffect(() => {
     if (bodyRef.current) {
@@ -159,22 +113,6 @@ export function WebTerminalDrawer() {
     };
   }, []);
 
-  function runFallbackCommand(cmd: string) {
-    const trimmed = cmd.trim();
-    const lower = trimmed.toLowerCase();
-    if (lower === "clear") {
-      setLines([]);
-      return;
-    }
-    if (lower === "help") {
-      append("sys", LOCAL_HELP);
-    } else if (lower === "status") {
-      append("err", `Core API WebSocket is unreachable (org=${orgId || "none"}, role=${devRole}). Start run_enterprise.py and click Reconnect.`);
-    } else {
-      append("muted", `Offline — cannot execute '${trimmed}' without a live backend WebSocket connection.`);
-    }
-  }
-
   function sendCommand(raw: string) {
     if (!raw.trim()) return;
     append("cmd", `${session?.mode === "enterprise" ? "kriyant>" : "$"} ${raw}`);
@@ -184,7 +122,7 @@ export function WebTerminalDrawer() {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(`${raw}\n`);
     } else {
-      runFallbackCommand(raw);
+      append("err","Reconnect before sending commands.");
     }
     setInput("");
   }
@@ -233,16 +171,16 @@ export function WebTerminalDrawer() {
             ? "WS LIVE"
             : wsState === "connecting"
             ? "CONNECTING"
-            : "LOCAL FALLBACK"}
+            : "DISCONNECTED"}
         </span>
         <span className="ent-term-meta">
-          {orgId} · {devRole}
+          {orgId} · {session?.role}
         </span>
 
         <div className="ent-term-actions">
-          <button type="button" className="ent-term-btn" onClick={sendInterrupt} title="Send Ctrl+C interrupt">
+          {session?.mode==="local_dev"&&<button type="button" className="ent-term-btn" onClick={sendInterrupt} title="Send Ctrl+C interrupt">
             <Square size={10} /> Ctrl+C
-          </button>
+          </button>}
           <button type="button" className="ent-term-btn" onClick={copyOutput} title="Copy output">
             <Copy size={11} /> Copy
           </button>
@@ -279,7 +217,7 @@ export function WebTerminalDrawer() {
         }}
       >
         <span className="ent-term-prompt">{session?.mode === "enterprise" ? "kriyant>" : "ps>"}</span>
-        <input
+        <input disabled={wsState!=="connected"}
           ref={inputRef}
           className="ent-term-input"
           value={input}
@@ -306,7 +244,7 @@ export function WebTerminalDrawer() {
               sendInterrupt();
             }
           }}
-          placeholder="Type command (help, status, gateways, kg impact M-12, clear)…"
+          placeholder="Type help for commands"
           autoComplete="off"
           spellCheck={false}
           aria-label="Terminal command input"
