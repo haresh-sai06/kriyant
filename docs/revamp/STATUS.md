@@ -1,5 +1,19 @@
 # Spatial revamp status
 
+## Phase 18 — Final walkthrough, rollback and team handoff
+
+**Result: COMPLETE (Handoff Ready, Conditional Go for Opt-In Preview / No-Go for Default-ON Deploy).** Produced `docs/revamp/RELEASE-REVIEW.md`, `docs/revamp/DEMO.md`, and `docs/revamp/DECISIONS.md`. Verified full `npx tsc --noEmit`, all `210/210` frontend unit tests, and full production `npm run build`. Classic paths remain default OFF; all 30 altered shared files have exact reversal procedures; Shyam and Operations owner review checklists and honest unrun live-environment gates are documented.
+
+| Gate | State | Why |
+| --- | --- | --- |
+| Altered shared files, owners & zero-data-loss rollback documented | PASS | All 30 shared files since `2b939ab` listed in `RELEASE-REVIEW.md` with instant `/?spatial=0` and full code reversal steps |
+| 180-second demo runbook with typed fallback & store honesty | PASS (doc) | `DEMO.md` allocates 0–25s, 25–55s, 55–85s, 85–115s, 115–150s, 150–180s with typed fallback, static evidence, and store-switch announcement |
+| Verified capability table & unresolved gap contract | PASS | `RELEASE-REVIEW.md` separates illustrated, simulated, fixture-tested, locally verified, and hardware-verified (none), plus fictional-ID API example |
+| Shyam & Operations owner checklists + plain-language decision log | PASS | Both checklists in `RELEASE-REVIEW.md`; 9-point plain-language log in `DECISIONS.md` |
+| Full verification (`tsc --noEmit`, 210 unit tests, `npm run build`) | PASS | Verified via `/tmp/verify-phase.sh 1` with zero protected-file modifications |
+| Live signed-in browser demo rehearsal & hardware verification | NOT RUN | Headless sandbox; documented honestly as pre-deploy prerequisite in `RELEASE-REVIEW.md` and `DEMO.md` |
+
+
 ## Phase 17 — Stress-test the interface, languages and performance
 
 **Result: PARTIAL.** Created `docs/revamp/QA.md` and the isolated regression harness (`qaStress.ts`, `qaStress.test.ts`). Exercised the coverage matrix, keyboard/a11y invariants, all 23 languages in `languages.ts` (including Tamil, RTL Perso-Arabic `ur-IN`/`ks-IN`/`sd-IN`, fallback voices, missing provider, and numeric precision), 10-cycle lifecycle cleanup, all 12 fault-injection scenarios, and disposable backend/service pytest suites (`backend`, `agent_service`, `edge_gateway`, `machine_simulator`). Zero phase-authored regressions or P0 defects found. Live Chromium GPU profiling, live Sarvam provider calls, and `psutil` IT-host discovery remain honestly recorded as unrun/skipped/pre-existing.
