@@ -3,6 +3,9 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEnterprise } from "@/components/chrome/EnterpriseProvider";
+import { InspectionRegion } from "@/components/spatial/InspectionSlot";
+import { ARCHETYPE_CONTROLS, opsSignals } from "@/lib/spatial/inspect";
 import {
   getOpsContext,
   getOpsDossier,
@@ -21,6 +24,7 @@ import {
   rangeBounds,
   safeReturn,
   schematicKind,
+  toPlot,
   type MachineTab,
   type RangePreset,
 } from "@/lib/ops/machine";
@@ -35,7 +39,50 @@ import styles from "./ops.module.css";
 
 const RANGES: RangePreset[] = ["15m", "1h", "8h", "custom"];
 
+function SensorSection({
+  signals,
+  selectedSignalId,
+  advisories,
+  assetId,
+  back,
+  onSelect,
+}: {
+  signals: OpsDossier["asset"]["signals"];
+  selectedSignalId: string | null;
+  advisories: OpsDossier["predictions"]["live"];
+  assetId: string;
+  back: string;
+  onSelect: (signalId: string) => void;
+}) {
+  return (
+    <section aria-label="Sensors">
+      <h3>Sensors</h3>
+      <ul className={styles.hotspots}>
+        {signals.map((item) => (
+          <li key={item.signalId}>
+            <button type="button" aria-pressed={item.signalId === selectedSignalId} onClick={() => onSelect(item.signalId)}>
+              {item.code} · {item.value ?? "no value"} {item.unit} · {item.status}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <h3>Active advisories</h3>
+      {advisories.length === 0 && <p className={styles.note}>No valid near-term advisory on this machine.</p>}
+      <ul>
+        {advisories.map((item) => (
+          <li key={item.predictionId}>
+            <Link href={`/ops/predictions?prediction=${encodeURIComponent(item.predictionId)}&asset=${encodeURIComponent(assetId)}&return=${encodeURIComponent(machineHref(assetId, { tab: "intelligence", signal: item.signalId, return: back }))}`}>
+              {item.reasonText || item.reasonCode}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function MachineDesk({ assetId }: { assetId: string }) {
+  const { language } = useEnterprise();
   const params = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -139,6 +186,50 @@ export function MachineDesk({ assetId }: { assetId: string }) {
     return () => controller.abort();
   }, [assetId, persona.subject, selected?.signalId, windowQuery?.from, windowQuery?.to, follow && dossier?.asset.serverTime]);
 
+  const opsInput = useMemo(() => {
+    if (!dossier) return null;
+    const classToken = dossier.machineClass?.trim() ?? "";
+    const archetypeTrusted = ARCHETYPE_CONTROLS.some((token) => token === classToken);
+    const plot = toPlot(series?.series[0]?.points ?? []);
+    return {
+      surface: "ops-machine" as const,
+      industry: null,
+      industrySource: "absent" as const,
+      assetName: dossier.asset.code,
+      language,
+      labels: {},
+      lineId: dossier.asset.lineId,
+      lineLabel: dossier.asset.lineId,
+      equipmentId: assetId,
+      equipmentName: dossier.asset.code,
+      equipmentCode: dossier.asset.code,
+      signals: opsSignals({
+        signals: signals,
+        points: plot.map((point) => ({ t: point.t, value: point.value })),
+        selectedId: signalId,
+      }),
+      bindings: dossier.components.flatMap((component) => (
+        component.componentId && component.signalId
+          ? [{ partId: component.componentId, signalId: component.signalId, verified: true as const }]
+          : []
+      )),
+      assembly: null,
+      geometry: null,
+      geometryReviewed: false,
+      archetype: archetypeTrusted ? classToken : null,
+      archetypeTrusted,
+      webgl: false,
+      groups: null,
+      window: windowQuery,
+      canUpload: false,
+      canSynthesize: false,
+      fetchMode: offline ? "OFFLINE" as const : "LIVE" as const,
+      controlledSignal: true,
+      selectedSignalId: signalId,
+      candidate: null,
+    };
+  }, [dossier, series, language, assetId, signals, signalId, windowQuery, offline]);
+
   if (!assetId) {
     return <ErrorState title="Machine id is missing">Open a machine from the line.</ErrorState>;
   }
@@ -199,9 +290,9 @@ export function MachineDesk({ assetId }: { assetId: string }) {
               </button>
             ))}
           </div>
-          {(tab === "overview" || tab === "telemetry") && (
-            <div className={tab === "overview" ? styles.machineSplit : styles.stack}>
-              {tab === "overview" && (
+          {tab === "overview" && (
+            <InspectionRegion input={opsInput} onSelectSignal={(id) => replaceQuery({ signal: id })}>
+              <div className={styles.machineSplit}>
                 <MachineSchematic
                   kind={schematicKind(dossier.machineClass)}
                   selectedId={selected?.signalId ?? null}
@@ -212,30 +303,27 @@ export function MachineDesk({ assetId }: { assetId: string }) {
                     componentId: dossier.components.find((component) => component.signalId === item.signalId)?.componentId ?? null,
                   }))}
                 />
-              )}
-              <section aria-label="Sensors">
-                <h3>Sensors</h3>
-                <ul className={styles.hotspots}>
-                  {signals.map((item) => (
-                    <li key={item.signalId}>
-                      <button type="button" aria-pressed={item.signalId === selected?.signalId} onClick={() => replaceQuery({ signal: item.signalId })}>
-                        {item.code} · {item.value ?? "no value"} {item.unit} · {item.status}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                <h3>Active advisories</h3>
-                {dossier.predictions.live.length === 0 && <p className={styles.note}>No valid near-term advisory on this machine.</p>}
-                <ul>
-                  {dossier.predictions.live.map((item) => (
-                    <li key={item.predictionId}>
-                      <Link href={`/ops/predictions?prediction=${encodeURIComponent(item.predictionId)}&asset=${encodeURIComponent(assetId)}&return=${encodeURIComponent(machineHref(assetId, { tab: "intelligence", signal: item.signalId, return: back }))}`}>
-                        {item.reasonText || item.reasonCode}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </section>
+                <SensorSection
+                  signals={signals}
+                  selectedSignalId={selected?.signalId ?? null}
+                  advisories={dossier.predictions.live}
+                  assetId={assetId}
+                  back={back}
+                  onSelect={(id) => replaceQuery({ signal: id })}
+                />
+              </div>
+            </InspectionRegion>
+          )}
+          {tab === "telemetry" && (
+            <div className={styles.stack}>
+              <SensorSection
+                signals={signals}
+                selectedSignalId={selected?.signalId ?? null}
+                advisories={dossier.predictions.live}
+                assetId={assetId}
+                back={back}
+                onSelect={(id) => replaceQuery({ signal: id })}
+              />
             </div>
           )}
           {(tab === "overview" || tab === "telemetry") && selected && (

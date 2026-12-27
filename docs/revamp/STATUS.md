@@ -1,5 +1,90 @@
 # Spatial revamp status
 
+## Phase 09 — Deep machine inspection and adaptive industry views
+
+**Result: PARTIAL.** The opt-in inspection, the explosion contract, and the industry vocabulary are in the tree. Isolated tests, `tsc --noEmit`, and `npm run build` passed. Classic stays the default. Live records do not explode, because no authored part hierarchy is on those payloads (G29). No signed-in session was opened, no account was created, and no synthesize, upload, or simulator call was made. Those acceptance clicks stay open.
+
+| Gate | State | Why |
+| --- | --- | --- |
+| Assembled, Transparent, and Exploded | PASS as unit. Live Exploded stays off | Exploded requires a reviewed hierarchy, local transform, separation, anchor, rest pose, and no cycle. Family recipes and `geometry_spec` do not qualify (G29). Assembled and Transparent stay available. A trusted archetype name does not create a position |
+| Slider, keyboard steps, and reset | PASS as unit | Steps are integers 0–10. Step 0 copies the rest pose. A child move does not rewrite the parent. Reset uses `resetExplosion`. The Three.js `Object3D` oracle matches a parent yaw of π/2 within 1e-6 |
+| Chart, signal row, and part agree | PASS as unit | `selectSignal`, `selectCursor`, and `selectPart` share one verified binding. Back clears the part, then the signal, and keeps the time window. Chart points are buttons only when the inspector is given `onPickPoint` |
+| Machine change during a load | PASS as unit | `openLoad` / `acceptLoad` drop a stale generation. The view captures the generation before the scene import and disposes on cleanup. The camera is placed once and `update` does not move it |
+| Unknown geometry and unconfirmed shape | PASS as unit | A shape that fails the existing schema is not installed. A reviewed model is not replaced by an unconfirmed candidate, even when the person accepts it. Nothing is drawn from an unreviewed spec |
+| WebGL unavailable | PASS as plan and fixture. App canvas NOT RUN | `webgl: false` chooses the flat stage and keeps the signal list. The view probes a canvas only after it has mounted. This session did not open the signed-in WebGL canvas |
+| IT host | PASS as unit and fixture | Session industry `it` says Environment, Cluster, Host, and Utilization. An asset named “Hydraulic press” stays IT. Host position stays null. Exploded stays off. No rack is drawn without metadata |
+| Empty signal list | PASS | The sentence is “No signals are on this record.” |
+| No upload or regeneration without a person | PASS as unit and source scan | A mount is not a gesture. `beginUpload(false)` stays idle. The effect region has no `fetch`, `FormData`, `getUserMedia`, or `setInterval`. `inspectionWrites()` is empty. Studio and Operations do not offer synthesize |
+| Classic path and one scene | PASS as code | `shouldMountInspection` is false for classic, `/factory`, and `/ops/machines`. The slot imports `InspectionView` only after `if (!enabled)`, then unmounts the classic children. Overview Press, the Operations history tab, and `simulate` stay |
+| Layout | PASS on the static fixture | 1440×900 and 1280×720 keep the model on the left and the evidence on the right. 768×1024 and 390×844 show the signal before the illustration controls. 720×450 stands in for a 1440×900 layout at 200% zoom. It is not a Chrome zoom setting. Ribbon height is still unmeasured (G15) |
+| Isolated tests | PASS | 153 passed, 0 failed, from `frontend`. 9 are inspection tests. The previous spatial, ops, and language tests still pass |
+| Typecheck | PASS | `./node_modules/.bin/tsc --noEmit` from `frontend`, exit 0 |
+| Production build | PASS | `npm run build` from `frontend`, exit 0. Compiled successfully. 29 static pages. `/machine-twin` first-load JS 343 kB. `/machine` first-load JS 231 kB. `/ops/machines/[id]` first-load JS 147 kB. `/ops/machines` first-load JS 129 kB |
+| Protected paths | PASS | No phase-authored diff under backend, workers, edge, contracts, db, `frontend/package.json`, `frontend/package-lock.json`, `layout.tsx`, `EnterpriseShell.tsx`, or `twinApi.ts` |
+| Signed-in select, reset, mid-load change, and WebGL | NOT RUN | `SessionGate` still requires an account. This phase did not create one and did not call live twin, studio, or operations APIs |
+
+### Commit and files
+
+- Starting commit: `4e91fe98a33d6a16415d5a19c4faa8e8b32bc350` (Phase 08). The Phase 08 section below was written when that commit was still uncommitted and still names `21b8f68` as its starting point
+- HEAD at handoff: `4e91fe98a33d6a16415d5a19c4faa8e8b32bc350`. This phase did not commit or push
+- Branch: `main`
+- Working tree was clean at the start
+
+New files:
+
+- `frontend/src/lib/spatial/inspect.ts` — inspection decisions. No fetch and no Three.js
+- `frontend/src/lib/spatial/inspect.test.ts` — `node:test`, including a `THREE.Object3D` oracle
+- `frontend/src/lib/spatial/useInspectionPreview.tsx` — reads the existing session flag on `/machine-twin`, `/machine`, and `/ops/machines/{id}`. Renders nothing
+- `frontend/src/components/spatial/InspectionSlot.tsx` — loads the view only when preview is on, then unmounts the classic region
+- `frontend/src/components/spatial/InspectionView.tsx` — signal, evidence, and illustration. Upload and generate run from their buttons
+- `frontend/src/components/spatial/inspectionScene.ts` — one camera, local poses from `inspect.ts`. Loaded only after the view mounts
+- `docs/revamp/evidence/phase-09/fixture.json` — illustration poses, IT host, empty signals, refused gesture, and empty writes
+- `docs/revamp/evidence/phase-09/assembled.html`, `exploded.html`, and `states.html` — static pages of that fixture
+- `docs/revamp/evidence/phase-09/assembled-1440x900.png`, `assembled-1280x720.png`, `assembled-768x1024.png`, `assembled-390x844.png`, `assembled-720x450-200pct-layout.png`, `exploded-1440x900.png`, `states-1440x900.png`
+
+Integration edits:
+
+- `frontend/src/app/machine-twin/page.tsx` — `InspectionRegion` wraps the detail stack only. The fleet list, `SimulatorPanel`, and the one `TwinSynthesizer` stay. Industry comes from `enterpriseIndustry(activeOrg?.industry)`. `geometryReviewed` is false. Assembly is null. The page does not read `machine.archetype` or `machine.industry`
+- `frontend/src/components/ops/MachineDesk.tsx` — the region wraps the overview schematic and its sensor list. The telemetry tab, range buttons, history tab, and the existing series fetch stay. Industry is absent. Upload and synthesize are off. A component binding is verified only when both ids exist
+- `frontend/src/components/KriyantWorkspace.tsx` — the region wraps the machine-view `Press` only. Overview `Press`, `History`, and `simulate` stay. Industry is the fleet asset’s industry field, or absent
+- `frontend/src/components/spatial/EvidenceInspector.tsx` — chart points and history times can be selected when the caller passes `onPickPoint`. Defaults keep the factory inspector as it was
+- `frontend/src/components/spatial/spatial.module.css` — 3fr/2fr from 1100 px, one column below that, selection distinct from the warning stroke. No new stacking above 2
+- `docs/revamp/PREVIEW.md`, `docs/revamp/GAPS.md` — Phase 09 behavior, G28, and G29
+
+`layout.tsx`, `EnterpriseShell.tsx`, `factory/page.tsx`, and `twinApi.ts` were not edited. `/ops/machines` is not wrapped, so `PlantBoard` stays the only list poller.
+
+Protected paths with phase-authored changes: none.
+
+### Routes and contracts
+
+No route was added or renamed. Preview entry remains `?spatial=1` on the existing URLs. Classic remains the default.
+
+Inspection does not add a poll. `/machine-twin` still uses its existing `fetchMachines` and `fetchMachineDetail`. Operations still uses the dossier interval and the series fetch in `MachineDesk`. Studio still polls `/api/workspace` every 6 seconds. The view change does not call `simulate`, synthesize, or upload.
+
+Enterprise signals from live telemetry keep a null unit and a null sample time, because those client times are sliced. Stored signal units are kept only when the record has a non-empty unit. Studio uses `approved_limits` label and unit, and `recorded_at`. Operations uses the dossier unit, `observedAt`, and series points for the URL signal only.
+
+A factory mesh is not an inspection record. `fetchBlastRadius` is not used. Ops component ids are not treated as 3D transforms. `identifiesSameScope` is not used to join them.
+
+### Tests and commands
+
+Environment: Node v24, repo `/tmp/kriyant-spatial`, `TMPDIR=/tmp`, `NPM_CONFIG_CACHE=/tmp/npm-cache`. No production database and no signed-in session. Backend pytest was not run. No live twin, studio, or operations request was sent.
+
+| Command | Result |
+| --- | --- |
+| `node --experimental-strip-types --test src/lib/spatial/inspect.test.ts src/lib/spatial/*.test.ts src/lib/ops/*.test.ts src/lib/languages.test.ts` from `frontend` | Exit 0. 153 passed, 0 failed |
+| `./node_modules/.bin/tsc --noEmit` from `frontend` | Exit 0 |
+| `npm run build` from `frontend` | Exit 0. Compiled successfully. 29 static pages. `/machine-twin` first-load JS 343 kB. `/ops/machines/[id]` first-load JS 147 kB |
+
+Headless Chrome wrote the fixture PNGs above. They are static pages, not `/machine-twin`, `/machine`, or `/ops/machines/{id}`.
+
+### Rollback
+
+Turn preview off with `?spatial=0` or by removing `kriyant.spatial.preview` from session storage. Remove `inspect.ts`, `inspect.test.ts`, `useInspectionPreview.tsx`, `InspectionSlot.tsx`, `InspectionView.tsx`, and `inspectionScene.ts`, and restore the five integration files listed above. No server data is written by the switch.
+
+### Next dependency
+
+Phase 10 — Make forecasts understandable and defensible. Not started. Exploded inspection on a live record waits on an authored part hierarchy (G29). Ribbon height is still G15.
+
 ## Phase 08 — Redesign Home, onboarding and connections
 
 **Result: PARTIAL.** The opt-in home stage, the connection labels, and the decision tests are in the tree. Isolated tests, `tsc --noEmit`, and `npm run build` passed. Classic stays the default. An empty fixture workspace draws zero equipment cards. The same connect JSON is used by the preview decision and by the classic Connect control. No signed-in session was opened, no account was created, and the live discover, connect, and onboard handlers were not called. Those acceptance clicks stay open.

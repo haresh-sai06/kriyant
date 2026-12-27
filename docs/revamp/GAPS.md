@@ -241,6 +241,28 @@ Phase 03 draws the preview floor from `fetchMachines` and `fetchKnowledgeGraph`.
 - **Phase 08:** Discovery cards say “Sample time is not on this record.” “No recent data” requires a finite `ts` and `fresh === false`. `cardsFromWorkspace` passes `classSource: "unavailable"` and no declared class, so the live silhouette stays generic. A caller can still pass `classSource: "declared"`. The home adapter does not.
 - **Acceptance:** Do not invent a timestamp or a class. Do not read `MachineAsset.archetype` (G22) or the connect-time `"machine"` / `"server"` value as a reviewed family.
 
+### G28. The organisation client fills a missing industry
+
+- **Need:** Inspection must not treat a client default as proof of the organisation’s industry, and must not read industry from an asset name.
+- **Request:** `GET /v1/enterprise/session` or the organisation record should omit `industry` when the server has none, and should return `it` only when that is the stored industry.
+- **Response:** `normalizeOrg` sets `industry` to `String(raw.industry ?? "manufacturing")` in `frontend/src/lib/enterpriseApi.ts`. `normalizeMachine` sets a missing industry to `"automotive"` and a missing archetype to a press. The Operations dossier has no organisation industry. Studio `Asset.industry` is a field on the fleet record.
+- **Owner:** enterprise session and organisation payload. The session read uses the signed-in enterprise client. This phase did not call it.
+- **Provenance:** code in this checkout. No organisation was queried.
+- **Failure:** A blank industry would be shown as manufacturing, or an asset named “Hydraulic press” would be given a machine vocabulary in an IT organisation.
+- **Phase 09:** `enterpriseIndustry("manufacturing")` is labeled `client-default`. `"it"` is usable. An empty value is absent. Inspection does not read `MachineAsset.industry` or `MachineAsset.archetype`. Operations leaves industry absent. Studio uses only the fleet asset’s industry field.
+- **Acceptance:** Do not infer industry from the asset name. Do not treat the manufacturing fill-in as a server value until the payload distinguishes “missing” from “manufacturing”.
+
+### G29. No authored part hierarchy on a live geometry
+
+- **Need:** Exploded inspection needs a parent, a local transform, a separation direction, an anchor, a rest pose, and reviewed provenance for every part.
+- **Request:** a reviewed assembly document on the twin, the studio asset, or the operations dossier. `geometry_spec` would need those fields, or a separate assembly resource.
+- **Response:** `GeometrySpec` is a flat list of primitives and sensor pins. `DynamicMeshBuilder` does not parent them. Family recipes in `hero.ts` are silhouettes, not explosion hierarchies. Operations `components` are `{componentId, signalId}` with no transform. None of these records carry `reviewed` on the shape.
+- **Owner:** enterprise twin payload for `/machine-twin`, studio asset payload for `/machine`, and the operations dossier for `/ops/machines/{id}`. Permissions stay `twins:read` or the existing studio and operations reads. `twins:write` is the existing synthesize permission and does not create this hierarchy.
+- **Provenance:** code in this checkout. No model was generated and no file was uploaded.
+- **Failure:** Enabling Exploded from a valid `geometry_spec`, a family name, or a component id would move boxes that were never authored, or would replace a reviewed model with an unconfirmed one.
+- **Phase 09:** Live pages pass `assembly: null` and `geometryReviewed: false`. Exploded stays disabled there. `illustrativeAssembly` is used by the unit test and `docs/revamp/evidence/phase-09/fixture.json` only. The pages do not import it. An unconfirmed candidate does not replace a reviewed shape.
+- **Acceptance:** Exploded stays off until a caller passes a hierarchy that `readAssembly` accepts. Do not draw an unreviewed spec. Do not generate or upload a model without a person using the existing control.
+
 ## Not gaps
 
 - Live connect, rules, pause, and members exist under `/v1/enterprise/live` and are what home calls.

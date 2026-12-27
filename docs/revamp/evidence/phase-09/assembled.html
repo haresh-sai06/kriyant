@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Inspection fixture, assembled</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; background: #F5F7F6; color: #10272A; font: 16px/1.45 "Noto Sans", system-ui, sans-serif; }
+  main { padding: 16px 24px 24px; display: grid; gap: 8px; }
+  h1 { font-size: 1.25rem; margin: 0; }
+  p, h2 { margin: 0; }
+  .banner { color: #006E65; font-size: 0.875rem; }
+  .kicker { letter-spacing: 0.04em; text-transform: uppercase; font-size: 0.75rem; color: #006E65; }
+  .muted { color: #535E65; }
+  .grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+  .model { grid-column: 1; grid-row: 1; display: grid; gap: 8px; }
+  .evidence { grid-column: 2; grid-row: 1; display: grid; gap: 8px; }
+  .bar, .crumbs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button, .radio { border: 1px solid #CCD0CE; background: #fff; color: inherit; font: inherit; padding: 8px; }
+  button[aria-checked="true"], .radio[aria-checked="true"] { outline: 2px solid #006E65; outline-offset: 2px; }
+  button:disabled { opacity: 0.55; }
+  .stage { position: relative; min-height: 280px; background: #fff; border: 1px solid #CCD0CE; }
+  .part { position: absolute; max-width: 140px; padding: 8px; border: 1px solid #CCD0CE; background: #fff; }
+  .part[data-selected="true"] { outline: 2px solid #006E65; outline-offset: 2px; }
+  svg { width: 100%; height: 88px; background: #fff; border: 1px solid #CCD0CE; }
+  .line { fill: none; stroke: #006E65; stroke-width: 2; }
+  .point { fill: #fff; stroke: #006E65; stroke-width: 2; }
+  .cursor { fill: #006E65; stroke: #10272A; stroke-width: 2; }
+  .num { font-variant-numeric: tabular-nums; }
+  @media (max-width: 1099px) {
+    main { padding-left: 16px; padding-right: 16px; }
+    .grid { grid-template-columns: minmax(0, 1fr); }
+    .evidence { grid-column: 1; grid-row: 1; }
+    .model { grid-column: 1; grid-row: 2; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <p class="banner">Fixture. Not the signed-in app. No request was sent. No file was uploaded.</p>
+  <p class="kicker">Inspection</p>
+  <h1>Illustration. This is a visualization, not a measured machine or a camera view.</h1>
+  <p class="muted">Industry is the fleet asset's industry field (automotive), not the asset name.</p>
+  <nav class="crumbs" aria-label="Selection">
+    <span>Line A</span><span>Illustration press</span><span aria-current="page">Ram</span>
+  </nav>
+  <div class="grid">
+    <section class="evidence" aria-label="Evidence">
+      <div class="bar" role="radiogroup" aria-label="Reading">
+        <button type="button" class="radio" role="radio" aria-checked="true">Body vibration</button>
+      </div>
+      <p class="num">Body vibration: 6.5 mm/s <span class="muted">· 2026-06-15T12:05:00.000Z</span></p>
+      <svg viewBox="0 0 320 88" role="img" aria-label="Recorded points for the selected signal">
+        <polyline class="line" points="8,64 304,24" />
+        <circle class="point" cx="8" cy="64" r="3.5" />
+        <circle class="cursor" cx="304" cy="24" r="5" />
+      </svg>
+      <p class="muted">Chart cursor, signal row, and Ram agree. The window stays 2026-06-15T12:00:00.000Z to 2026-06-15T12:10:00.000Z.</p>
+    </section>
+    <section class="model" aria-label="Illustration">
+      <div class="bar" role="radiogroup" aria-label="Illustration">
+        <button type="button" role="radio" aria-checked="true">Assembled</button>
+        <button type="button" role="radio" aria-checked="false">Transparent</button>
+        <button type="button" role="radio" aria-checked="false">Exploded</button>
+      </div>
+      <p class="muted">Exploded moves authored parts along their separation axes. The press archetype name does not create a position.</p>
+      <label>Separation <input type="range" min="0" max="10" value="0" disabled /></label>
+      <button type="button">Reset pose</button>
+      <div class="stage">
+        <span class="part" style="left: calc(50% + 0px); bottom: calc(16% + 0px);">Frame</span>
+        <span class="part" data-selected="true" style="left: calc(50% + 0px); bottom: calc(16% + 57.6px);">Ram</span>
+      </div>
+      <p class="muted">Frame and Ram. Source spatial-illustration, revision 1, reviewed. Boxes are not measured sizes. Step 0 matches the rest pose.</p>
+    </section>
+  </div>
+</main>
+</body>
+</html>

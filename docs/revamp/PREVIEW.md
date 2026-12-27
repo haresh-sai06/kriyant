@@ -121,6 +121,20 @@ After a successful connect, the next workspace read opens an asset only when a r
 
 Returning workspaces link to `/?view=rules`, `/?view=incidents`, `/handover`, and `/overview`. Those links do not write.
 
+## Phase 09 inspection
+
+The same session flag also covers `/machine-twin`, `/machine`, and `/ops/machines/{id}`. `/ops/machines`, `/factory`, and `/overview` stay out of this inspection. The flag is still off until `?spatial=1` or a stored `"1"`.
+
+On those three routes, preview replaces one region: the twin detail stack, the machine-view press, or the operations overview schematic and its sensor list. The fleet list, the simulator, the single twin synthesizer, the studio history, the studio simulator buttons, the operations history tab, and the operations series fetch stay mounted. While the inspection chunk loads, the classic region is still the one on screen. After the chunk loads, that region unmounts so two scenes of the same machine are not active.
+
+Assembled and Transparent are always available. Exploded is available only for an authored hierarchy. Live payloads do not have one (G29), so Exploded stays off there. The evidence fixture uses an illustration labeled as a visualization. It is not a measured machine and not a camera view.
+
+IT vocabulary is used only when the session industry is `it`, or when a studio asset’s industry field is `it`. The asset name is ignored. A missing enterprise industry that the client fills as manufacturing is labeled as that fill-in (G28). CPU and memory keep the unit and the timestamp that are already on the sample.
+
+Generate illustration and image upload appear only where `twins:write` or `*` is on the session, and only after a click. Operations and Studio do not offer them. Choosing a file stores its name in the page and does not send the bytes. A returned shape is checked against the existing geometry schema and does not replace a reviewed model while it is unconfirmed.
+
 ## Rollback
 
 Remove `frontend/src/components/spatial/`, `frontend/src/lib/spatial/preview.ts`, `frontend/src/lib/spatial/usePreview.tsx`, `frontend/src/lib/spatial/preview.test.ts`, `frontend/src/lib/spatial/floor.ts`, `frontend/src/lib/spatial/floor.test.ts`, `frontend/src/lib/spatial/hero.ts`, `frontend/src/lib/spatial/hero.test.ts`, `frontend/src/lib/spatial/focus.ts`, `frontend/src/lib/spatial/focus.test.ts`, `frontend/src/lib/spatial/voice.ts`, `frontend/src/lib/spatial/voice.test.ts`, `frontend/src/lib/spatial/survey.ts`, `frontend/src/lib/spatial/survey.test.ts`, `frontend/src/lib/spatial/home.ts`, `frontend/src/lib/spatial/home.test.ts`, and `frontend/src/lib/spatial/useHomePreview.tsx`. Restore `frontend/src/app/factory/page.tsx`, `frontend/src/app/page.tsx`, `frontend/src/app/organisation/page.tsx`, `frontend/src/app/integrations/page.tsx`, `frontend/src/app/ops/onboard/page.tsx`, `frontend/src/app/ops/onboard/[connectionId]/page.tsx`, `frontend/src/app/ops/connections/page.tsx`, `frontend/src/app/ops/connections/[id]/page.tsx`, `frontend/src/components/Session.tsx`, and `frontend/tsconfig.json`. The session flag can be removed by signing out or by setting `spatial=0`. No server data is written by the switch, the floor, the line stage, the evidence sheet, a factory question, or the home label. Home preview writes only when Continue, Discover assets, or Connect selected is used, and those calls are the existing enterprise handlers.
+
+Phase 09 also adds `frontend/src/lib/spatial/inspect.ts`, `frontend/src/lib/spatial/inspect.test.ts`, `frontend/src/lib/spatial/useInspectionPreview.tsx`, `frontend/src/components/spatial/InspectionSlot.tsx`, `frontend/src/components/spatial/InspectionView.tsx`, and `frontend/src/components/spatial/inspectionScene.ts`. Restoring `frontend/src/app/machine-twin/page.tsx`, `frontend/src/components/KriyantWorkspace.tsx`, and `frontend/src/components/ops/MachineDesk.tsx` removes the mount. The inspection view does not upload, synthesize, or simulate by itself.

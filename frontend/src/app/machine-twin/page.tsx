@@ -6,6 +6,9 @@ import { Activity, Cpu, Link2, Sparkles } from "lucide-react";
 import TelemetryChart from "@/components/twins/TelemetryChart";
 import SimulatorPanel from "@/components/twins/SimulatorPanel";
 import TwinSynthesizer from "@/components/twins/TwinSynthesizer";
+import { useEnterprise } from "@/components/chrome/EnterpriseProvider";
+import { InspectionRegion } from "@/components/spatial/InspectionSlot";
+import { enterpriseIndustry, signalsFromEnterprise } from "@/lib/spatial/inspect";
 import {
   fetchMachineDetail,
   fetchMachines,
@@ -19,6 +22,7 @@ import {
 import styles from "@/components/twins/twins.module.css";
 
 export default function MachineTwinPage() {
+  const { language, activeOrg, session } = useEnterprise();
   const [machines, setMachines] = useState<MachineAsset[]>([]);
   const [source, setSource] = useState<DataSourceMode>("LIVE");
   const [loading, setLoading] = useState(true);
@@ -87,6 +91,42 @@ export default function MachineTwinPage() {
     }
     return selected.signals;
   }, [selected, liveTelemetry]);
+
+  const industry = enterpriseIndustry(activeOrg?.industry);
+  const canWrite = Boolean(session?.permissions.includes("twins:write") || session?.permissions.includes("*"));
+  const inspectionInput = useMemo(() => {
+    if (!selected) return null;
+    return {
+      surface: "machine-twin" as const,
+      industry: industry.industry,
+      industrySource: industry.source,
+      assetName: selected.name,
+      language,
+      labels: {},
+      lineId: selected.line || selected.site || selected.id,
+      lineLabel: [selected.site, selected.department, selected.line].filter(Boolean).join(" · "),
+      equipmentId: selected.id,
+      equipmentName: selected.name,
+      equipmentCode: selected.code,
+      signals: signalsFromEnterprise({
+        telemetry: liveTelemetry,
+        stored: selected.signals.map((signal) => ({ name: signal.name, value: signal.value, unit: signal.unit })),
+      }),
+      bindings: [],
+      assembly: null,
+      geometry: selected.geometrySpec ?? null,
+      geometryReviewed: false,
+      archetype: null,
+      archetypeTrusted: false,
+      webgl: false,
+      groups: null,
+      window: null,
+      canUpload: canWrite,
+      canSynthesize: canWrite,
+      fetchMode: source === "LIVE" ? "LIVE" as const : "OFFLINE" as const,
+      candidate: null,
+    };
+  }, [selected, liveTelemetry, industry.industry, industry.source, language, canWrite, source]);
 
   const handleFaultApplied = (_fault: FaultType, message: string) => {
     setBanner(message);
@@ -197,6 +237,7 @@ export default function MachineTwinPage() {
               </div>
             </aside>
 
+            <InspectionRegion input={inspectionInput} onSynthesize={() => setSynthOpen(true)}>
             <div className={styles.stack}>
               <div className={styles.panel}>
                 <div className={styles.panelHead}>
@@ -263,6 +304,7 @@ export default function MachineTwinPage() {
                 </div>
               </div>
             </div>
+            </InspectionRegion>
           </div>
         </>
       ) : null}
