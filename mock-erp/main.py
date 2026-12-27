@@ -1,17 +1,18 @@
-"""Demo ERP with idempotent tickets and fault injection.
+"""Demo ERP & SAP S/4HANA OData Sandbox with idempotent tickets and fault injection.
 
-POST /erp/tickets stores one ticket per ``external_key`` (the incident id).
-A repeated key returns the ticket already committed. ``drop_after_commit``
-stores that ticket and then answers 504, so a caller that lost the reply can
-find the same id with GET /erp/tickets?external_key=. ``transient_error``
-answers 503 a fixed number of times and does not store a ticket.
+Keeps all existing ``/erp/*`` endpoints working AND adds contract-compatible SAP
+S/4HANA OData endpoints:
+- ``/sap/opu/odata/sap/API_MAINTNOTIFICATION/MaintenanceNotification`` (GET/POST)
+- ``/sap/opu/odata/sap/API_MATERIAL_STOCK_SRV/A_MaterialStock`` (GET)
 """
 
 import threading
+from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel, Field
+
 
 class TicketIn(BaseModel):
     external_key: str
@@ -27,13 +28,69 @@ class FaultIn(BaseModel):
     times: int = 1
 
 
+class SAPMaintNotificationIn(BaseModel):
+    NotificationType: str = "M2"
+    NotificationText: str = ""
+    LongText: str = ""
+    TechnicalObject: str = ""
+    MaintPriority: str = "2"
+    ExternalKey: str | None = None
+
+
+DEFAULT_SAP_STOCK: list[dict[str, Any]] = [
+    {
+        "Material": "MAT-100201",
+        "Plant": "1010",
+        "StorageLocation": "0001",
+        "MaterialDescription": "SKF Deep Groove Bearing 6205",
+        "MatlWrhsStkQtyInMatlBaseUnit": "2.000",
+        "MaterialBaseUnit": "EA",
+    },
+    {
+        "Material": "MAT-100202",
+        "Plant": "1010",
+        "StorageLocation": "0001",
+        "MaterialDescription": "Hydraulic Cylinder Seal Kit 88mm",
+        "MatlWrhsStkQtyInMatlBaseUnit": "0.000",
+        "MaterialBaseUnit": "EA",
+    },
+    {
+        "Material": "MAT-100203",
+        "Plant": "1010",
+        "StorageLocation": "0001",
+        "MaterialDescription": "Servo Absolute Encoder Module",
+        "MatlWrhsStkQtyInMatlBaseUnit": "5.000",
+        "MaterialBaseUnit": "EA",
+    },
+    {
+        "Material": "MAT-100204",
+        "Plant": "1010",
+        "StorageLocation": "0001",
+        "MaterialDescription": "Type-K Thermocouple Probe 1200C",
+        "MatlWrhsStkQtyInMatlBaseUnit": "8.000",
+        "MaterialBaseUnit": "EA",
+    },
+    {
+        "Material": "MAT-200101",
+        "Plant": "2020",
+        "StorageLocation": "0002",
+        "MaterialDescription": "PTFE Sanitary Flange Gasket 40mm",
+        "MatlWrhsStkQtyInMatlBaseUnit": "14.000",
+        "MaterialBaseUnit": "EA",
+    },
+]
+
+
 class ErpState:
-    """Process-local ticket book. Share one instance with the ASGI app and tests."""
+    """Process-local ticket & SAP notification book. Share one instance with the ASGI app and tests."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self.tickets: dict[str, dict] = {}
+        self.sap_notifications: dict[str, dict] = {}
+        self.sap_stock: list[dict[str, Any]] = [dict(item) for item in DEFAULT_SAP_STOCK]
         self._seq = 0
+        self._sap_seq = 10000000
         self.fault_mode = "none"
         self.fault_remaining = 0
         self.posts = 0
@@ -42,7 +99,10 @@ class ErpState:
     def reset(self) -> None:
         with self._lock:
             self.tickets.clear()
+            self.sap_notifications.clear()
+            self.sap_stock = [dict(item) for item in DEFAULT_SAP_STOCK]
             self._seq = 0
+            self._sap_seq = 10000000
             self.fault_mode = "none"
             self.fault_remaining = 0
             self.posts = 0
@@ -98,15 +158,50 @@ class ErpState:
                 raise HTTPException(status_code=504, detail="dropped reply")
             return dict(ticket), 201
 
+    def create_sap_notification(
+        self,
+        body: SAPMaintNotificationIn,
+        idem_key: str | None = None,
+    ) -> dict[str, Any]:
+        key = idem_key or body.ExternalKey or f"auto-{body.TechnicalObject}-{body.NotificationText[:24]}"
+        with self._lock:
+            existing = self.sap_notifications.get(key)
+            if existing is not None:
+                return dict(existing)
+            self._sap_seq += 1
+            record = {
+                "MaintenanceNotification": str(self._sap_seq),
+                "NotificationType": body.NotificationType,
+                "NotificationText": body.NotificationText,
+                "LongText": body.LongText,
+                "TechnicalObject": body.TechnicalObject,
+                "MaintPriority": body.MaintPriority,
+                "ExternalKey": key,
+                "CreationDate": datetime.now(timezone.utc).isoformat(),
+                "SystemStatus": "OSNO",
+            }
+            self.sap_notifications[key] = record
+            return dict(record)
+
+    def list_sap_notifications(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return list(self.sap_notifications.values())
+
+    def get_sap_stock(self, material: str | None = None) -> list[dict[str, Any]]:
+        with self._lock:
+            if not material:
+                return [dict(item) for item in self.sap_stock]
+            return [dict(item) for item in self.sap_stock if item["Material"] == material]
+
 
 def create_app(state: ErpState | None = None) -> FastAPI:
     erp = state or ErpState()
-    app = FastAPI(title="Kriyant mock ERP")
+    app = FastAPI(title="Kriyant mock ERP & SAP S/4HANA OData Sandbox")
     app.state.erp = erp
 
     @app.get("/erp/health")
     def health() -> dict:
-        return {"status": "ok"}
+        return {"status": "ok", "sap_odata": True}
 
     @app.get("/erp/tickets/all")
     def all_tickets() -> dict:
@@ -121,10 +216,7 @@ def create_app(state: ErpState | None = None) -> FastAPI:
 
     @app.post("/erp/tickets")
     def create_ticket(body: TicketIn) -> dict:
-        ticket, status = erp.create(body)
-        if status == 200:
-            return ticket
-        # 201 on first commit. FastAPI response_model stays the body either way.
+        ticket, _status = erp.create(body)
         return ticket
 
     @app.post("/erp/faults")
@@ -133,6 +225,26 @@ def create_app(state: ErpState | None = None) -> FastAPI:
             return erp.set_fault(body.mode, body.times)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    # =====================================================================
+    # SAP S/4HANA OData v2/v4 Contract-Compatible Endpoints
+    # =====================================================================
+
+    @app.get("/sap/opu/odata/sap/API_MAINTNOTIFICATION/MaintenanceNotification")
+    def sap_list_notifications() -> dict[str, Any]:
+        return {"d": {"results": erp.list_sap_notifications()}}
+
+    @app.post("/sap/opu/odata/sap/API_MAINTNOTIFICATION/MaintenanceNotification", status_code=201)
+    def sap_create_notification(
+        body: SAPMaintNotificationIn,
+        idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    ) -> dict[str, Any]:
+        record = erp.create_sap_notification(body, idem_key=idempotency_key)
+        return {"d": record}
+
+    @app.get("/sap/opu/odata/sap/API_MATERIAL_STOCK_SRV/A_MaterialStock")
+    def sap_material_stock(material: str | None = Query(default=None)) -> dict[str, Any]:
+        return {"d": {"results": erp.get_sap_stock(material=material)}}
 
     return app
 

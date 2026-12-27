@@ -1,0 +1,331 @@
+"""Comprehensive unit & integration tests for the Kriyant Enterprise Platform.
+
+Covers:
+- Multi-tenant isolation (Chennai Automotive vs Pune Pharma)
+- Configurable data-driven RBAC & approval policies
+- Non-overridable safety invariants (ai_cannot_self_approve, ai_cannot_invent_limits, plc_write_forbidden)
+- Knowledge Graph CRUD & BFS/DFS blast-radius What-If analysis
+- Idempotent telemetry batch ingest, deterministic drift/RUL & proactive draft SAP ticket
+- Workflow simulation, independent approval, activation, rollback, no-self-approval
+- Multimodal Image/Text -> 3D Digital Twin synthesis (fallback schema) & materialization
+- Enterprise Operations CLI commands, RBAC blocking, and OS shell prohibition
+- Mock SAP S/4HANA OData endpoints
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.database import Base, get_db
+from app.enterprise.auth import create_jwt_token, EnterpriseContext
+from app.enterprise.seed import seed_enterprise_data
+from app.enterprise.terminal import execute_ops_cli_command
+from app.main import app
+
+
+@pytest.fixture()
+def ent_session():
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+        future=True,
+    )
+    Base.metadata.create_all(bind=engine)
+    TestingSession = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+    with TestingSession() as db:
+        seed_enterprise_data(db)
+        yield db
+
+
+@pytest.fixture()
+def ent_client(ent_session, monkeypatch):
+    monkeypatch.setenv("KRIYANT_LOCAL_OPEN", "1")
+    monkeypatch.delenv("RENDER", raising=False)
+    monkeypatch.setenv("AGENT_SERVICE_URL", "http://127.0.0.1:19999")  # force fallback path
+    monkeypatch.setenv("MOCK_ERP_URL", "http://127.0.0.1:19998")
+
+    def override_get_db():
+        yield ent_session
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        client = TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
+        yield client
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_multi_tenant_isolation_and_jwt_enterprise_mode(ent_client, monkeypatch):
+    # Local dev can switch org via X-Org-Id
+    ch_machines = ent_client.get("/v1/enterprise/twins/machines", headers={"X-Org-Id": "org-chennai-auto"}).json()["machines"]
+    pu_machines = ent_client.get("/v1/enterprise/twins/machines", headers={"X-Org-Id": "org-pune-pharma"}).json()["machines"]
+    ch_ids = {m["id"] for m in ch_machines}
+    pu_ids = {m["id"] for m in pu_machines}
+    assert "m-press-12" in ch_ids and "m-reactor-02" not in ch_ids
+    assert "m-reactor-02" in pu_ids and "m-press-12" not in pu_ids
+
+    # Enterprise mode enforces strict JWT org_id isolation
+    monkeypatch.setenv("KRIYANT_LOCAL_OPEN", "0")
+    unauth = ent_client.get("/v1/enterprise/twins/machines")
+    assert unauth.status_code == 401
+
+    pune_token = create_jwt_token(subject="user-pune", org_id="org-pune-pharma", role="engineer", name="Sneha")
+    ok = ent_client.get("/v1/enterprise/twins/machines", headers={"Authorization": f"Bearer {pune_token}"})
+    assert ok.status_code == 200
+    assert {m["id"] for m in ok.json()["machines"]} == pu_ids
+
+    spoof = ent_client.get(
+        "/v1/enterprise/twins/machines",
+        headers={"Authorization": f"Bearer {pune_token}", "X-Org-Id": "org-chennai-auto"},
+    )
+    assert spoof.status_code == 403
+
+
+def test_configurable_rbac_and_safety_invariants(ent_client):
+    # Operator lacks governance:write
+    denied = ent_client.put(
+        "/v1/enterprise/governance/roles",
+        headers={"X-Dev-Role": "operator"},
+        json={"roles": [{"role_key": "operator", "permissions": ["*"]}]},
+    )
+    assert denied.status_code == 403
+
+    # Even org_admin cannot disable immutable platform safety invariants
+    bad_pol = ent_client.put(
+        "/v1/enterprise/governance/policies",
+        headers={"X-Dev-Role": "org_admin"},
+        json={"policies": [{"policy_key": "workflow_activation", "prevent_self_approval": False}]},
+    )
+    assert bad_pol.status_code == 403
+
+    bad_conn = ent_client.post(
+        "/v1/enterprise/connectors",
+        headers={"X-Dev-Role": "org_admin"},
+        json={"name": "Unsafe PLC Write", "protocol": "modbus_tcp", "endpoint": "127.0.0.1:5020", "read_only": False},
+    )
+    assert bad_conn.status_code == 403
+
+    # Org admin can add custom data-driven role and use it immediately
+    custom_role = ent_client.put(
+        "/v1/enterprise/governance/roles",
+        headers={"X-Dev-Role": "org_admin"},
+        json={"roles": [{"role_key": "reliability_intern", "display_name": "Intern", "permissions": ["graph:read"]}]},
+    )
+    assert custom_role.status_code == 200
+    sess = ent_client.get("/v1/enterprise/session", headers={"X-Dev-Role": "reliability_intern"}).json()
+    assert sess["permissions"] == ["graph:read"]
+
+
+def test_knowledge_graph_blast_radius(ent_client):
+    resp = ent_client.get("/v1/enterprise/graph/impact/m-press-12", headers={"X-Org-Id": "org-chennai-auto"})
+    assert resp.status_code == 200
+    impact = resp.json()
+    assert impact["found"] is True
+    down_ids = [a["id"] for a in impact["downstream_assets"]]
+    assert "m-cnc-03" in down_ids
+    assert "m-robot-07" in down_ids
+    assert "m-rack-01" in down_ids
+    assert impact["downtime_cost_per_hour_inr"] > 0
+    assert any(p["sku"] == "HYD-SEAL-88" and p["readiness"] == "out_of_stock" for p in impact["spare_parts"])
+    assert len(impact["qualified_technicians"]) >= 1
+    assert len(impact["repair_lessons"]) >= 1
+    assert impact["risk_score"] >= 70
+
+
+def test_ingest_idempotency_predictive_rul_and_draft_sap(ent_client):
+    now = datetime.now(timezone.utc)
+    readings = [
+        {
+            "asset_id": "m-cnc-03",
+            "signal_name": "vibration_mm_s",
+            "value": round(2.0 + i * 0.55, 2),
+            "unit": "mm/s",
+            "timestamp": (now - timedelta(minutes=(12 - i) * 5)).isoformat(),
+            "quality": "good",
+            "protocol": "modbus_tcp",
+            "connector_id": "conn-modbus-tcp",
+        }
+        for i in range(12)
+    ]
+    payload = {"gateway_id": "gw-chennai-01", "batch_id": "test-batch-001", "readings": readings}
+    first = ent_client.post("/v1/enterprise/ingest/batches", json=payload)
+    assert first.status_code == 200
+    data = first.json()
+    assert data["deduplicated"] is False
+    assert data["ingested"] == 12
+    fc = data["forecasts"][0]
+    assert fc["severity"] in {"high", "critical"}
+    assert fc["rul_hours"] < 120
+    assert fc["draft_sap_notification_id"] is not None
+
+    # Duplicate batch_id is safely deduplicated
+    second = ent_client.post("/v1/enterprise/ingest/batches", json=payload)
+    assert second.status_code == 200
+    assert second.json()["deduplicated"] is True
+    assert second.json()["ingested"] == 0
+
+    # Verify draft SAP notification exists and is marked status='draft'
+    inv = ent_client.get("/v1/enterprise/inventory").json()
+    drafts = [n for n in inv["sap_notifications"] if n["id"] == fc["draft_sap_notification_id"]]
+    assert len(drafts) == 1
+    assert drafts[0]["status"] == "draft"
+
+
+def test_workflow_simulation_approval_no_self_approval_and_rollback(ent_client):
+    # Author = operator
+    created = ent_client.post(
+        "/v1/enterprise/workflows",
+        headers={"X-Dev-Role": "operator"},
+        json={
+            "name": "CNC Thermal Guard",
+            "description": "Alert when CNC temperature exceeds 68C for 5 minutes",
+            "asset_id": "m-cnc-03",
+            "language_code": "ta-IN",
+            "graph": {"nodes": [], "edges": []},
+            "rule_spec": {"asset_id": "m-cnc-03", "signal": "temperature_c", "threshold": 68, "duration_seconds": 300},
+        },
+    )
+    assert created.status_code == 201
+    wf_id = created.json()["id"]
+
+    # Cannot activate unapproved workflow
+    premature = ent_client.post(f"/v1/enterprise/workflows/{wf_id}/activate", headers={"X-Dev-Role": "supervisor"})
+    assert premature.status_code == 409
+
+    # Run isolated replay simulation
+    sim = ent_client.post(f"/v1/enterprise/workflows/{wf_id}/simulate", headers={"X-Dev-Role": "operator"})
+    assert sim.status_code == 200
+    assert sim.json()["simulation"]["scenarios"]["brief_spike"]["triggered"] is False
+    assert sim.json()["simulation"]["scenarios"]["sustained_breach"]["triggered"] is True
+    assert sim.json()["simulation"]["scenarios"]["sensor_gap"]["triggered"] is False
+
+    # Self-approval MUST fail even for same role/user
+    self_app = ent_client.post(f"/v1/enterprise/workflows/{wf_id}/approve", headers={"X-Dev-Role": "operator"}, json={"note": "self"})
+    assert self_app.status_code == 403
+
+    # Independent supervisor approval succeeds
+    approved = ent_client.post(f"/v1/enterprise/workflows/{wf_id}/approve", headers={"X-Dev-Role": "supervisor"}, json={"note": "verified"})
+    assert approved.status_code == 200
+    assert approved.json()["status"] == "approved"
+
+    # Activation succeeds
+    activated = ent_client.post(f"/v1/enterprise/workflows/{wf_id}/activate", headers={"X-Dev-Role": "supervisor"})
+    assert activated.status_code == 200
+    assert activated.json()["status"] == "active"
+
+    # Rollback to v1 succeeds
+    rb = ent_client.post(f"/v1/enterprise/workflows/{wf_id}/rollback", headers={"X-Dev-Role": "supervisor"}, json={"version": 1})
+    assert rb.status_code == 200
+    assert rb.json()["active_version"] == 1
+
+
+def test_multimodal_twin_synthesize_and_materialize(ent_client):
+    # Synthesize via deterministic local fallback (agent service offline)
+    synth = ent_client.post(
+        "/v1/enterprise/twins/synthesize",
+        json={"description": "Hydraulic Stamping Press with dual tie columns", "language": "ta-IN", "industry": "automotive"},
+    )
+    assert synth.status_code == 200
+    payload = synth.json()
+    assert payload["limits_pending_engineer_approval"] is True
+    assert payload["plc_write_forbidden"] is True
+    assert len(payload["machines"]) >= 1
+    machine = payload["machines"][0]
+    geom = machine["geometry_spec"]
+    assert 6 <= len(geom["primitives"]) <= 15
+    assert len(geom["sensor_pins"]) >= 1
+    assert len(geom["bounding_box"]) == 3
+    assert all(s["limit_status"] == "pending_engineer_approval" for s in machine["recommended_signals"])
+
+    # Operator lacks twins:write -> rejected
+    denied = ent_client.post(
+        "/v1/enterprise/twins/materialize",
+        headers={"X-Dev-Role": "operator"},
+        json={"machines": [machine]},
+    )
+    assert denied.status_code == 403
+
+    # Engineer materializes with unapproved limits kept pending
+    mat = ent_client.post(
+        "/v1/enterprise/twins/materialize",
+        headers={"X-Dev-Role": "engineer"},
+        json={"machines": [machine], "approve_limits": False},
+    )
+    assert mat.status_code == 201
+    created_machine = mat.json()["machines"][0]
+    assert mat.json()["limits_pending_engineer_approval"] is True
+    assert created_machine["geometry_spec"] is not None
+    assert len(created_machine["geometry_spec"]["primitives"]) == len(geom["primitives"])
+
+    # Machine detail endpoint returns geometry_spec
+    detail = ent_client.get(f"/v1/enterprise/twins/machines/{created_machine['id']}")
+    assert detail.status_code == 200
+    assert detail.json()["geometry_spec"]["bounding_box"] == geom["bounding_box"]
+
+
+def test_terminal_ops_cli_security_and_commands(ent_session):
+    op_ctx = EnterpriseContext(
+        user_id="u-op", name="Op", role="operator", org_id="org-chennai-auto",
+        mode="enterprise", permissions={"terminal:ops"}, auth_method="jwt",
+    )
+    sup_ctx = EnterpriseContext(
+        user_id="u-sup", name="Sup", role="supervisor", org_id="org-chennai-auto",
+        mode="enterprise", permissions={"terminal:ops", "simulator:control"}, auth_method="jwt",
+    )
+
+    assert "Hydraulic Press 12" in execute_ops_cli_command(ent_session, op_ctx, "kg impact m-press-12")["output"]
+    assert "conn-modbus-tcp" in execute_ops_cli_command(ent_session, op_ctx, "connectors")["output"]
+    assert "Kriyant Operations CLI" in execute_ops_cli_command(ent_session, op_ctx, "help")["output"]
+
+    # Raw OS shell commands are strictly blocked in enterprise mode
+    blocked = execute_ops_cli_command(ent_session, op_ctx, "powershell -c whoami")
+    assert blocked["action"] == "blocked"
+
+    # RBAC blocks simulator inject for operator, allows for supervisor
+    sim_denied = execute_ops_cli_command(ent_session, op_ctx, "sim inject m-press-12 bearing_drift")
+    assert sim_denied["action"] == "denied"
+    sim_ok = execute_ops_cli_command(ent_session, sup_ctx, "sim inject m-press-12 bearing_drift")
+    assert sim_ok["action"] == "sim_inject"
+
+
+def test_mock_erp_sap_odata_endpoints():
+    mock_erp_dir = str(Path(__file__).resolve().parents[2] / "mock-erp")
+    if mock_erp_dir not in sys.path:
+        sys.path.insert(0, mock_erp_dir)
+    import importlib
+    erp_mod = importlib.import_module("main")
+    client = TestClient(erp_mod.create_app())
+
+    stock = client.get("/sap/opu/odata/sap/API_MATERIAL_STOCK_SRV/A_MaterialStock")
+    assert stock.status_code == 200
+    items = stock.json()["d"]["results"]
+    assert any(i["Material"] == "MAT-100201" for i in items)
+
+    payload = {
+        "NotificationType": "M2",
+        "NotificationText": "Bearing drift Press 12",
+        "TechnicalObject": "m-press-12",
+        "MaintPriority": "2",
+    }
+    r1 = client.post(
+        "/sap/opu/odata/sap/API_MAINTNOTIFICATION/MaintenanceNotification",
+        json=payload,
+        headers={"Idempotency-Key": "sap-key-1"},
+    )
+    r2 = client.post(
+        "/sap/opu/odata/sap/API_MAINTNOTIFICATION/MaintenanceNotification",
+        json=payload,
+        headers={"Idempotency-Key": "sap-key-1"},
+    )
+    assert r1.status_code == 201 and r2.status_code == 201
+    assert r1.json()["d"]["MaintenanceNotification"] == r2.json()["d"]["MaintenanceNotification"]
