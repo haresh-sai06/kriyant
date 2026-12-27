@@ -216,7 +216,19 @@ Phase 03 draws the preview floor from `fetchMachines` and `fetchKnowledgeGraph`.
 - **Provenance:** code in this checkout. Runtime this session: the process environment contains `SARVAM_API_KEY` and the value does not match the placeholder pattern. `DEMO_MOCK_AI` is unset. `Settings.demo_mock_ai` defaults to true, so `has_live_sarvam_key` is false. No speech request was sent. The key was not printed.
 - **Failure:** A demo fallback transcript would be treated as the operator’s words, or a factory answer would be sent to the workflow compiler.
 - **Phase 06:** The dock is typed first. `transcribeFactoryClip` always returns provider `unavailable` and discards the bytes. Play, if the user presses it and the browser has `speechSynthesis`, is labeled `browser` and uses the registry fallback code. The caption is shown either way. Nothing is uploaded.
+- **Phase 07:** The same dock now accepts “What needs your attention?” and “Has a limit been crossed?” as closed phrases. A supplied warning can be the attention target. The factory adapter still sets `warning: false`, drops the sample time, and drops the approved limit. Playback is still not Bulbul. No clip is uploaded.
 - **Acceptance:** A later contract returns the operator’s transcript or a typed failure, never a canned demo line, and it does not compile a workflow. Browser-only playback must not be labeled Bulbul.
+
+### G26. The factory payload has no approved-simulation flag
+
+- **Need:** The usability check needs the word Simulation on an approved simulation, and no such word on any other workspace.
+- **Request:** a field on `GET /v1/enterprise/twins/machines` or the graph that says this organisation’s factory view is an approved simulation.
+- **Response:** `MachineAsset` and the graph payload do not carry a simulation or demo flag. `frontend/src/app/factory/page.tsx` passes `demo={false}`. `demoNote(true)` returns `Simulation` only for a caller that already knows. The live page does not call it with true.
+- **Owner:** factory client and the enterprise twin payload. Permission is the enterprise session that can call `GET /v1/enterprise/twins/machines` (`twins:read`).
+- **Provenance:** code in this checkout. No workspace was queried and none was mutated.
+- **Failure:** Labeling every factory Simulation would mark a real plant as synthetic. Omitting the word on a real simulation would hide the label the check requires.
+- **Phase 07:** The internal fixture and the picture fallback are labeled Simulation. The live page stays unlabeled. `docs/revamp/SURVEY.md` tells the moderator not to use a shared workspace.
+- **Acceptance:** The chip appears only when a caller passes true. A later stored flag can turn it on. Until then, do not invent one from the organisation name or from `normalizeMachine`.
 
 ## Not gaps
 

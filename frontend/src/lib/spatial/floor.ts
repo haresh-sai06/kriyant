@@ -189,8 +189,111 @@ export function placementCaption(layout: FloorLayout): string {
   return "Illustrative placement grouped by line. These coordinates are not a survey.";
 }
 
+/** Shown only when the caller already knows this view is an approved simulation. */
 export function demoNote(demo: boolean): string | null {
-  return demo ? "Demo" : null;
+  return demo ? "Simulation" : null;
+}
+
+export const AMBER_MEANING =
+  "Amber is the warning mark. It is not selection, not hazard paint, and not a running motor.";
+
+export interface AttentionAsset {
+  id: string;
+  name: string;
+  code: string;
+  warning: boolean;
+  openIncident: boolean;
+  /**
+   * Mesh span, when the caller has one.
+   * The order does not use it. A large healthy model must not outrank a smaller warning.
+   */
+  span?: number;
+}
+
+export interface AttentionChoice {
+  id: string;
+  name: string;
+  code: string;
+  reason: "incident" | "warning";
+  span: number | null;
+}
+
+export interface PriorityLead {
+  state: "loading" | "unavailable" | "none" | "one" | "several";
+  primary: AttentionChoice | null;
+  alternatives: readonly AttentionChoice[];
+  text: string;
+}
+
+function attentionChoice(asset: AttentionAsset): AttentionChoice {
+  const name = asset.name.trim() || asset.code.trim() || asset.id;
+  return {
+    id: asset.id,
+    name,
+    code: asset.code.trim() || asset.id,
+    reason: asset.openIncident ? "incident" : "warning",
+    span: typeof asset.span === "number" && Number.isFinite(asset.span) ? asset.span : null,
+  };
+}
+
+/**
+ * One named machine for a narrow screen.
+ * Incidents outrank a supplied warning. Identity is the tie break.
+ * Span is ignored on purpose.
+ */
+export function priorityLead(input: {
+  feed: "loading" | "unavailable" | "ready";
+  assets: readonly AttentionAsset[];
+}): PriorityLead {
+  if (input.feed === "loading") {
+    return {
+      state: "loading",
+      primary: null,
+      alternatives: [],
+      text: "Incidents are still loading. No machine is named until that list arrives.",
+    };
+  }
+  if (input.feed === "unavailable") {
+    return {
+      state: "unavailable",
+      primary: null,
+      alternatives: [],
+      text: "The incident list is unavailable. No machine is named in its place.",
+    };
+  }
+  const chosen = input.assets.filter((asset) => asset.openIncident || asset.warning);
+  chosen.sort((a, b) => {
+    const rank = Number(!a.openIncident) - Number(!b.openIncident);
+    if (rank !== 0) return rank;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+  const mapped = chosen.map(attentionChoice);
+  const primary = mapped[0] ?? null;
+  if (!primary) {
+    return {
+      state: "none",
+      primary: null,
+      alternatives: [],
+      text: "No supplied warning and no open incident on the loaded machines. The largest model is not a request for attention.",
+    };
+  }
+  const alternatives = mapped.slice(1);
+  if (alternatives.length === 0) {
+    const kind = primary.reason === "incident" ? "Open incident." : "Warning.";
+    return {
+      state: "one",
+      primary,
+      alternatives,
+      text: `${primary.name} needs attention. ${kind} This is not chosen because it is large.`,
+    };
+  }
+  const noun = alternatives.length === 1 ? "machine needs" : "machines need";
+  return {
+    state: "several",
+    primary,
+    alternatives,
+    text: `${primary.name} is listed first. ${alternatives.length} other ${noun} attention. Choose one. Size is not the order.`,
+  };
 }
 
 export function markerCopy(kind: FloorMarker): { label: string; detail: string } {
@@ -203,7 +306,7 @@ export function markerCopy(kind: FloorMarker): { label: string; detail: string }
     case "warning":
       return {
         label: "Warning",
-        detail: "A warning was supplied separately from the factory status field.",
+        detail: "Amber means this warning. It was supplied separately from the factory status field. It is not selection, not hazard paint, and not a running motor.",
       };
     case "incident":
       return {

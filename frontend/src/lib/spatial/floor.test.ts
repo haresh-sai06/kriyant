@@ -10,6 +10,7 @@ import {
   cameraDecision,
   cameraOffset,
   censusCopy,
+  AMBER_MEANING,
   demoNote,
   emptyPlantCopy,
   emptyPlantHref,
@@ -19,6 +20,7 @@ import {
   floorMarker,
   floorOrder,
   latestEvidenceRaw,
+  priorityLead,
   layoutFloor,
   lineHeading,
   placeLabels,
@@ -310,7 +312,7 @@ test("empty, refused, and demo copy stay specific", () => {
   assert.equal(emptyPlantCopy("org-1").href, "/?view=connect");
   assert.match(emptyPlantCopy("").detail, /Nothing was invented/);
   assert.match(placementCaption(layoutFloor([asset("solo")], [])), /No production geometry/);
-  assert.equal(demoNote(true), "Demo");
+  assert.equal(demoNote(true), "Simulation");
   assert.equal(demoNote(false), null);
   assert.equal(lineHeading([]), "No line");
   assert.equal(lineHeading([asset("a", { lineLabel: "Line A" })]), "Line A");
@@ -382,4 +384,51 @@ test("the preview page does not treat factory positions as a survey and does not
   assert.match(preview, /Floor/);
   assert.match(preview, /List/);
   assert.match(preview, /Dependencies/);
+  assert.match(floor, /styles\.priority/);
+  assert.match(floor, /attentionFeed/);
+});
+
+test("the narrow-screen lead names a small warning ahead of a large healthy model", () => {
+  const bias = priorityLead({
+    feed: "ready",
+    assets: [
+      { id: "press", name: "Hydraulic press", code: "PRS-1", warning: false, openIncident: false, span: 24 },
+      { id: "feeder", name: "Feeder", code: "FDR-1", warning: true, openIncident: false, span: 3 },
+    ],
+  });
+  assert.equal(bias.state, "one");
+  assert.equal(bias.primary?.id, "feeder");
+  assert.equal(bias.primary?.reason, "warning");
+  assert.match(bias.text, /Feeder needs attention/);
+  assert.match(bias.text, /not chosen because it is large/);
+  assert.doesNotMatch(bias.text, /Hydraulic press/);
+
+  const swapped = priorityLead({
+    feed: "ready",
+    assets: [
+      { id: "press", name: "Hydraulic press", code: "PRS-1", warning: false, openIncident: false, span: 1 },
+      { id: "feeder", name: "Feeder", code: "FDR-1", warning: true, openIncident: false, span: 40 },
+    ],
+  });
+  assert.equal(swapped.primary?.id, "feeder");
+  assert.equal(swapped.primary?.span, 40);
+
+  const incidentWins = priorityLead({
+    feed: "ready",
+    assets: [
+      { id: "z-small", name: "Small crate", code: "AX2", warning: true, openIncident: false, span: 1 },
+      { id: "a-large", name: "Large frame", code: "CNV-1", warning: false, openIncident: true, span: 30 },
+    ],
+  });
+  assert.equal(incidentWins.state, "several");
+  assert.equal(incidentWins.primary?.id, "a-large");
+  assert.equal(incidentWins.primary?.reason, "incident");
+  assert.deepEqual(incidentWins.alternatives.map((item) => item.id), ["z-small"]);
+  assert.match(incidentWins.text, /Size is not the order/);
+
+  assert.equal(priorityLead({ feed: "loading", assets: [{ id: "feeder", name: "Feeder", code: "FDR-1", warning: true, openIncident: false }] }).state, "loading");
+  assert.match(priorityLead({ feed: "unavailable", assets: [] }).text, /unavailable/);
+  assert.match(priorityLead({ feed: "ready", assets: [] }).text, /largest model is not a request/);
+  assert.match(AMBER_MEANING, /Amber is the warning mark/);
+  assert.match(AMBER_MEANING, /not a running motor/);
 });

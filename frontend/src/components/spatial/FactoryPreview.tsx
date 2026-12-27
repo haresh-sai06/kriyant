@@ -335,6 +335,7 @@ export function FactoryPreview({
               onShowLine={onShowLine}
               onRetry={onRetry}
               presentation={presentation}
+              attentionFeed={incidentFeed}
               fitToken={fitToken}
               onFit={() => setFitToken((value) => value + 1)}
               inspecting={sheetOpen && Boolean(scoped)}

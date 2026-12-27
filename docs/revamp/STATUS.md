@@ -1,5 +1,101 @@
 # Spatial revamp status
 
+## Phase 07 — Run the first independent usability check
+
+**Result: PARTIAL.** The checklist, picture-only fallback, and moderator sheet are in `docs/revamp/SURVEY.md`. The note table is blank. No participant was present, and none was contacted. An internal fixture rehearsal names the small warning ahead of a large healthy model, separates a rise from a breach, and writes nothing. The signed-in factory was not opened. The 10-second criterion was not observed. **Recommendation: simplify.** Keep the floor as the preview picture. Do not make an answer card the default.
+
+| Gate | State | Why |
+| --- | --- | --- |
+| Checklist, picture fallback, and moderator sheet | PASS | `docs/revamp/SURVEY.md`. Opening, five-second wait, four follow-ups, and “Do not mention the press” are in the sheet. Pictures 01–03 are the fallback. Pictures 04 and 05 are left out |
+| No fabricated participant result | PASS | Note cells for action, seconds, assistance, belief, quote, and fix are empty. The survey test rejects a filled elapsed time and a made-up quote |
+| Explicit Simulation label on an approved fixture | PASS as fixture | `demoNote(true)` is `Simulation`. The live factory page still passes `demo={false}` because the payload has no flag (G26). A shared workspace was not labeled and was not mutated |
+| Cold entry from login through back | PARTIAL | `/factory?spatial=1` still enables preview on a fresh store, and a store without the flag stays classic. Login was not performed. The line still opens with nothing selected. Evidence is select, then Inspect selection. “Go back” clears the selection. Those clicks were not made in the app |
+| Small warning ahead of a large healthy model | PASS as unit | Feeder span 3 is the lead. A healthy model at span 24 is not. Swapping the spans does not change the lead. The live page still passes `warning: false` and `classSource: "unavailable"`, so this scene is not the signed-in floor (G22) |
+| Amber meaning | PASS as copy | Amber is the warning mark. It is not selection, not hazard paint, and not a running motor. Reviewed stripes add the sentence “Amber and black stripes are hazard paint, not a warning.” A person was not asked what they thought amber meant |
+| Rise versus breach | PASS on the fixture. Live factory stays unknown | 6.5 mm/s against 7.5 mm/s, rising from 4, says the limit has not been crossed. 8.1 mm/s says it has been crossed. Neither names a part. A factory record with no sample time and no approved limit says a crossing is not established (G24) |
+| Evidence in two actions | PASS as a path. NOT clicked | Select the machine, then Inspect selection. The count is 2. No one was timed |
+| Identify the device within 10 seconds | NOT RUN | No participant. `identifySecondsObserved` is null. One person would not establish general usability anyway |
+| Muted audio and a disconnected feed | PASS as unit | Unavailable playback keeps the caption and writes nothing. A disconnected feed still names FDR-1 and does not say a motor is running. Audio was not heard |
+| Control ambiguity | PASS as inventory. NOT asked of a person | Stop recording and Stop audio name the microphone and the playback. The dock says the buttons do not start, stop, or connect equipment. No inventory label is only Stop, Start, or Run. Connect a source and Create a workspace are links to existing home flows. They do not write from the floor |
+| Speech round trip | NOT RUN | The dock still discards the clip and does not call Studio speech or the workflow compiler (G25). No microphone was opened |
+| Classic path stays quiet | PASS as code | `spatial=0` does not import `FactoryPreview`. The factory page does not mention `VoiceDock`. The new lead is inside the preview floor |
+| Isolated tests | PASS | 128 passed, 0 failed, from `frontend`. 2 are survey tests. The previous voice, focus, floor, preview, display, hero, ops, and language tests still pass |
+| Typecheck | PASS | `npx tsc --noEmit` exit 0 |
+| Production build | PASS | `npm run build` exit 0. Compiled successfully. 29 static pages. `/factory` first-load JS 441 kB |
+| Protected paths | PASS | No phase-authored diff under backend, workers, edge, contracts, db, `frontend/package.json`, `frontend/package-lock.json`, `layout.tsx`, or `EnterpriseShell.tsx`. `factory/page.tsx` was not edited |
+| Signed-in click-through and ribbon height | NOT RUN | `SessionGate` still requires an account. This phase did not create one. `--sp-chrome-offset` is still the Phase 03 estimate (G15). Headless Chrome did write two shots of the static rehearsal page. It did not open `/factory` |
+
+### Commit and files
+
+- Starting commit: `e85b58cd46e5d31c4394e45949f657bcaa5a38d2` (Phase 06). The Phase 06 section below was written before that commit and still names `16de438`
+- HEAD at handoff: `e85b58cd46e5d31c4394e45949f657bcaa5a38d2`. This phase did not commit or push
+- Branch: `main`
+- Working tree was clean at the start
+
+New files:
+
+- `frontend/src/lib/spatial/survey.ts` — internal rehearsal. No fetch, microphone, or workspace write
+- `frontend/src/lib/spatial/survey.test.ts` — `node:test`
+- `docs/revamp/SURVEY.md` — checklist, picture fallback, moderator sheet, blank notes
+- `docs/revamp/evidence/phase-07/rehearsal.json` — the fixture sentences
+- `docs/revamp/evidence/phase-07/rehearsal.html` — static page of those sentences
+- `docs/revamp/evidence/phase-07/rehearsal-1440x900.png`
+- `docs/revamp/evidence/phase-07/rehearsal-390x844.png`
+
+Integration edits:
+
+- `frontend/src/lib/spatial/floor.ts` — `demoNote(true)` returns `Simulation`. `priorityLead` names a warning or open incident and ignores mesh span. The warning marker says what amber means
+- `frontend/src/lib/spatial/voice.ts` — “What needs your attention?” is an attention phrase. A supplied warning can be that target. “Has a limit been crossed?” is a closed limit command. The factory adapter still sets `warning: false` and still drops time and approved limit
+- `frontend/src/lib/spatial/hero.ts` — a reviewed model that draws stripes adds one caption sentence. The stripes stay. They are not recolored into the warning lamp
+- `frontend/src/components/spatial/SpatialFloor.tsx` — renders the lead in the page flow, with Show and Alternative buttons. Those buttons only select
+- `frontend/src/components/spatial/FactoryPreview.tsx` — passes the incident feed into the floor so a loading list is not shown as zero. No new fetch
+- `frontend/src/components/spatial/VoiceDock.tsx` — one sentence: the buttons do not start, stop, or connect equipment
+- `frontend/src/components/spatial/spatial.module.css` — the lead is visible at every width. Below 768 px it is full width. It is not `position: fixed`
+- `docs/revamp/PREVIEW.md`, `docs/revamp/GAPS.md` — Phase 07 behavior and G26
+
+`factory/page.tsx`, `layout.tsx`, `EnterpriseShell.tsx`, and `twinApi.ts` were not edited.
+
+Protected paths with phase-authored changes: none.
+
+### Routes and contracts
+
+No route was added or renamed. `/factory?spatial=1` is still the only preview entry. Classic remains the default.
+
+The rehearsal does not call `/v1/enterprise/live/*`, `fetchMachines`, `fetchKnowledgeGraph`, or `fetchBlastRadius`. It does not call speech or the workflow compiler. A Home reading is not a factory mesh. The machine-twin link does not gain an id. Nothing in the rehearsal writes a rule, an incident, a handover, a simulator, or a gateway.
+
+### Tests and commands
+
+Environment: Node v24.24.0, repo `/tmp/kriyant-spatial`, `TMPDIR=/tmp`, `NPM_CONFIG_CACHE=/tmp/npm-cache`. No production database and no signed-in session. No speech HTTP call was made. Backend pytest was not run.
+
+| Command | Result |
+| --- | --- |
+| `node --experimental-strip-types --test src/lib/spatial/survey.test.ts src/lib/spatial/voice.test.ts src/lib/spatial/focus.test.ts src/lib/spatial/hero.test.ts src/lib/spatial/floor.test.ts src/lib/spatial/preview.test.ts src/lib/spatial/display.test.ts src/lib/ops/*.test.ts src/lib/languages.test.ts` from `frontend` | Exit 0. 128 passed, 0 failed |
+| `npx tsc --noEmit` from `frontend` | Exit 0 |
+| `npm run build` from `frontend` | Exit 0. Compiled successfully. 29 static pages. `/factory` first-load JS 441 kB |
+
+### Evidence
+
+`docs/revamp/evidence/phase-07/rehearsal.json` is the internal fixture. The rise sentence is “The approved limit has not been crossed. FDR-1 is below its 7.5 mm/s limit at 6.5 mm/s. The recorded points rise. This does not name a part.” The breach sentence uses 8.1 mm/s and says the limit has been crossed. The dependency sentence is “PRS-1 (feeds) depends on FDR-1 in the factory graph already loaded.” Writes are empty. Blank note rows are empty strings.
+
+`rehearsal-1440x900.png` and `rehearsal-390x844.png` are headless Chrome shots of `rehearsal.html`. The page says Simulation, names the feeder, and says it is not the signed-in app. It has no enterprise ribbon and no 3D stage. Signed-in `/factory` screenshots were not taken.
+
+### Unresolved risks
+
+- No person walked the script. The 10-second, amber-belief, and “which control felt like equipment” questions are unanswered. The blank table is the record.
+- G22, G23, G24, G25, and G26 remain. A signed-in factory cannot show the reviewed press, a verified part, a current approved limit, a real transcript, or a Simulation label.
+- The live lead can only name an open or acknowledged incident. `warning: false` is still hardcoded on the factory page, on purpose.
+- Ribbon height is still the Phase 03 CSS estimate (G15).
+- A large reviewed model can still dominate the stage. The lead is text above it. That is the simplify change, not a claim that the picture no longer biases a glance.
+- Hazard paint remains amber and black. It is a different colour from the warning lamp, and the caption says it is paint. A person was not asked if they still confuse them.
+
+### Rollback
+
+Restore `floor.ts`, `floor.test.ts`, `hero.ts`, `hero.test.ts`, `voice.ts`, `voice.test.ts`, `SpatialFloor.tsx`, `FactoryPreview.tsx`, `VoiceDock.tsx`, and `spatial.module.css` from `e85b58c`. Delete `frontend/src/lib/spatial/survey.ts`, `frontend/src/lib/spatial/survey.test.ts`, `docs/revamp/SURVEY.md`, and `docs/revamp/evidence/phase-07/`. Restore the Phase 07 paragraphs in `PREVIEW.md` and `GAPS.md`. `spatial=0` or Classic view leaves the original factory page and does not load the lead or the dock. No server data is written by the rehearsal.
+
+### Next dependency
+
+Phase 08 is not started. Do not treat this check as a passed friend test. A later person still needs an approved simulation flag (G26), a declared class that is not `MachineAsset.archetype` (G22), a factory sample time and an approved limit that is not `proposed_limit` (G24), and a speech contract that is not Studio transcribe or the workflow compiler (G25). Ribbon measurement remains G15. The pilot stays opt-in and classic stays the default.
+
 ## Phase 06 — Let a spoken question control the view
 
 **Result: PARTIAL.** The opt-in factory preview has a typed question dock with a closed command list, grounded answers, and an optional browser playback button. Isolated tests, `tsc --noEmit`, and `npm run build` passed. Speech-to-text is not connected (G25). A live factory machine still cannot claim a current reading or a part (G23, G24). Headless Chrome did not write viewport screenshots. The signed-in `/factory` page was not opened.

@@ -40,12 +40,18 @@
 }
 
 .priority {
-  display: none;
+  display: grid;
+  gap: 8px;
   margin: 0;
   font-size: 1rem;
   font-weight: 600;
   line-height: 1.35;
   overflow-wrap: anywhere;
+}
+
+.priority p {
+  margin: 0;
+  font-weight: 600;
 }
 
 .kicker,
@@ -247,7 +253,8 @@
   }
 
   .priority {
-    display: block;
+    display: grid;
+    gap: 8px;
     flex: 1 0 100%;
   }
 

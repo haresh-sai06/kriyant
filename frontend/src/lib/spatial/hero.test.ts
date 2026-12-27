@@ -428,7 +428,9 @@ test("tier summary names illustrative family models and does not call a schemati
   assert.match(text, /1 reviewed family model \(illustrative\)/);
   assert.match(text, /1 schematic/);
   assert.match(text, /1 not drawn/);
+  assert.match(text, /Amber and black stripes are hazard paint, not a warning/);
   assert.doesNotMatch(text, /press is running|healthy press/);
   const schematicOnly = tierSummary([resolveVisual({ id: "box", classSource: "unavailable", placed: true }, "full")]);
   assert.match(schematicOnly, /No declared class, so blocks stay schematic/);
+  assert.doesNotMatch(schematicOnly, /hazard paint/);
 });

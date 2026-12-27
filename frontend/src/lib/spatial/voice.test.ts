@@ -468,3 +468,96 @@ test("an empty question does not interrupt, and a stale organisation is dropped"
   assert.equal(stale.turn.error?.kind, "evidence");
   assert.match(stale.turn.error?.message ?? "", /organisation changed/);
 });
+
+test("the takeover question names a supplied warning and ignores a healthy larger id", () => {
+  const bias = world({
+    assets: [
+      asset({ id: "prs-1", code: "PRS-1", name: "Hydraulic press", warning: false }),
+      asset({
+        id: "fdr-1",
+        code: "FDR-1",
+        name: "Feeder",
+        warning: true,
+        signals: [signal({ value: 6.5, history: [
+          { at: "2026-06-15T11:00:00.000Z", value: 4 },
+          { at: STAMP, value: 6.5 },
+        ] })],
+      }),
+    ],
+  });
+  const asked = ask(createVoiceSession(scopeA), "What needs your attention?", bias);
+  assert.equal(asked.turn.answer?.intent, "list_attention");
+  assert.equal(asked.turn.answer?.effect.kind, "focus");
+  if (asked.turn.answer?.effect.kind === "focus") assert.equal(asked.turn.answer.effect.assetId, "fdr-1");
+  assert.match(asked.turn.answer?.text ?? "", /supplied warning/);
+  assert.match(asked.turn.answer?.text ?? "", /not chosen because of its size/);
+  assert.doesNotMatch(asked.turn.answer?.text ?? "", /Hydraulic press needs|bearing/);
+  assert.deepEqual(asked.turn.answer?.writes, []);
+});
+
+test("a rising value below the limit is not called a crossing", () => {
+  const rising = world({
+    assets: [
+      asset({
+        id: "fdr-1",
+        code: "FDR-1",
+        name: "Feeder",
+        signals: [signal({
+          value: 6.5,
+          history: [
+            { at: "2026-06-15T11:00:00.000Z", value: 4 },
+            { at: STAMP, value: 6.5 },
+          ],
+        })],
+      }),
+    ],
+  });
+  const below = ask(noteExternalSelection(createVoiceSession(scopeA), "fdr-1"), "Has a limit been crossed?", rising);
+  assert.equal(below.turn.answer?.intent, "check_limit");
+  assert.match(below.turn.answer?.text ?? "", /has not been crossed/);
+  assert.match(below.turn.answer?.text ?? "", /recorded points rise/);
+  assert.match(below.turn.answer?.text ?? "", /6\.5 mm\/s/);
+  assert.match(below.turn.answer?.text ?? "", /7\.5 mm\/s/);
+  assert.doesNotMatch(below.turn.answer?.text ?? "", /bearing|failing part is/);
+  assert.deepEqual(below.turn.answer?.writes, []);
+
+  const breached = world({
+    assets: [
+      asset({
+        id: "fdr-1",
+        code: "FDR-1",
+        name: "Feeder",
+        signals: [signal({ value: 8.1, history: [
+          { at: "2026-06-15T11:00:00.000Z", value: 6.5 },
+          { at: STAMP, value: 8.1 },
+        ] })],
+      }),
+    ],
+  });
+  const over = ask(noteExternalSelection(createVoiceSession(scopeA), "fdr-1"), "Has the limit been crossed?", breached);
+  assert.match(over.turn.answer?.text ?? "", /has been crossed/);
+  assert.match(over.turn.answer?.text ?? "", /above its 7\.5/);
+  assert.doesNotMatch(over.turn.answer?.text ?? "", /has not been crossed/);
+
+  const factory = voiceWorldFromFactory({
+    orgId: "org-a",
+    fetchMode: "LIVE",
+    machines: [{
+      id: "m12",
+      code: "M-12",
+      name: "Hydraulic press",
+      line: "Line A",
+      lastSeen: "Synced",
+      healthScore: null,
+      signals: [{ name: "vibration", value: 6.5, unit: "mm/s" }],
+    }],
+    incidents: [],
+    edges: [],
+    graphSource: "LIVE",
+  });
+  const unknown = ask(noteExternalSelection(createVoiceSession(scopeA), "m12"), "Is the limit crossed?", factory);
+  assert.match(unknown.turn.answer?.text ?? "", /not established/);
+  assert.match(unknown.turn.answer?.text ?? "", /No approved limit/);
+  assert.doesNotMatch(unknown.turn.answer?.text ?? "", /has been crossed|below its 7\.5/);
+  assert.equal(factory.assets[0]?.warning, false);
+});

@@ -877,6 +877,10 @@ export function tierSummary(visuals: readonly ResolvedVisual[]): string {
   if (family === 0 && generated === 0) {
     text += " No declared class, so blocks stay schematic.";
   }
+  const hazardPaint = visuals.some((visual) =>
+    visual.parts.some((part) => part.material === "hazard-amber" || part.material === "hazard-black"),
+  );
+  if (hazardPaint) text += " Amber and black stripes are hazard paint, not a warning.";
   return text.trim();
 }
 

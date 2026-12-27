@@ -281,7 +281,7 @@ export function VoiceDock({
     <section className={styles.voiceDock} aria-label="Factory questions" id="spatial-voice-dock">
       <p className={styles.kicker}>Questions</p>
       <p className={styles.voiceLimit}>
-        Fixed commands for this factory view. Not a general conversation. The microphone starts only when you press it, and the clip is discarded here. It is not uploaded.
+        Fixed commands for this factory view. Not a general conversation. The microphone starts only when you press it, and the clip is discarded here. It is not uploaded. These buttons change the question or the playback. They do not start, stop, or connect equipment.
       </p>
       <form
         className={styles.voiceForm}

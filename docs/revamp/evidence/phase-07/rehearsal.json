@@ -1,0 +1,152 @@
+{
+  "kind": "internal",
+  "participantPresent": false,
+  "simulationLabel": "Simulation",
+  "sharedWorkspaceMutated": false,
+  "opening": "You just took over this line. What needs your attention?",
+  "waitSeconds": 5,
+  "recommendation": {
+    "choice": "simplify",
+    "statement": "Simplify the first glance. Keep the floor as the preview picture, and do not make an answer card the default."
+  },
+  "scene": {
+    "attentionId": "fdr-1",
+    "attentionName": "Feeder",
+    "largerHealthyId": "prs-1",
+    "priorityIgnoresSpan": true,
+    "evidenceActions": 2,
+    "limitText": "The approved limit has not been crossed. FDR-1 is below its 7.5 mm/s limit at 6.5 mm/s. The recorded points rise. This does not name a part.",
+    "riseIsNotBreach": true,
+    "breachText": "The approved limit has been crossed. FDR-1 is above its 7.5 mm/s limit at 8.1 mm/s. The recorded points rise. This does not name a part.",
+    "breachIsNamed": true,
+    "dependencyText": "PRS-1 (feeds) depends on FDR-1 in the factory graph already loaded. This is not a scored impact, and it does not show severity or hours.",
+    "dependencyNamesOtherMachine": true,
+    "backClears": true,
+    "hazardCaption": "2 reviewed family models (illustrative). Amber and black stripes are hazard paint, not a warning.",
+    "mutedCaptionKept": true,
+    "disconnectedNamesAttention": true,
+    "disconnectedDoesNotSayRunning": true,
+    "writes": []
+  },
+  "ambiguousControls": [],
+  "criteria": {
+    "identifyWithinSeconds": 10,
+    "identifySecondsObserved": null,
+    "evidenceActions": 2,
+    "evidenceActionsOnPath": 2,
+    "singleParticipantIsNotGeneral": true
+  },
+  "blankNotes": [
+    {
+      "task": "What needs your attention?",
+      "actual first action": "",
+      "elapsed seconds": "",
+      "assistance": "",
+      "mistaken belief": "",
+      "quote": "",
+      "proposed fix": ""
+    },
+    {
+      "task": "How would you check that?",
+      "actual first action": "",
+      "elapsed seconds": "",
+      "assistance": "",
+      "mistaken belief": "",
+      "quote": "",
+      "proposed fix": ""
+    },
+    {
+      "task": "Has a limit been crossed?",
+      "actual first action": "",
+      "elapsed seconds": "",
+      "assistance": "",
+      "mistaken belief": "",
+      "quote": "",
+      "proposed fix": ""
+    },
+    {
+      "task": "How would you ask a follow-up?",
+      "actual first action": "",
+      "elapsed seconds": "",
+      "assistance": "",
+      "mistaken belief": "",
+      "quote": "",
+      "proposed fix": ""
+    },
+    {
+      "task": "How do you get back?",
+      "actual first action": "",
+      "elapsed seconds": "",
+      "assistance": "",
+      "mistaken belief": "",
+      "quote": "",
+      "proposed fix": ""
+    }
+  ],
+  "coldEntry": [
+    {
+      "id": "login",
+      "action": "Sign in with the existing account form.",
+      "verified": "not-run",
+      "note": "SessionGate already owns login. This rehearsal did not create an account or sign in."
+    },
+    {
+      "id": "preview",
+      "action": "Open /factory?spatial=1 on the existing factory page.",
+      "verified": "internal",
+      "note": "The query is the documented switch. A fresh store stays classic. No fictional setup button was added."
+    },
+    {
+      "id": "simulation",
+      "action": "Show an explicit Simulation label on an approved fixture, and do not use a shared workspace.",
+      "verified": "internal",
+      "note": "The live factory page passes demo false because the twin payload has no simulation flag. That page must not be labeled Simulation."
+    },
+    {
+      "id": "line",
+      "action": "Land on the selected line with nothing selected.",
+      "verified": "internal",
+      "note": "Empty selection remains the line. The rehearsal fixture does not preselect the large model."
+    },
+    {
+      "id": "warning",
+      "action": "Find the warning without being told which machine.",
+      "verified": "internal",
+      "note": "The narrow-screen lead and the typed attention question name the supplied warning. A person was not timed."
+    },
+    {
+      "id": "evidence",
+      "action": "Open evidence.",
+      "verified": "internal",
+      "note": "Select the machine, then Inspect selection. That is two actions. The rehearsal did not click them."
+    },
+    {
+      "id": "follow-up",
+      "action": "Ask a typed follow-up. Speech-to-text stays unavailable.",
+      "verified": "internal",
+      "note": "Has a limit been crossed? is a closed command. A microphone was not opened."
+    },
+    {
+      "id": "dependencies",
+      "action": "Open Dependencies, or ask which machines depend on it.",
+      "verified": "internal",
+      "note": "The question uses production links already in the fixture. It does not call blast radius."
+    },
+    {
+      "id": "back",
+      "action": "Return to the line without extra instructions.",
+      "verified": "internal",
+      "note": "Go back clears the selection. Show the line is the pointer control."
+    }
+  ],
+  "notRun": [
+    "No participant was present. Elapsed seconds, quotes, and mistaken beliefs were not recorded.",
+    "The signed-in /factory page was not opened. Ribbon height was not measured.",
+    "A microphone was not opened. Speech-to-text remains unavailable.",
+    "Headless screenshots of the signed-in app were not produced by this report.",
+    "The live factory page has no simulation flag, no declared press, and no approved limit.",
+    "The reviewed press recipe still draws hazard paint. The stage caption says that paint is not a warning.",
+    "A scope change drops the previous answer. The rehearsal org is org-rehearsal; org-other starts empty.",
+    "Scope loss cleared the selection memory."
+  ]
+}

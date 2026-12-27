@@ -28,6 +28,7 @@ export const VOICE_INTENTS = [
   "list_attention",
   "focus_asset",
   "show_signal",
+  "check_limit",
   "explain_change",
   "trace_dependencies",
   "show_historical_range",
@@ -75,6 +76,11 @@ export const COMMAND_GROUPS: readonly { intent: VoiceIntentName; title: string; 
     phrases: ["Show me why", "Show the signal", "ஏன் காட்டு", "Signal காட்டு"],
   },
   {
+    intent: "check_limit",
+    title: "Check a limit",
+    phrases: ["Has a limit been crossed?", "Has the limit been crossed?", "Is the limit crossed?"],
+  },
+  {
     intent: "explain_change",
     title: "Explain a change",
     phrases: ["What changed?", "What changed on it?", "என்ன மாறியது"],
@@ -104,11 +110,21 @@ export const COMMAND_GROUPS: readonly { intent: VoiceIntentName; title: string; 
 const ATTENTION = [
   "which machine needs me",
   "what needs attention",
+  "what needs your attention",
+  "what needs my attention",
   "list attention",
   "எந்த இயந்திரம் எனக்கு தேவை",
   "எந்த machine needs me",
   "which machine எனக்கு தேவை",
 ];
+
+const LIMIT_EXACT = [
+  "has a limit been crossed",
+  "has the limit been crossed",
+  "is the limit crossed",
+  "is a limit crossed",
+];
+const LIMIT_PREFIX = ["has a limit been crossed on", "has the limit been crossed on"];
 
 const SIGNAL_EXACT = ["show me why", "show the signal", "show signal", "why", "ஏன் காட்டு", "signal காட்டு"];
 const SIGNAL_PREFIX = ["show me why", "show the signal of", "show signal of"];
@@ -168,6 +184,8 @@ export interface VoiceAsset {
   line: string | null;
   signals: readonly VoiceSignal[];
   incidents: readonly { id: string; status: string; text: string | null }[];
+  /** True only when the caller supplies a warning that is not a factory status word. */
+  warning?: boolean;
 }
 
 export interface VoiceEdge {
@@ -261,6 +279,7 @@ export interface VoiceSession {
 type Parsed =
   | { kind: "attention" }
   | { kind: "show-signal"; query: string | null }
+  | { kind: "limit"; query: string | null }
   | { kind: "change"; query: string | null }
   | { kind: "dependencies"; query: string | null }
   | { kind: "history"; query: string | null }
@@ -368,6 +387,7 @@ export function voiceWorldFromFactory(input: {
         status: row.status,
         text: row.text ?? null,
       })),
+      warning: false,
     });
   }
   return {
@@ -402,6 +422,8 @@ export function parseCommand(text: string): Parsed {
   const refusal = matchRefusal(text, normalized);
   if (refusal) return refusal;
   if (ATTENTION.some((phrase) => normalized === phrase)) return { kind: "attention" };
+  const limit = takeQuery(normalized, LIMIT_EXACT, LIMIT_PREFIX);
+  if (limit !== undefined) return { kind: "limit", query: limit };
   const signal = takeQuery(normalized, SIGNAL_EXACT, SIGNAL_PREFIX);
   if (signal !== undefined) return { kind: "show-signal", query: signal };
   const change = takeQuery(normalized, CHANGE_EXACT, CHANGE_PREFIX);
@@ -636,7 +658,7 @@ function resolveAnswer(
   if (parsed.kind === "attention") return answerAttention(session, world, nowMs, languageCode, stageMounted, preferredSignalByAsset);
   if (parsed.kind === "back") return answerBack(session, languageCode);
   if (parsed.kind === "draft") return finish(session, draftAnswer(languageCode), "prepare_draft_link", null);
-  if (parsed.kind === "show-signal" || parsed.kind === "change" || parsed.kind === "dependencies" || parsed.kind === "history" || parsed.kind === "focus") {
+  if (parsed.kind === "show-signal" || parsed.kind === "limit" || parsed.kind === "change" || parsed.kind === "dependencies" || parsed.kind === "history" || parsed.kind === "focus") {
     return answerAboutAsset(session, parsed, world, nowMs, languageCode, stageMounted, preferredSignalByAsset);
   }
   const choice = matchClarify(session.memory.clarify, text, world);
@@ -683,13 +705,17 @@ function answerAttention(
       languageCode,
     ), "list_attention", null);
   }
-  const needing = world.assets.filter((asset) => asset.incidents.some((item) => isActiveIncident(item.status)));
-  needing.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const needing = world.assets.filter((asset) => asset.warning === true || asset.incidents.some((item) => isActiveIncident(item.status)));
+  needing.sort((a, b) => {
+    const rank = Number(!a.incidents.some((item) => isActiveIncident(item.status))) - Number(!b.incidents.some((item) => isActiveIncident(item.status)));
+    if (rank !== 0) return rank;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
   if (needing.length === 0) {
     const names = loadedNames(world);
     const extra = names ? ` Loaded machines: ${names}.` : "";
     return finish(session, evidenceAnswer(
-      `No open incident is on file for the machines loaded in this organisation. A missing signal is not treated as a request for attention.${extra}`,
+      `No open incident is on file, and no supplied warning is on file, for the machines loaded in this organisation. A missing signal is not treated as a request for attention.${extra}`,
       "ok",
       noneSource("Open and acknowledged incidents already on this list. No new incident fetch was started."),
       { kind: "none" },
@@ -699,6 +725,7 @@ function answerAttention(
   if (needing.length === 1) {
     const only = needing[0];
     if (!only) return finish(session, unsupportedAnswer(languageCode), "unsupported", null);
+    const incident = only.incidents.some((item) => isActiveIncident(item.status));
     return answerAboutAsset(
       { ...session, memory: { ...session.memory, selectedId: only.id } },
       { kind: "show-signal", query: only.id },
@@ -708,7 +735,9 @@ function answerAttention(
       stageMounted,
       preferredSignalByAsset,
       "list_attention",
-      "This is the only machine with an open incident.",
+      incident
+        ? "This is the only machine with an open incident."
+        : "This is a supplied warning, not an open incident. It was not chosen because of its size.",
     );
   }
   const options = needing.map(optionOf);
@@ -717,7 +746,7 @@ function answerAttention(
     prompt: "Choose the machine to open.",
     options,
   };
-  const text = `${first?.label ?? "A machine"} is listed first. ${options.length - 1} other loaded machines also have an open incident. Choose one. A missing signal is not treated as attention.`;
+  const text = `${first?.label ?? "A machine"} is listed first. ${options.length - 1} other loaded machines also need attention. Choose one. Size is not the order. A missing signal is not treated as attention.`;
   return finish(session, evidenceAnswer(
     text,
     "intent",
@@ -797,7 +826,39 @@ function sentenceFor(
   if (kind === "dependencies") return dependencySentence(asset, world);
   if (kind === "change") return changeSentence(asset, signal, panel);
   if (kind === "history") return rangeSentence(asset, signal, panel);
+  if (kind === "limit") return limitSentence(asset, signal, panel);
   return signalSentence(asset, signal, panel);
+}
+
+function limitSentence(asset: VoiceAsset, signal: VoiceSignal | null, panel: EvidencePanel): string {
+  const label = assetLabel(asset);
+  const points = timedPoints(signal);
+  let trend = " A trend is not substantiated.";
+  if (points.length >= 2) {
+    const first = points[0];
+    const last = points[points.length - 1];
+    if (first && last && last.value > first.value) trend = " The recorded points rise.";
+    else if (first && last && last.value < first.value) trend = " The recorded points fall.";
+    else trend = " The recorded points hold.";
+  }
+  if (!signal || signal.value === null || !Number.isFinite(signal.value)) {
+    return `A limit crossing is not established for ${label}. No measurement is on this record.${trend} This does not name a part.`;
+  }
+  const limit = signal.approvedLimit;
+  const comparable = Boolean(limit && signal.unit && limit.unit === signal.unit);
+  if (!comparable || !limit) {
+    return `A limit crossing is not established for ${label}. No approved limit in the same unit is on this record.${trend} This does not name a part.`;
+  }
+  const above = signal.value > limit.value;
+  const equal = signal.value === limit.value;
+  const crossed = above
+    ? "The approved limit has been crossed."
+    : equal
+      ? "The recorded value is equal to the approved limit. That is not shown as a crossing."
+      : "The approved limit has not been crossed.";
+  const relation = above ? "above" : equal ? "equal to" : "below";
+  const current = panel.claimsCurrent ? "" : " This is not a current claim.";
+  return `${crossed} ${label} is ${relation} its ${limit.value} ${limit.unit} limit at ${signal.value} ${signal.unit}.${trend}${current} This does not name a part.`;
 }
 
 function signalSentence(asset: VoiceAsset, signal: VoiceSignal | null, panel: EvidencePanel): string {
@@ -1129,6 +1190,7 @@ function isIntentName(value: string | null): value is VoiceIntentName {
 
 function intentFor(kind: Parsed["kind"]): VoiceIntentName {
   if (kind === "show-signal") return "show_signal";
+  if (kind === "limit") return "check_limit";
   if (kind === "change") return "explain_change";
   if (kind === "dependencies") return "trace_dependencies";
   if (kind === "history") return "show_historical_range";

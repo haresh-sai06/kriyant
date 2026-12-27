@@ -93,6 +93,16 @@ A live factory machine still has no sample time and no approved limit after `nor
 
 Play uses `window.speechSynthesis` when the browser has it, with the language registry’s spoken code. Tamil stays `ta-IN`. Assamese asks the browser for `bn-IN`. The enterprise ribbon code `or-IN` is not in the registry, so that plan says playback would use `en-IN`. Studio translate and Bulbul are not called.
 
+## Phase 07 check
+
+The preview checklist, picture fallback, and moderator sheet are in `docs/revamp/SURVEY.md`. No participant was present. The note table is blank.
+
+The floor lead names one supplied warning or open incident and does not use mesh size. It is in the page flow at every width. Below 768 px it is full width, above the shorter stage and the asset list. Loading and an unavailable incident list do not name a machine. Amber copy says the warning mark is not selection, not hazard paint, and not a running motor. When a reviewed model draws amber and black stripes, the stage caption says that paint is not a warning.
+
+`demoNote(true)` is the word Simulation. The factory page still passes `demo={false}` (G26). A shared workspace is not labeled.
+
+“What needs your attention?” is the same closed attention command as “Which machine needs me?”. A supplied `warning: true` counts. The factory adapter sets that flag false. “Has a limit been crossed?” is a closed limit command. A rise below an approved limit is not a crossing. A factory machine with no timestamp and no approved limit is not graded (G24). The dock sentence says the buttons do not start, stop, or connect equipment.
+
 ## Rollback
 
-Remove `frontend/src/components/spatial/`, `frontend/src/lib/spatial/preview.ts`, `frontend/src/lib/spatial/usePreview.tsx`, `frontend/src/lib/spatial/preview.test.ts`, `frontend/src/lib/spatial/floor.ts`, `frontend/src/lib/spatial/floor.test.ts`, `frontend/src/lib/spatial/hero.ts`, `frontend/src/lib/spatial/hero.test.ts`, `frontend/src/lib/spatial/focus.ts`, `frontend/src/lib/spatial/focus.test.ts`, `frontend/src/lib/spatial/voice.ts`, and `frontend/src/lib/spatial/voice.test.ts`. Restore `frontend/src/app/factory/page.tsx`, `frontend/src/components/Session.tsx`, and `frontend/tsconfig.json`. The session flag can be removed by signing out or by setting `spatial=0`. No server data is written by the switch, the floor, the line stage, the evidence sheet, or a factory question.
+Remove `frontend/src/components/spatial/`, `frontend/src/lib/spatial/preview.ts`, `frontend/src/lib/spatial/usePreview.tsx`, `frontend/src/lib/spatial/preview.test.ts`, `frontend/src/lib/spatial/floor.ts`, `frontend/src/lib/spatial/floor.test.ts`, `frontend/src/lib/spatial/hero.ts`, `frontend/src/lib/spatial/hero.test.ts`, `frontend/src/lib/spatial/focus.ts`, `frontend/src/lib/spatial/focus.test.ts`, `frontend/src/lib/spatial/voice.ts`, `frontend/src/lib/spatial/voice.test.ts`, `frontend/src/lib/spatial/survey.ts`, and `frontend/src/lib/spatial/survey.test.ts`. Restore `frontend/src/app/factory/page.tsx`, `frontend/src/components/Session.tsx`, and `frontend/tsconfig.json`. The session flag can be removed by signing out or by setting `spatial=0`. No server data is written by the switch, the floor, the line stage, the evidence sheet, or a factory question.

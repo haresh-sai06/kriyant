@@ -13,9 +13,11 @@ import {
   emptyPlantCopy,
   fetchFailureCopy,
   floorMarker,
+  AMBER_MEANING,
   floorOrder,
   layoutFloor,
   markerCopy,
+  priorityLead,
   placeLabels,
   placementCaption,
   poseForBounds,
@@ -550,6 +552,7 @@ export function SpatialFloor({
   onShowLine,
   onRetry,
   presentation,
+  attentionFeed,
   fitToken,
   onFit,
   inspecting = false,
@@ -571,6 +574,7 @@ export function SpatialFloor({
   onShowLine: () => void;
   onRetry: () => void;
   presentation: FloorPresentation;
+  attentionFeed: "loading" | "unavailable" | "ready";
   fitToken: number;
   onFit: () => void;
   inspecting?: boolean;
@@ -617,6 +621,21 @@ export function SpatialFloor({
     return map;
   }, [prepared, layout.placed, detail]);
   const filters = useMemo<FocusFilters>(() => ({ presentation }), [presentation]);
+  const attention = useMemo(() => priorityLead({
+    feed: attentionFeed,
+    assets: prepared.map((asset) => {
+      const bounds = visuals.get(asset.id)?.bounds;
+      const span = bounds ? bounds.width * bounds.height * bounds.depth : undefined;
+      return {
+        id: asset.id,
+        name: asset.name,
+        code: asset.code,
+        warning: asset.warning,
+        openIncident: asset.openIncidentIds.length > 0,
+        span,
+      };
+    }),
+  }), [attentionFeed, prepared, visuals]);
   const caption = `${placementCaption(layout)} ${tierSummary([...visuals.values()])}`.trim();
   const failure = fetchFailureCopy(errorDetail);
   const empty = emptyPlantCopy(orgId);
@@ -764,6 +783,26 @@ export function SpatialFloor({
 
   return (
     <div className={styles.floorWorkspace} data-spatial-floor="on">
+      <div className={styles.priority} data-spatial-priority={attention.state}>
+        <p>{attention.text}</p>
+        <p>{AMBER_MEANING}</p>
+        {attention.primary ? (
+          <button type="button" className={styles.barButton} onClick={() => onSelect(attention.primary?.id ?? "")}>
+            Show {attention.primary.name}
+          </button>
+        ) : null}
+        {attention.alternatives.length > 0 ? (
+          <ul className={styles.assetRows}>
+            {attention.alternatives.map((item) => (
+              <li key={item.id}>
+                <button type="button" className={styles.textButton} onClick={() => onSelect(item.id)}>
+                  Alternative: {item.name}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
       {fetchMode === "OFFLINE" && assets.length > 0 ? (
         <div className={styles.inlineNote} role="status">
           <p>
