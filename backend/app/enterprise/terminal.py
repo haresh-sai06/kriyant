@@ -336,6 +336,7 @@ async def terminal_ws(ws: WebSocket) -> None:
                 await ws.send_json({"type": "output", "data": "\n^C (session interrupted)\n"})
                 break
             if proc.stdin and proc.poll() is None:
+                data = data.replace("\r\n", "\n").replace("\r", "\n")
                 if not data.endswith("\n"):
                     data += "\n"
                 proc.stdin.write(data)

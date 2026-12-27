@@ -781,6 +781,11 @@ def list_gateways(
                 "software_version": g.software_version,
                 "buffer_depth": g.buffer_depth,
                 "buffer_capacity": g.buffer_capacity,
+                "buffer": {
+                    "buffered_rows": g.buffer_depth,
+                    "max_rows": g.buffer_capacity,
+                    "disk_mb": round(g.buffer_depth * 0.0005, 3),
+                },
                 "outage_simulated": g.outage_simulated,
                 "last_heartbeat_at": g.last_heartbeat_at.isoformat() if g.last_heartbeat_at else None,
             }
@@ -917,24 +922,32 @@ def discover_connector(
         with httpx.Client(timeout=1.5) as client:
             r = client.post(f"{GATEWAY_URL()}/connectors/{connector_id}/discover")
             if r.status_code == 200:
-                return r.json()
+                payload = r.json()
+                discovered = payload.get("discovered_assets") or payload.get("assets") or []
+                return {
+                    **payload,
+                    "assets": discovered,
+                    "discovered_assets": discovered,
+                }
     except Exception:
         pass
+    fallback_assets = [
+        {
+            "asset_id": aid,
+            "signals": [
+                {"name": "vibration_mm_s", "unit": "mm/s", "data_type": "float"},
+                {"name": "temperature_c", "unit": "C", "data_type": "float"},
+            ],
+        }
+        for aid in (conn.asset_bindings_json or ["discovered-unit-01"])
+    ]
     return {
         "connector_id": conn.id,
         "protocol": conn.protocol,
         "mode": conn.mode,
         "read_only": True,
-        "discovered_assets": [
-            {
-                "asset_id": aid,
-                "signals": [
-                    {"name": "vibration_mm_s", "unit": "mm/s", "data_type": "float"},
-                    {"name": "temperature_c", "unit": "C", "data_type": "float"},
-                ],
-            }
-            for aid in (conn.asset_bindings_json or ["discovered-unit-01"])
-        ],
+        "assets": fallback_assets,
+        "discovered_assets": fallback_assets,
     }
 
 
@@ -2260,12 +2273,7 @@ def materialize_twins(
 # Proxy to Isolated Agent / AI Microservice (:8020) with graceful degradation
 # =====================================================================
 
-@router.api_route("/ai/{path:path}", methods=["GET", "POST"])
-async def proxy_ai_service(
-    path: str,
-    request: Request,
-    ctx: EnterpriseContext = Depends(get_enterprise_context),
-) -> Response:
+async def _proxy_ai_service(path: str, request: Request) -> Response:
     base = AGENT_SERVICE_URL()
     target = f"{base}/ai/{path.lstrip('/')}"
     raw_body = await request.body()
@@ -2299,3 +2307,21 @@ async def proxy_ai_service(
                 "safety_invariants": SAFETY_INVARIANTS,
             },
         )
+
+
+@router.get("/ai/{path:path}", operation_id="proxy_ai_service_get")
+async def proxy_ai_service_get(
+    path: str,
+    request: Request,
+    ctx: EnterpriseContext = Depends(get_enterprise_context),
+) -> Response:
+    return await _proxy_ai_service(path, request)
+
+
+@router.post("/ai/{path:path}", operation_id="proxy_ai_service_post")
+async def proxy_ai_service_post(
+    path: str,
+    request: Request,
+    ctx: EnterpriseContext = Depends(get_enterprise_context),
+) -> Response:
+    return await _proxy_ai_service(path, request)
