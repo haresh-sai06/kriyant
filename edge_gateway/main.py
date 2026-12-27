@@ -29,43 +29,59 @@ class OutageRequest(BaseModel):
     active: bool
 
 
+DEFAULT_SIM_ASSET_MAP: dict[str, str] = {
+    "AUTO-PRESS-01": "m-press-12",
+    "AUTO-CNC-12": "m-cnc-03",
+    "AUTO-ROBOT-04": "m-robot-07",
+    "AUTO-CONV-02": "m-conv-01",
+}
+
+
+def _map_asset_id(raw_asset_id: str) -> str:
+    return DEFAULT_SIM_ASSET_MAP.get(raw_asset_id, raw_asset_id)
+
+
 def _default_connectors(sim_url: str, modbus_host: str, modbus_port: int) -> list[ConnectorConfig]:
     return [
         ConnectorConfig(
-            connector_id="conn-modbus-tcp-01",
-            name="Press 01 Modbus TCP",
+            connector_id="conn-modbus-tcp",
+            name="Hydraulic Press Modbus TCP",
             protocol="modbus_tcp",
             host=modbus_host,
             port=modbus_port,
             unit_id=1,
-            asset_id="AUTO-PRESS-01",
+            asset_id="m-press-12",
             options={
                 "archetype": "press",
+                "simulator_asset_id": "AUTO-PRESS-01",
+                "asset_id_map": DEFAULT_SIM_ASSET_MAP,
                 "register_map": [
-                    {"address": 0, "signal_name": "vibration", "unit": "mm/s", "scale": 100.0},
-                    {"address": 1, "signal_name": "temperature", "unit": "C", "scale": 10.0},
-                    {"address": 2, "signal_name": "hydraulic_pressure", "unit": "bar", "scale": 10.0},
-                    {"address": 3, "signal_name": "current", "unit": "A", "scale": 10.0},
+                    {"address": 0, "signal_name": "vibration_mm_s", "unit": "mm/s", "scale": 100.0},
+                    {"address": 1, "signal_name": "temperature_c", "unit": "C", "scale": 10.0},
+                    {"address": 2, "signal_name": "pressure_bar", "unit": "bar", "scale": 10.0},
+                    {"address": 3, "signal_name": "current_a", "unit": "A", "scale": 10.0},
                 ],
             },
         ),
         ConnectorConfig(
-            connector_id="conn-opcua-01",
-            name="Weld Robot OPC UA",
+            connector_id="conn-opcua",
+            name="CNC & Robotics OPC UA",
             protocol="opc_ua",
             endpoint=sim_url,
-            asset_id="AUTO-ROBOT-04",
+            asset_id="m-robot-07",
+            options={"asset_id_map": DEFAULT_SIM_ASSET_MAP},
         ),
         ConnectorConfig(
-            connector_id="conn-mqtt-01",
-            name="Conveyor MQTT Broker",
+            connector_id="conn-mqtt",
+            name="IIoT Vibration MQTT Broker",
             protocol="mqtt",
             endpoint=sim_url,
-            asset_id="AUTO-CONV-02",
+            asset_id="m-conv-01",
+            options={"asset_id_map": DEFAULT_SIM_ASSET_MAP},
         ),
         ConnectorConfig(
-            connector_id="conn-sap-01",
-            name="SAP S/4HANA OData",
+            connector_id="conn-sap-api",
+            name="SAP S/4HANA OData Adapter",
             protocol="sap_api",
             endpoint=os.getenv("MOCK_ERP_URL", "http://127.0.0.1:8010"),
         ),
@@ -137,6 +153,8 @@ class GatewayRuntime:
         for adapter in adapters:
             try:
                 envelopes = adapter.poll_and_normalize()
+                for env in envelopes:
+                    env.asset_id = _map_asset_id(env.asset_id)
                 total += self.buffer.enqueue(envelopes)
             except Exception as exc:
                 adapter._connected = False
@@ -276,11 +294,21 @@ def create_app(
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         assets = adapter.discover()
+        serialized: list[dict[str, Any]] = []
+        for a in assets:
+            item = a.model_dump()
+            raw_aid = item["asset_id"]
+            mapped_aid = _map_asset_id(raw_aid)
+            if mapped_aid != raw_aid:
+                item.setdefault("metadata", {})["simulator_asset_id"] = raw_aid
+                item["asset_id"] = mapped_aid
+            serialized.append(item)
         return {
             "connector_id": connector_id,
             "protocol": adapter.protocol,
             "mode": adapter._mode,
-            "assets": [a.model_dump() for a in assets],
+            "assets": serialized,
+            "discovered_assets": serialized,
         }
 
     @app.post("/connectors/{connector_id}/poll")
@@ -291,6 +319,8 @@ def create_app(
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         try:
             envelopes = adapter.poll_and_normalize()
+            for env in envelopes:
+                env.asset_id = _map_asset_id(env.asset_id)
         except Exception as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
         buffered = buffer.enqueue(envelopes) if buffer_records else 0

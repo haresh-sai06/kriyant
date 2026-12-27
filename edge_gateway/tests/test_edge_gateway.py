@@ -201,7 +201,9 @@ def test_gateway_outage_buffering_retry_and_recovery_drain(tmp_path: Path) -> No
             )
             assert reg.status_code == 200
             assert client.post("/connectors/conn-s7-test/test").json()["health"]["mode"] == "simulated"
-            assert len(client.post("/connectors/conn-s7-test/discover").json()["assets"]) == 1
+            disc = client.post("/connectors/conn-s7-test/discover").json()
+            assert len(disc["assets"]) == 1
+            assert disc["discovered_assets"] == disc["assets"]
 
             # 1) Simulate WAN outage -> buffer accumulates, flush holds records
             assert client.post("/simulate-outage", json={"active": True}).json()["outage_simulated"] is True
@@ -239,3 +241,41 @@ def test_gateway_outage_buffering_retry_and_recovery_drain(tmp_path: Path) -> No
             assert gw_status["buffer"]["pending_records"] == 0
     finally:
         mock_client.close()
+
+
+def test_default_connectors_match_core_seed_ids_and_discover_schema(tmp_path: Path) -> None:
+    app = create_app(
+        gateway_id="gw-chennai-01",
+        buffer_path=tmp_path / "seed_align.db",
+        enable_background_loop=False,
+        seed_defaults=True,
+    )
+    with TestClient(app) as client:
+        conns = {c["connector_id"]: c for c in client.get("/connectors").json()["connectors"]}
+        assert set(conns.keys()) == {"conn-modbus-tcp", "conn-opcua", "conn-mqtt", "conn-sap-api"}
+        assert conns["conn-modbus-tcp"]["asset_id"] == "m-press-12"
+        assert conns["conn-opcua"]["asset_id"] == "m-robot-07"
+        assert conns["conn-mqtt"]["asset_id"] == "m-conv-01"
+
+        disc = client.post("/connectors/conn-modbus-tcp/discover").json()
+        assert disc["assets"] == disc["discovered_assets"]
+        assert disc["assets"][0]["asset_id"] == "m-press-12"
+        sig_names = {s["signal_name"] for s in disc["assets"][0]["signals"]}
+        assert {"vibration_mm_s", "temperature_c", "pressure_bar", "current_a"} <= sig_names
+
+        # Verify simulator asset IDs transparently map to canonical seed IDs on poll
+        client.post(
+            "/connectors",
+            json={
+                "connector_id": "conn-sim-map",
+                "name": "Mapped S7",
+                "protocol": "s7",
+                "asset_id": "AUTO-PRESS-01",
+            },
+        )
+        polled = client.post("/connectors/conn-sim-map/poll", params={"buffer_records": False}).json()
+        assert all(env["asset_id"] == "m-press-12" for env in polled["envelopes"])
+        mapped_disc = client.post("/connectors/conn-sim-map/discover").json()
+        assert mapped_disc["assets"][0]["asset_id"] == "m-press-12"
+        assert mapped_disc["assets"][0]["metadata"]["simulator_asset_id"] == "AUTO-PRESS-01"
+
