@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { getOpsContext, getOpsDossier, listOpsPredictions, OpsClientError, type OpsPredictionDocument } from "@/lib/ops/client";
 import { formatPlant, learningCopy, machineHref, plantZone, safeReturn, sortAdvisories } from "@/lib/ops/machine";
 import { ErrorState } from "./ErrorState";
@@ -10,6 +10,8 @@ import { usePersona } from "./OpsChrome";
 import { SourceBadge } from "./SourceBadge";
 import { TimeLabel } from "./TimeLabel";
 import styles from "./ops.module.css";
+import { ForecastSlot } from "@/components/spatial/ForecastSlot";
+import { buildOpsForecastItem, groupForecastBoard, type ForecastSeriesPoint } from "@/lib/spatial/forecast";
 
 export function PredictionsBoard() {
   const params = useSearchParams();
@@ -66,7 +68,59 @@ export function PredictionsBoard() {
   const selected = rows.find((row) => row.predictionId === focus) ?? rows[0] ?? null;
   const learning = learningCopy(selected?.calculation);
 
+  const opsBoard = useMemo(() => {
+    const now = Date.now();
+    const items = rows.map((row) => {
+      const asset = names[row.assetId];
+      const parsedVal = asset?.value != null && asset.value !== "" ? Number(asset.value) : null;
+      const series: ForecastSeriesPoint[] = (row.evidence ?? [])
+        .map((ev) => {
+          const epochMs = ev.observedAt ? Date.parse(ev.observedAt) : Number.NaN;
+          const val = ev.value != null && ev.value !== "" ? Number(ev.value) : null;
+          return {
+            timestamp: ev.observedAt ?? "",
+            epochMs,
+            value: val !== null && Number.isFinite(val) ? val : null,
+            unit: row.unit ?? asset?.unit ?? null,
+          };
+        })
+        .filter((pt) => Number.isFinite(pt.epochMs));
+
+      return buildOpsForecastItem(
+        {
+          predictionId: row.predictionId,
+          assetId: row.assetId,
+          assetCode: asset?.code ?? row.assetId,
+          signalId: row.signalId,
+          kind: row.kind ?? "trend_crossing",
+          validity: row.validity ?? (row.expired ? "invalid" : "valid"),
+          reasonCode: row.reasonCode ?? "",
+          reasonText: row.reasonText ?? "",
+          estimateSeconds: row.estimateSeconds != null && row.estimateSeconds !== "" && Number.isFinite(Number(row.estimateSeconds)) ? Number(row.estimateSeconds) : null,
+          thresholdValue: row.limitValue != null && row.limitValue !== "" ? Number(row.limitValue) : null,
+          thresholdUnit: row.unit ?? asset?.unit ?? null,
+          operatingMode: null,
+          ruleRevisionId: row.revision != null ? `rev-${row.revision}` : null,
+          generatedAt: row.asOf ?? null,
+          expiresAt: row.validUntil ?? null,
+          latestObservedValue: parsedVal !== null && Number.isFinite(parsedVal) ? parsedVal : null,
+          latestSampleTime: row.asOf ?? null,
+          calculation: {
+            version: row.configVersion ?? undefined,
+            fitR2: row.fitR2 != null && row.fitR2 !== "" && Number.isFinite(Number(row.fitR2)) ? Number(row.fitR2) : undefined,
+            baselineCount: typeof row.calculation?.collected === "number" ? row.calculation.collected : undefined,
+            baselineRequired: typeof row.calculation?.required === "number" ? row.calculation.required : undefined,
+          },
+          series,
+        },
+        now,
+      );
+    });
+    return groupForecastBoard("ops-advisory", items);
+  }, [rows, names]);
+
   return (
+    <ForecastSlot board={opsBoard}>
     <div className={styles.split}>
       <div>
         <p><Link href={back}>Back</Link></p>
@@ -150,5 +204,6 @@ export function PredictionsBoard() {
         </aside>
       )}
     </div>
+    </ForecastSlot>
   );
 }

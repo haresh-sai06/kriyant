@@ -1,5 +1,25 @@
 # Spatial revamp status
 
+## Phase 10 — Make forecasts understandable and defensible
+
+**Result: PARTIAL.** The opt-in forecast inspection layer (`ForecastSlot`, `ForecastInspector`, `ForecastChart`, `forecast.ts`) is mounted on `/intelligence` and `/ops/predictions`. Classic remains the default. Isolated tests and `tsc --noEmit` passed. Signed-in browser click-through was not run.
+
+| Gate | State | Why |
+| --- | --- | --- |
+| Separate quantities & provenance | PASS as unit | Observed readings, active thresholds, anomaly/fit scores, estimated time-to-limit (`neverFailureDate: true`), and modeled RUL are kept separate. Unverified provenance or heuristic defaults (`linear_ewma`, `nominal_baseline`, `proximity_heuristic`, `threshold_breached`) are excluded from priority warnings (G30) |
+| Synchronized single-unit chart & table | PASS as unit | Solid observed segments split on gaps, labeled horizontal limit, dashed future segment only when fresh & verified, no confidence ribbon without explicit bounds, mixed/missing units rejected, accessible table alternative included |
+| Priority grouping & "Why this warning?" | PASS as unit | Groups valid warnings, monitoring normally, learning, and unavailable; reveals observed values, approved rule, lineage, and explicit no-ticket-claimed notice; advisory drill-down opens `/ops/machines/{id}` |
+| Enterprise vs Operations separation & SAP draft | PASS as unit | Separate source boards (`enterprise-predictive` vs `ops-advisory`), separate expiry policies, SAP notifications explicitly marked draft-only (never a dispatched work order), live polling (`/v1/enterprise/live/workspace`) documented as providing no forecasts |
+| Required unit fixtures (incl. 6.5 < 7.5) | PASS | 12 unit tests cover rising below limit (6.5 < 7.5, no incident implied), already high, flat, no baseline/learning, stale input (invalidates future headline & suppresses green score), changed version, missing unit, heuristic default, negative slope, gaps, mixed units, and source separation |
+| Protected paths & classic default | PASS | No backend/worker/db/contracts/package.json changes; `spatial` flag default OFF; no backend ingestion triggered |
+| Signed-in click-through | NOT RUN | No live workspace session opened in this run |
+
+### Calculation lineage recorded
+- **Enterprise predictive**: `POST /v1/enterprise/telemetry/ingest` -> `evaluate_and_persist_forecast` (`backend/app/enterprise/predictive.py`) -> `GET /v1/enterprise/intelligence/predictions`.
+- **Operations advisory**: `backend/worker/advisory.py` (`advisory-demo-1`, 60 baseline + 24 current good points at 5s cadence) -> `GET /v1/ops/predictions`.
+- **Enterprise live polling**: `GET /v1/enterprise/live/workspace` (`backend/app/enterprise/live.py`) does **not** compute or return forecasts.
+
+
 ## Phase 09 — Deep machine inspection and adaptive industry views
 
 **Result: PARTIAL.** The opt-in inspection, the explosion contract, and the industry vocabulary are in the tree. Isolated tests, `tsc --noEmit`, and `npm run build` passed. Classic stays the default. Live records do not explode, because no authored part hierarchy is on those payloads (G29). No signed-in session was opened, no account was created, and no synthesize, upload, or simulator call was made. Those acceptance clicks stay open.

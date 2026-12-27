@@ -1200,3 +1200,240 @@
     border: 1px solid CanvasText;
   }
 }
+
+/* Phase 10 — Defensible forecasts */
+.fcRoot {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--t-rule, rgba(99, 215, 198, 0.22));
+  background: var(--sp-surface, #112528);
+  color: var(--sp-text, #F1F8F7);
+  border-radius: 6px;
+  margin-bottom: 16px;
+}
+.fcTopBar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.fcSourceTag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--sp-accent, #63D7C6);
+}
+.fcLineageMeta {
+  margin: 4px 0 0;
+  font-size: 12px;
+  opacity: 0.8;
+}
+.fcClassicBtn,
+.fcToggleBtn {
+  padding: 6px 12px;
+  font-size: 12px;
+  border-radius: 4px;
+  border: 1px solid var(--sp-accent, #63D7C6);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.fcNotice,
+.fcLiveNote {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.85;
+  padding: 8px 10px;
+  border-left: 3px solid var(--sp-warn, #F0C36A);
+  background: rgba(240, 195, 106, 0.08);
+}
+.fcLayout {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) minmax(320px, 1.4fr);
+  gap: 16px;
+}
+@media (max-width: 960px) {
+  .fcLayout {
+    grid-template-columns: 1fr;
+  }
+}
+.fcGroups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.fcGroup {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+  padding: 10px;
+}
+.fcGroupTitle {
+  margin: 0 0 8px;
+  font-size: 13px;
+  display: flex;
+  justify-content: space-between;
+}
+.fcCount {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+.fcList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.fcRow {
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.fcRowActive {
+  border-color: var(--sp-accent, #63D7C6);
+  background: rgba(99, 215, 198, 0.1);
+}
+.fcRowMain {
+  font-size: 13px;
+}
+.fcRowHeadline {
+  font-size: 12px;
+  opacity: 0.9;
+}
+.fcRowMeta {
+  font-size: 11px;
+  opacity: 0.7;
+}
+.fcDetail {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+  padding: 12px;
+}
+.fcDetailStack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.fcDetailHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+.fcHeadline {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.fcLink {
+  color: var(--sp-accent, #63D7C6);
+  font-size: 12px;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+.fcMuted {
+  margin: 0;
+  font-size: 12px;
+  opacity: 0.75;
+}
+.fcQuantities {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.fcQuantities dt {
+  font-size: 11px;
+  opacity: 0.7;
+}
+.fcQuantities dd {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.fcSapDraft {
+  padding: 8px 10px;
+  border: 1px solid var(--sp-warn, #F0C36A);
+  border-radius: 4px;
+  font-size: 12px;
+}
+.fcChartBox {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+  padding: 10px;
+}
+.fcChartHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.fcChartTitle {
+  font-size: 12px;
+  font-weight: 600;
+}
+.fcSvg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.fcChartLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 6px;
+  font-size: 11px;
+  opacity: 0.75;
+}
+.fcChartEmpty {
+  padding: 12px;
+  border: 1px dashed rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+  font-size: 12px;
+}
+.fcTableWrap {
+  overflow-x: auto;
+}
+.fcTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.fcTable th,
+.fcTable td {
+  padding: 4px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  text-align: left;
+}
+.fcNum {
+  font-variant-numeric: tabular-nums;
+}
+.fcWhyBox {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.fcWhyBody {
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fcWhyBody p {
+  margin: 0;
+}

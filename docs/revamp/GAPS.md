@@ -263,6 +263,16 @@ Phase 03 draws the preview floor from `fetchMachines` and `fetchKnowledgeGraph`.
 - **Phase 09:** Live pages pass `assembly: null` and `geometryReviewed: false`. Exploded stays disabled there. `illustrativeAssembly` is used by the unit test and `docs/revamp/evidence/phase-09/fixture.json` only. The pages do not import it. An unconfirmed candidate does not replace a reviewed shape.
 - **Acceptance:** Exploded stays off until a caller passes a hierarchy that `readAssembly` accepts. Do not draw an unreviewed spec. Do not generate or upload a model without a person using the existing control.
 
+
+### G30 — Enterprise `fetchPredictions` omits provenance fields (`computed_at`, `unit`, `trend_slope`, `estimator`)
+
+- **Request / response:** `GET /v1/enterprise/intelligence/predictions` persists `computed_at`, `estimator`, and `trend_slope` on `PredictiveForecast`, but `frontend/src/lib/twinApi.ts` `PredictionRecord` omits `computedAt`, `unit`, `observedValue`, `thresholdValue`, and `trendSlopePerHour`.
+- **Owner:** Enterprise intelligence endpoint and `twinApi.ts` client mapper (`twins:read`).
+- **Provenance:** Verified from `backend/app/enterprise/predictive.py`, `backend/app/enterprise/router.py`, and `frontend/src/lib/twinApi.ts`.
+- **Failure:** Ranking Enterprise RUL rows without `computed_at`, `unit`, or non-heuristic `estimator` would present stale or fallback defaults (`720h` `nominal_baseline`) as verified estimates.
+- **Phase 10:** `buildEnterpriseForecastItem` marks records without provenance or unit as `unverified-provenance` / `missing-unit` and excludes them from `valid-warning`. Live polling (`/v1/enterprise/live/workspace`) is explicitly documented as providing no forecasts.
+- **Acceptance:** Once `computed_at`, `unit`, `observed_value`, `threshold_value`, `trend_slope`, and `estimator` are returned and mapped, verified non-heuristic rows enter `valid-warning` or `monitoring-normally` without altering the UI contract.
+
 ## Not gaps
 
 - Live connect, rules, pause, and members exist under `/v1/enterprise/live` and are what home calls.

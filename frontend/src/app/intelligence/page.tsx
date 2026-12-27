@@ -19,6 +19,8 @@ import {
   type PredictionRecord,
 } from "@/lib/twinApi";
 import styles from "@/components/twins/twins.module.css";
+import { ForecastSlot } from "@/components/spatial/ForecastSlot";
+import { buildEnterpriseForecastItem, groupForecastBoard } from "@/lib/spatial/forecast";
 
 export default function IntelligencePage() {
   const [machines, setMachines] = useState<MachineAsset[]>([]);
@@ -67,6 +69,30 @@ export default function IntelligencePage() {
     () => predictions.find((p) => p.assetId === selectedAssetId) ?? predictions[0] ?? null,
     [predictions, selectedAssetId]
   );
+
+  const enterpriseBoard = useMemo(() => {
+    const now = Date.now();
+    const items = predictions.map((p) =>
+      buildEnterpriseForecastItem(
+        {
+          assetId: p.assetId,
+          assetName: p.assetName,
+          scope: p.line || "Enterprise workspace",
+          signalName: p.primarySignal,
+          healthScore: p.healthScore,
+          rulHours: p.rulHours,
+          rulLowHours: p.rulLowHours,
+          rulHighHours: p.rulHighHours,
+          driftScore: p.driftScore,
+          anomalyMethod: p.anomalyMethod,
+          estimator: p.evidenceCitations?.[0] ?? null,
+          draftSapNotificationId: p.sapDraftId ?? null,
+        },
+        now,
+      ),
+    );
+    return groupForecastBoard("enterprise-predictive", items);
+  }, [predictions]);
 
   const handlePropose = async () => {
     setAdaptBusy(true);
@@ -147,6 +173,7 @@ export default function IntelligencePage() {
             )}
           </section>
 
+          <ForecastSlot board={enterpriseBoard}>
           <div className={styles.splitMain} style={{ marginBottom: 14 }}>
             <div className={styles.panel}>
               <div className={styles.panelHead}>
@@ -191,6 +218,7 @@ export default function IntelligencePage() {
               </div>
             </aside>
           </div>
+          </ForecastSlot>
         </>
       )}
 
