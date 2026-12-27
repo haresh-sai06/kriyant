@@ -273,6 +273,15 @@ Phase 03 draws the preview floor from `fetchMachines` and `fetchKnowledgeGraph`.
 - **Phase 10:** `buildEnterpriseForecastItem` marks records without provenance or unit as `unverified-provenance` / `missing-unit` and excludes them from `valid-warning`. Live polling (`/v1/enterprise/live/workspace`) is explicitly documented as providing no forecasts.
 - **Acceptance:** Once `computed_at`, `unit`, `observed_value`, `threshold_value`, `trend_slope`, and `estimator` are returned and mapped, verified non-heuristic rows enter `valid-warning` or `monitoring-normally` without altering the UI contract.
 
+### G31 — Enterprise `wf-*` workflows do not run in `live.py` monitor loop and lack runtime execution trace
+
+- **Request / response:** `backend/app/enterprise/live.py` filters active monitors with `Workflow.status == "active"` and `Workflow.id.startswith("monitor-")`. Workflows created via `POST /v1/enterprise/workflows` (`wf-*`) can be simulated, approved, and activated, but are never evaluated by the live polling loop, and neither `GET /v1/enterprise/workflows` nor `GET /v1/enterprise/live/workspace` exposes connected worker heartbeat or pending excursion timer seconds for `wf-*` records.
+- **Owner:** Enterprise workflow and live monitor backends (`workflows:approve`, `twins:read`).
+- **Provenance:** Verified from `backend/app/enterprise/live.py` (lines 130–148) and `backend/app/enterprise/router.py` (lines 1932–2110).
+- **Failure:** Treating an activated `wf-*` workflow as an active live monitor would fabricate execution confirmation.
+- **Phase 12:** `classifyExecutionEvidence` labels `wf-*` active records as `not-in-live-loop` / `configuration-accepted` rather than `execution-confirmed`, and keeps `enterprise-live-monitor`, `enterprise-workflow`, and `ops-pipeline` strictly separated.
+- **Acceptance:** Expose runtime evaluation timestamp, worker identity, and pending timer on verified deployments or migrate `wf-*` execution to an explicit worker loop before labeling execution confirmed.
+
 ## Not gaps
 
 - Live connect, rules, pause, and members exist under `/v1/enterprise/live` and are what home calls.

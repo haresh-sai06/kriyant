@@ -18,6 +18,8 @@ import { ErrorState } from "./ErrorState";
 import { usePersona } from "./OpsChrome";
 import { SourceBadge } from "./SourceBadge";
 import { StatusLabel, type StatusKind } from "./StatusLabel";
+import { AutomationSlot } from "@/components/spatial/AutomationSlot";
+import { classifyExecutionEvidence, type AutomationRecord, type MonitoringState } from "@/lib/spatial/automation";
 import styles from "./ops.module.css";
 
 const STATUS_KIND: Record<string, StatusKind> = {
@@ -137,7 +139,46 @@ export function PipelineBoard() {
   });
   const review = nextUnresolved(filtered);
   const active = filtered.find((item) => item.pipelineId === selected) ?? filtered[0];
+  const spatialRecords: AutomationRecord[] = filtered.map((item) => {
+    const state = (item.status || "draft") as MonitoringState;
+    return {
+      id: item.pipelineId,
+      name: `${item.assetCode || item.assetId} · ${recordKindLabel(item.recordKind)}`,
+      machine: item.assetCode || item.assetId,
+      machineId: item.assetId,
+      owner: persona.label,
+      authorId: persona.subject,
+      source: "ops-pipeline",
+      scopeId: persona.subject,
+      scopeLabel: persona.label,
+      revision: item.revision ?? 1,
+      draftDigest: `ops-${item.pipelineId}-r${item.revision ?? 1}`,
+      kind: state === "active" ? "deployed-monitor" : "draft",
+      monitoringState: state,
+      lastReplay: null,
+      failedPrerequisite: item.status === "blocked" || item.status === "needs_clarification"
+        ? pipelineStatusLabel(item.status || "")
+        : null,
+      nextAction: `Open /ops/pipelines/${item.pipelineId}`,
+      approvedBy: null,
+      activeVersion: state === "active" ? (item.revision ?? 1) : null,
+      runtime: classifyExecutionEvidence({
+        id: item.pipelineId,
+        source: "ops-pipeline",
+        monitoringState: state,
+        activeVersion: state === "active" ? (item.revision ?? 1) : null,
+      }),
+      serverReviewError: null,
+      hasGraphEditor: true,
+      editorHref: `/ops/pipelines/${item.pipelineId}`,
+    };
+  });
   return (
+    <AutomationSlot
+      records={spatialRecords}
+      scopeLabel={persona.label}
+      sourceHeading="Operations Pipelines (/v1/ops)"
+    >
     <div className={styles.board}>
       {error ? <ErrorState title="Could not refresh a proposal">{error}</ErrorState> : null}
       <section className={styles.fleetPanel} aria-label="Analysis jobs">
@@ -281,5 +322,6 @@ export function PipelineBoard() {
         )}
       </section> : null}
     </div>
+    </AutomationSlot>
   );
 }

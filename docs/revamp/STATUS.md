@@ -1,5 +1,20 @@
 # Spatial revamp status
 
+## Phase 12 — Preserve both advanced automation systems and approval gates
+
+**Result: PARTIAL.** The opt-in automation governance preview (`AutomationSlot`, `AutomationOverview`, `automation.ts`) is mounted on `/ops/pipelines` and `/agent-studio`. Classic remains the default. Isolated unit tests and `tsc --noEmit` passed. Signed-in browser click-through was not run.
+
+| Gate | State | Why |
+| --- | --- | --- |
+| Separate Enterprise live monitors, Enterprise workflows & Ops pipelines | PASS as unit | `enterprise-live-monitor` (`monitor-*`), `enterprise-workflow` (`wf-*`), and `ops-pipeline` keep distinct state diagrams, scope badges, and runtime evidence; `wf-*` active records are labeled `not-in-live-loop` rather than `execution-confirmed` (G31) |
+| Two-person review & separate approve/activate | PASS as unit | `evaluateActionGate` denies self-approval, requires separate approval before activation, enforces role/session validity, and blocks cross-engine rollback/pause |
+| Stale replay invalidation & revision conflict | PASS as unit | `markDraftEdited` invalidates ready-to-approve state and stale replays; simultaneous edits fail with `revision-conflict` |
+| Network interruption & ambiguous response recovery | PASS as unit | `AutomationMutationTracker` enforces single-flight idempotency, allows safe retry on clean failure, and requires native record refresh on ambiguous timeout |
+| Simulator event trace & proposal-only cross-source import | PASS as unit | `traceSimulatorEvent` matches active `monitor-*` and excludes `wf-*`; `buildCrossSourceImportProposal` is strictly `proposalOnly: true, automated: false` |
+| Protected paths & classic default | PASS | No backend/worker/db/contracts/package.json changes; `spatial` flag default OFF; `automationPreviewWrites()` is empty |
+| Signed-in click-through | NOT RUN | No live workspace session opened in this run |
+
+
 ## Phase 11 — Make a spoken rule editable as a sentence
 
 **Result: PARTIAL.** The opt-in editable rule sentence layer (`RuleSentenceSlot`, `RuleSentenceEditor`, `ruleSentence.ts`) is mounted on `/ops/pipelines/[id]` (and preview-gated for `/agent-studio` and `/agent`). Classic remains the default. Isolated tests, `tsc --noEmit`, and full `npm run build` passed. Signed-in browser click-through was not run.

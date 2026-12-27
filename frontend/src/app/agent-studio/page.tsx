@@ -18,6 +18,8 @@ import {
   type DataSourceMode,
   type EnterpriseWorkflow,
 } from "@/lib/twinApi";
+import { AutomationSlot } from "@/components/spatial/AutomationSlot";
+import { classifyExecutionEvidence, type AutomationRecord, type MonitoringState } from "@/lib/spatial/automation";
 import styles from "@/components/twins/twins.module.css";
 
 export default function AgentStudioPage() {
@@ -102,7 +104,51 @@ export default function AgentStudioPage() {
     setWorkflows((prev) => prev.map((w) => (w.id === updated.id ? updated : w)));
   };
 
+  const spatialRecords: AutomationRecord[] = workflows.map((wf) => {
+    const isMonitor = wf.id.startsWith("monitor-");
+    const wfSource = isMonitor ? "enterprise-live-monitor" : "enterprise-workflow";
+    const wfState = ((wf.status as MonitoringState) || "draft");
+    return {
+      id: wf.id,
+      name: wf.name,
+      machine: wf.assetId || "Organization scope",
+      machineId: wf.assetId || null,
+      owner: wf.createdBy || "Studio author",
+      authorId: wf.createdBy || "studio-author",
+      source: wfSource,
+      scopeId: "enterprise-org",
+      scopeLabel: `Enterprise (${source})`,
+      revision: Number.parseInt(wf.version.replace(/[^0-9]/g, ""), 10) || 1,
+      draftDigest: `ent-${wf.id}-${wf.version}`,
+      kind: wfState === "active" ? "deployed-monitor" : "draft",
+      monitoringState: wfState,
+      lastReplay: null,
+      failedPrerequisite:
+        !isMonitor && wfState === "active"
+          ? "wf-* workflows are not evaluated by live.py monitor-* loop"
+          : null,
+      nextAction: "Inspect in native WorkflowDesigner",
+      approvedBy: wf.approvedBy || null,
+      activeVersion: wf.status === "active" ? (Number.parseInt(wf.version.replace(/[^0-9]/g, ""), 10) || 1) : null,
+      runtime: classifyExecutionEvidence({
+        id: wf.id,
+        source: wfSource,
+        monitoringState: wfState,
+        activeVersion: wf.status === "active" ? (Number.parseInt(wf.version.replace(/[^0-9]/g, ""), 10) || 1) : null,
+      }),
+      serverReviewError: null,
+      hasGraphEditor: true,
+      editorHref: "/agent-studio",
+    };
+  });
+
   return (
+    <AutomationSlot
+      records={spatialRecords}
+      scopeLabel={`Enterprise (${source})`}
+      sourceHeading="Enterprise Workflows & Live Monitors"
+      onOpenClassicGraph={(id) => setActiveId(id)}
+    >
     <div className={styles.page}>
       <header className={styles.header}>
         <div>
@@ -194,5 +240,6 @@ export default function AgentStudioPage() {
         <AgentTracePanel agents={agents} traces={traces} />
       )}
     </div>
+    </AutomationSlot>
   );
 }
