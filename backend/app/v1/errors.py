@@ -7,10 +7,11 @@ from fastapi.responses import JSONResponse
 
 
 class V1Error(Exception):
-    def __init__(self, status_code: int, code: str, message: str):
+    def __init__(self, status_code: int, code: str, message: str, details: dict | None = None):
         self.status_code = status_code
         self.code = code
         self.message = message
+        self.details = details
         super().__init__(message)
 
 
@@ -25,7 +26,7 @@ def trace_id(request: Request) -> str:
 
 
 def v1_error_response(request: Request, exc: V1Error) -> JSONResponse:
-    return JSONResponse(
-        status_code=exc.status_code,
-        content={"code": exc.code, "message": exc.message, "traceId": trace_id(request)},
-    )
+    content = {"code": exc.code, "message": exc.message, "traceId": trace_id(request)}
+    if getattr(exc, "details", None):
+        content["details"] = exc.details
+    return JSONResponse(status_code=exc.status_code, content=content)

@@ -1,0 +1,4 @@
+# Lock for edge/ops. Generated for a stdlib-only package.
+# There are no pinned distributions. Do not install this file into the API virtualenv.
+python == "3.12"
+packages == []

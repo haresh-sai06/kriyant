@@ -33,6 +33,7 @@ from app.v1.errors import V1Error
 from app.v1.ops.models import (
     Connection,
     IngestCursor,
+    OpsIngestCounter,
     SampleExtension,
     SignalBinding,
     TelemetryQuarantine,
@@ -401,6 +402,7 @@ def accept_batch(
             results.append(_event_result(event.eventId, "rejected", "conflict"))
     connection.last_heartbeat_at = received_at
     connection.updated_at = received_at
+    _count_results(db, connection, results)
     return {
         "connectionId": connection.id,
         "siteId": connection.site_id,
@@ -409,6 +411,31 @@ def accept_batch(
         "results": results,
         "provenance": {"source": "v1.ops.ingest", "simulator": connection.kind == "simulator"},
     }
+
+
+def _count_results(db: Session, connection: Connection, results: list[dict]) -> None:
+    """Persist processed, duplicate, and quarantined totals. Does not store payloads."""
+    row = db.get(OpsIngestCounter, connection.id)
+    if row is None:
+        row = OpsIngestCounter(
+            connection_id=connection.id,
+            site_id=connection.site_id,
+            processed=0,
+            duplicate=0,
+            quarantined=0,
+            rejected=0,
+        )
+        db.add(row)
+    for item in results:
+        status = item.get("status")
+        if status == "accepted":
+            row.processed += 1
+        elif status == "duplicate":
+            row.duplicate += 1
+        elif status == "quarantined":
+            row.quarantined += 1
+        elif status == "rejected":
+            row.rejected += 1
 
 
 def accept_simulator_batch(

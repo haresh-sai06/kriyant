@@ -24,6 +24,14 @@ from app.v1.ops.models import (
     FOUNDATIONS_VERSION,
     INGEST_VERSION,
     SIMULATOR_VERSION,
+    ANALYSIS_VERSION,
+    ACTIVATION_VERSION,
+    EDITOR_VERSION,
+    LOOP_VERSION,
+    ADVISORY_VERSION,
+    FEEDBACK_VERSION,
+    GATEWAY_VERSION,
+    BRIDGE_VERSION,
     TOPOLOGY_VERSION,
 )
 from app.v1.store import utcnow
@@ -201,6 +209,8 @@ def _sqlite_statement(statement: str) -> str | None:
     lead = statement.lstrip().upper()
     if lead.startswith("CREATE SCHEMA") or lead.startswith("COMMENT "):
         return None
+    if "DROP CONSTRAINT" in lead or "ADD CONSTRAINT" in lead:
+        return None
     translated = statement.replace("v1.", "")
     translated = translated.replace("timestamptz", "text")
     translated = translated.replace("jsonb", "text")
@@ -275,7 +285,7 @@ def _record(engine, version: str) -> str:
 
 
 def ensure_ops_storage(engine) -> str:
-    """Create extension tables when missing, then record versions 002 through 006."""
+    """Create extension tables when missing, then record versions 002 through 007."""
     names = _table_names(engine)
     if "connections" not in names:
         if "sites" not in names:
@@ -294,11 +304,39 @@ def ensure_ops_storage(engine) -> str:
         raise RuntimeError("schema_migrations is missing after operations setup.")
     if "topology_heads" not in _table_names(engine):
         _execute_script(engine, "006_ops_topology.sql")
+    if "analysis_runs" not in _table_names(engine):
+        _execute_script(engine, "007_ops_analysis.sql")
+    if "pipelines" in _table_names(engine) and "head_revision" not in _column_names(engine, "pipelines"):
+        _execute_script(engine, "008_ops_editor.sql")
+    if "ops_replays" not in _table_names(engine):
+        _execute_script(engine, "009_ops_activation.sql")
+    elif "pipelines" in _table_names(engine) and "activation_cas" not in _column_names(engine, "pipelines"):
+        _execute_script(engine, "009_ops_activation.sql")
+    if "ops_eval_claims" not in _table_names(engine):
+        _execute_script(engine, "010_ops_loop.sql")
+    if "ops_predictions" not in _table_names(engine):
+        _execute_script(engine, "011_ops_advisory.sql")
+    elif "sample_extensions" in _table_names(engine) and "origin" not in _column_names(engine, "sample_extensions"):
+        _execute_script(engine, "011_ops_advisory.sql")
+    if "ops_advisory_feedback" not in _table_names(engine):
+        _execute_script(engine, "012_ops_feedback.sql")
+    if "ops_gateway_identities" not in _table_names(engine):
+        _execute_script(engine, "013_ops_gateway.sql")
+    if "ops_studio_imports" not in _table_names(engine):
+        _execute_script(engine, "014_ops_studio.sql")
     _record(engine, FOUNDATIONS_VERSION)
     _record(engine, INGEST_VERSION)
     _record(engine, SIMULATOR_VERSION)
     _record(engine, DISCOVERY_VERSION)
-    return _record(engine, TOPOLOGY_VERSION)
+    _record(engine, TOPOLOGY_VERSION)
+    _record(engine, ANALYSIS_VERSION)
+    _record(engine, EDITOR_VERSION)
+    _record(engine, ACTIVATION_VERSION)
+    _record(engine, LOOP_VERSION)
+    _record(engine, ADVISORY_VERSION)
+    _record(engine, FEEDBACK_VERSION)
+    _record(engine, GATEWAY_VERSION)
+    return _record(engine, BRIDGE_VERSION)
 
 
 def disable_ops(engine) -> dict:
@@ -328,6 +366,11 @@ def disable_ops(engine) -> dict:
 
 def rollback_ops_foundations(engine) -> str:
     """Drop operations extension tables. Legacy v1 rows stay."""
+    _execute_script(engine, "014_ops_studio_rollback.sql")
+    _execute_script(engine, "013_ops_gateway_rollback.sql")
+    _execute_script(engine, "012_ops_feedback_rollback.sql")
+    _execute_script(engine, "011_ops_advisory_rollback.sql")
+    _execute_script(engine, "007_ops_analysis_rollback.sql")
     _execute_script(engine, "006_ops_topology_rollback.sql")
     _execute_script(engine, "004_ops_simulator_rollback.sql")
     _execute_script(engine, "003_ops_ingest_rollback.sql")

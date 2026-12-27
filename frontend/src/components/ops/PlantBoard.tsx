@@ -489,6 +489,7 @@ export function PlantBoard({ mode }: { mode: Mode }) {
                     <StatusLabel kind={HEALTH_KIND[state?.primary ?? "unknown"]}>{state?.label ?? "Unknown"}</StatusLabel>
                     {state?.stale && <StatusLabel kind="attention">Stale</StatusLabel>}
                     {!node.linked && <span className={styles.note}>Unlinked</span>}
+                    <Link href={`/ops/machines/${encodeURIComponent(node.assetId)}?return=${encodeURIComponent(`/ops/machines?line=${node.lineId}`)}`}>Open</Link>
                   </li>
                 );
               })}
@@ -517,7 +518,7 @@ export function PlantBoard({ mode }: { mode: Mode }) {
                 <p className={styles.note}>No open incident for this machine.</p>
               )}
               <p>
-                <Link href={`/ops/machines?asset=${encodeURIComponent(selected.code)}&line=${encodeURIComponent(selected.lineId)}`}>Fleet row</Link>
+                <Link href={`/ops/machines/${encodeURIComponent(selected.assetId)}?return=${encodeURIComponent(`/ops/plant?asset=${selected.code}&line=${selected.lineId}`)}`}>Open machine</Link>
               </p>
               <button type="button" onClick={() => { setSelectedId(null); replaceQuery({ asset: null }); }}>Close inspector</button>
             </aside>

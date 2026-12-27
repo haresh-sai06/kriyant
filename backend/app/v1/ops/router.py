@@ -18,12 +18,31 @@ from app.v1.ops.ingest import (
     resolve_machine_producer,
 )
 from app.v1.ops import discovery as discovery_api
+from app.v1.ops import analysis as analysis_api
+from app.v1.ops import activation as activation_api
+from app.v1.ops import forecast as forecast_api
+from app.v1.ops import editor as editor_api
 from app.v1.ops.schema import (
+    AnalysisIn,
+    AnalysisRetryIn,
     AnalyzeIn,
+    ApproveReviewIn,
+    DisableIn,
+    LimitDecisionIn,
+    LimitReviewIn,
+    RejectRevisionIn,
+    ReplayRequestIn,
+    ReviewRejectIn,
+    RevisionIn,
+    RollbackIn,
+    SubmitReviewIn,
     BindingIn,
     CandidatePatch,
     ConfirmIn,
     ConnectionIn,
+    GatewayIdentityIn,
+    GatewayReportIn,
+    MappingImportIn,
     DiscoveryIn,
     JobIn,
     ProfilePatch,
@@ -33,6 +52,8 @@ from app.v1.ops.schema import (
     TopologyIn,
     TopologyPatch,
 )
+from app.v1.ops import attention as attention_api
+from app.v1.ops import machine_view
 from app.v1.ops import telemetry
 from app.v1.ops import topology as topology_api
 from app.v1.store import Actor, IdempotencyKey, User, as_utc, get_v1_db, utcnow
@@ -154,6 +175,165 @@ async def post_connection(
     body = await _model(request, ConnectionIn)
     payload = service.create_connection(db, principal, actor_for(principal, request), body)
     return _finish(request, _commit(db, principal, slot, 201, payload))
+
+
+@router.get("/studio")
+def get_studio_bridge(request: Request, principal: Principal = Depends(require_roles(*READ_ROLES))):
+    del principal
+    from app.v1.ops.studio import bridge_status
+
+    return _with_request(request, bridge_status())
+
+
+@router.post("/studio/imports")
+async def post_studio_import(
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    try:
+        data = await request.json()
+    except Exception as exc:
+        raise V1Error(422, "validation", "Invalid fields.") from exc
+    if not isinstance(data, dict):
+        raise V1Error(422, "validation", "Invalid fields.")
+    from app.v1.ops.studio import import_fixture
+
+    payload = import_fixture(db, principal, actor_for(principal, request), data)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.get("/incidents/{incident_id}/summary")
+def get_incident_summary(
+    incident_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    from app.v1.ops.studio import incident_summary
+
+    return _with_request(request, incident_summary(db, actor_for(principal, request), incident_id))
+
+
+@router.get("/adapters")
+def get_adapters(request: Request, principal: Principal = Depends(require_roles(*READ_ROLES))):
+    from app.v1.ops.gateway import public_catalog
+
+    del principal
+    return _with_request(request, public_catalog())
+
+
+@router.post("/connections/{connection_id}/mapping")
+async def post_mapping(
+    connection_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, MappingImportIn)
+    from app.v1.ops.gateway import store_mapping
+    from app.v1.ops.service import GATEWAY_ROLES, _owned_connection, require_capability
+
+    actor = actor_for(principal, request)
+    row = _owned_connection(db, actor, connection_id)
+    require_capability(db, principal, actor, GATEWAY_ROLES, "ops.connection.denied")
+    if row.kind != "external_gateway":
+        raise V1Error(422, "validation", "Mapping import applies to a gateway connection.")
+    payload = store_mapping(db, row, [point.model_dump() for point in body.points])
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.post("/connections/{connection_id}/gateway-identity")
+async def post_gateway_identity(
+    connection_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, GatewayIdentityIn)
+    from app.v1.ops.gateway import issue_identity
+    from app.v1.ops.service import GATEWAY_ROLES, _owned_connection, require_capability
+
+    actor = actor_for(principal, request)
+    row = _owned_connection(db, actor, connection_id)
+    require_capability(db, principal, actor, GATEWAY_ROLES, "ops.connection.denied")
+    payload = issue_identity(db, row, expires_in_s=body.expiresInSeconds)
+    return _finish(request, _commit(db, principal, slot, 201, payload))
+
+
+@router.post("/connections/{connection_id}/gateway-identity/rotate")
+async def post_gateway_rotate(
+    connection_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, GatewayIdentityIn)
+    from app.v1.ops.gateway import rotate_identity
+    from app.v1.ops.service import GATEWAY_ROLES, _owned_connection, require_capability
+
+    actor = actor_for(principal, request)
+    row = _owned_connection(db, actor, connection_id)
+    require_capability(db, principal, actor, GATEWAY_ROLES, "ops.connection.denied")
+    payload = rotate_identity(db, row, expires_in_s=body.expiresInSeconds)
+    return _finish(request, _commit(db, principal, slot, 201, payload))
+
+
+@router.post("/connections/{connection_id}/gateway-identity/revoke")
+async def post_gateway_revoke(
+    connection_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    from app.v1.ops.gateway import revoke_identity
+    from app.v1.ops.service import GATEWAY_ROLES, _owned_connection, require_capability
+
+    actor = actor_for(principal, request)
+    row = _owned_connection(db, actor, connection_id)
+    require_capability(db, principal, actor, GATEWAY_ROLES, "ops.connection.denied")
+    payload = revoke_identity(db, row)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.post("/gateway/reports")
+async def post_gateway_report(request: Request, db: Session = Depends(get_v1_db)):
+    connection = _producer(request, db)
+    body = await _model(request, GatewayReportIn)
+    from app.v1.ops.gateway import record_report
+
+    payload = record_report(db, connection, body.model_dump())
+    db.commit()
+    return _with_request(request, payload)
+
+
+@router.get("/connections/{connection_id}/diagnostics")
+def get_connection_diagnostics(
+    connection_id: str,
+    request: Request,
+    assetId: str | None = None,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    from app.v1.ops.diagnostics import connection_diagnostics
+
+    payload = connection_diagnostics(db, actor_for(principal, request), connection_id, asset_id=assetId)
+    return _with_request(request, payload)
 
 
 @router.get("/connections/{connection_id}")
@@ -374,6 +554,10 @@ def _producer(request: Request, db: Session):
         raise V1Error(403, "forbidden", "Persona tokens cannot submit machine readings.")
     if not intake_enabled():
         raise V1Error(403, "dependency_offline", "External intake is disabled.")
+    if token.startswith("gw1."):
+        from app.v1.ops.gateway import resolve_gateway_producer
+
+        return resolve_gateway_producer(db, token)
     return resolve_machine_producer(db, token)
 
 
@@ -482,6 +666,359 @@ async def post_analyze(
     return _finish(request, _commit(db, principal, slot, 200, payload))
 
 
+@router.post("/analyses")
+async def post_analysis(
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, AnalysisIn)
+    payload = analysis_api.start_analysis(db, principal, actor_for(principal, request), body)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.get("/analyses/{analysis_id}")
+def get_analysis(
+    analysis_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(request, analysis_api.get_analysis(db, actor_for(principal, request), analysis_id))
+
+
+@router.post("/analyses/{analysis_id}/cancel")
+async def post_analysis_cancel(
+    analysis_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    payload = analysis_api.cancel_analysis(db, principal, actor_for(principal, request), analysis_id)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.post("/analyses/{analysis_id}/retry")
+async def post_analysis_retry(
+    analysis_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, AnalysisRetryIn)
+    payload = analysis_api.retry_analysis(db, principal, actor_for(principal, request), analysis_id, body)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.get("/analyses")
+def get_analyses(
+    request: Request,
+    connectionId: str | None = None,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(
+        request,
+        editor_api.list_analyses(db, actor_for(principal, request), connection_id=connectionId),
+    )
+
+
+@router.get("/pipelines")
+def get_pipelines(
+    request: Request,
+    assetId: str | None = None,
+    status: str | None = None,
+    connectionId: str | None = None,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(
+        request,
+        editor_api.list_pipelines(
+            db,
+            actor_for(principal, request),
+            asset_id=assetId,
+            status=status,
+            connection_id=connectionId,
+        ),
+    )
+
+
+@router.get("/pipelines/{pipeline_id}")
+def get_pipeline(
+    pipeline_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(request, editor_api.pipeline_index(db, actor_for(principal, request), pipeline_id))
+
+
+@router.get("/pipelines/{pipeline_id}/revisions/{revision}")
+def get_pipeline_revision(
+    pipeline_id: str,
+    revision: int,
+    request: Request,
+    compare: int | None = None,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    actor = actor_for(principal, request)
+    pipeline = editor_api._pipeline_for(db, actor, pipeline_id)
+    row = editor_api._revision(db, actor, pipeline, revision)
+    return _with_request(request, editor_api.revision_document(db, actor, pipeline, row, compare=compare))
+
+
+@router.post("/pipelines/{pipeline_id}/revisions")
+async def post_pipeline_revision(
+    pipeline_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, RevisionIn)
+    payload = editor_api.create_revision(db, principal, actor_for(principal, request), pipeline_id, body)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.post("/pipelines/{pipeline_id}/revisions/{revision}/reject")
+async def post_pipeline_reject(
+    pipeline_id: str,
+    revision: int,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, RejectRevisionIn)
+    payload = editor_api.reject_revision(db, principal, actor_for(principal, request), pipeline_id, revision, body)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.get("/pipelines/{pipeline_id}/activation")
+def get_pipeline_activation(
+    pipeline_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(request, activation_api.activation_state(db, actor_for(principal, request), pipeline_id))
+
+
+@router.post("/pipelines/{pipeline_id}/revisions/{revision}/replay")
+async def post_pipeline_replay(
+    pipeline_id: str,
+    revision: int,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, ReplayRequestIn)
+    payload = activation_api.replay_revision(db, principal, actor_for(principal, request), pipeline_id, revision, body)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.get("/predictions")
+def get_predictions(
+    request: Request,
+    assetId: str | None = None,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(request, forecast_api.list_predictions(db, actor_for(principal, request), assetId))
+
+
+@router.get("/attention")
+def get_attention(
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(request, attention_api.attention(db, principal))
+
+
+@router.get("/predictions/{prediction_id}/feedback")
+def get_prediction_feedback(
+    prediction_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(
+        request,
+        attention_api.list_feedback(db, actor_for(principal, request), prediction_id),
+    )
+
+
+@router.post("/predictions/{prediction_id}/feedback")
+async def post_prediction_feedback(
+    prediction_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, attention_api.FeedbackIn)
+    payload = attention_api.add_feedback(db, actor_for(principal, request), prediction_id, body)
+    return _finish(request, _commit(db, principal, slot, 201, payload))
+
+
+@router.get("/assets/{asset_id}/predictions")
+def get_asset_predictions(
+    asset_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(request, forecast_api.list_predictions(db, actor_for(principal, request), asset_id))
+
+
+@router.get("/replays/{replay_id}")
+def get_ops_replay(
+    replay_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(request, activation_api.get_replay(db, actor_for(principal, request), replay_id))
+
+
+@router.post("/pipelines/{pipeline_id}/revisions/{revision}/submit")
+async def post_pipeline_submit(
+    pipeline_id: str,
+    revision: int,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, SubmitReviewIn)
+    payload = activation_api.submit_revision(db, principal, actor_for(principal, request), pipeline_id, revision, body)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.post("/pipelines/{pipeline_id}/revisions/{revision}/approve")
+async def post_pipeline_approve(
+    pipeline_id: str,
+    revision: int,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, ApproveReviewIn)
+    payload = activation_api.approve_revision(db, principal, actor_for(principal, request), pipeline_id, revision, body)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.post("/pipelines/{pipeline_id}/revisions/{revision}/review-reject")
+async def post_pipeline_review_reject(
+    pipeline_id: str,
+    revision: int,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, ReviewRejectIn)
+    payload = activation_api.reject_review(db, principal, actor_for(principal, request), pipeline_id, revision, body)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.post("/pipelines/{pipeline_id}/disable")
+async def post_pipeline_disable(
+    pipeline_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, DisableIn)
+    payload = activation_api.disable_pipeline(db, principal, actor_for(principal, request), pipeline_id, body)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.post("/pipelines/{pipeline_id}/rollback")
+async def post_pipeline_rollback(
+    pipeline_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, RollbackIn)
+    payload = activation_api.rollback_pipeline(db, principal, actor_for(principal, request), pipeline_id, body)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
+@router.get("/deployments/{deployment_id}")
+def get_ops_deployment(
+    deployment_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(request, activation_api.get_deployment(db, actor_for(principal, request), deployment_id))
+
+
+@router.post("/limit-reviews")
+async def post_limit_review(
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, LimitReviewIn)
+    payload = activation_api.create_limit_review(db, principal, actor_for(principal, request), body)
+    return _finish(request, _commit(db, principal, slot, 201, payload))
+
+
+@router.post("/limit-reviews/{review_id}/decision")
+async def post_limit_decision(
+    review_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    slot: IdempotencySlot = Depends(idempotency_slot),
+    db: Session = Depends(get_v1_db),
+):
+    if slot.is_replay:
+        return _finish(request, slot.replay())
+    body = await _model(request, LimitDecisionIn)
+    payload = activation_api.decide_limit(db, principal, actor_for(principal, request), review_id, body)
+    return _finish(request, _commit(db, principal, slot, 200, payload))
+
+
 @router.get("/assets")
 def get_assets(
     request: Request,
@@ -499,6 +1036,16 @@ def get_asset(
     db: Session = Depends(get_v1_db),
 ):
     return _with_request(request, telemetry.get_asset(db, principal, asset_id))
+
+
+@router.get("/assets/{asset_id}/dossier")
+def get_asset_dossier(
+    asset_id: str,
+    request: Request,
+    principal: Principal = Depends(require_roles(*READ_ROLES)),
+    db: Session = Depends(get_v1_db),
+):
+    return _with_request(request, machine_view.dossier(db, principal, actor_for(principal, request), asset_id))
 
 
 @router.get("/assets/{asset_id}/series")
