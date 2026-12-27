@@ -1437,3 +1437,126 @@
 .fcWhyBody p {
   margin: 0;
 }
+
+/* Phase 11 — Editable spoken rule sentence */
+.rsRoot {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--t-rule, rgba(99, 215, 198, 0.22));
+  background: var(--sp-surface, #112528);
+  color: var(--sp-text, #F1F8F7);
+  border-radius: 6px;
+  margin-bottom: 16px;
+}
+.rsTopBar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.rsActions {
+  display: flex;
+  gap: 8px;
+}
+.rsDirtyBadge,
+.rsReadOnlyBadge {
+  margin-left: 8px;
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--sp-warn, #F0C36A);
+}
+.rsGrid {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.8fr) minmax(320px, 1.6fr);
+  gap: 16px;
+}
+@media (max-width: 900px) {
+  .rsGrid {
+    grid-template-columns: 1fr;
+  }
+}
+.rsLeft,
+.rsRight {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+  padding: 12px;
+}
+.rsHeading {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+.rsSubHeading {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+.rsPlainText {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0 0 10px;
+}
+.rsSentenceStack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.rsInlineControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.rsInlineField input,
+.rsInlineField select {
+  padding: 4px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--sp-accent, #63D7C6);
+  background: rgba(0, 0, 0, 0.2);
+  color: inherit;
+  font-size: 13px;
+}
+.rsSrLabel {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+.rsVoiceBox,
+.rsTimeline,
+.rsUnsupported {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rsVoiceBox textarea {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(0, 0, 0, 0.2);
+  color: inherit;
+  font-size: 13px;
+}
+.rsCheckLabel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.rsQuestions,
+.rsEventList {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+}
+.rsEventRow {
+  margin-bottom: 4px;
+}

@@ -37,6 +37,8 @@ import { usePersona } from "./OpsChrome";
 import { SourceBadge } from "./SourceBadge";
 import { StatusLabel, type StatusKind } from "./StatusLabel";
 import styles from "./ops.module.css";
+import { RuleSentenceSlot } from "@/components/spatial/RuleSentenceSlot";
+import type { SimpleOpsGraph } from "@/lib/spatial/ruleSentence";
 
 const STATUS_KIND: Record<string, StatusKind> = {
   draft: "info",
@@ -247,7 +249,22 @@ export function PipelineEditor({ pipelineId }: { pipelineId: string }) {
   const preview = detail.executionPreview ?? draft.nodes.map((node) => ({ nodeId: node.id, ...supportFor(node.kind) }));
   const fieldError = (detail.fieldErrors ?? []).find((item) => item.nodeId === selectedNode?.id);
 
+  const primaryInput = detail.inputs?.[0];
   return (
+    <RuleSentenceSlot
+      graph={draft as unknown as SimpleOpsGraph}
+      context={{
+        assetLabel: assetCode || detail.assetId || pipelineId,
+        signalLabel: primaryInput?.metric || primaryInput?.signalId || "signal",
+        boundUnit: primaryInput?.unit || "",
+        source: "ops-pipeline",
+        approvalStatus: detail.status,
+        revision: detail.revision,
+        readOnly,
+      }}
+      dirty={saved ? !graphsEqual(draft, saved) : false}
+      onApplyGraph={(next) => edit(next as unknown as FlowGraph)}
+    >
     <div className={styles.studio}>
       <nav className={styles.crumbRow} aria-label="Pipeline">
         <Link href="/ops/pipelines">Pipelines</Link>
@@ -520,5 +537,6 @@ export function PipelineEditor({ pipelineId }: { pipelineId: string }) {
         }}
       />
     </div>
+    </RuleSentenceSlot>
   );
 }

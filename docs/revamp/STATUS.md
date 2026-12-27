@@ -1,5 +1,22 @@
 # Spatial revamp status
 
+## Phase 11 — Make a spoken rule editable as a sentence
+
+**Result: PARTIAL.** The opt-in editable rule sentence layer (`RuleSentenceSlot`, `RuleSentenceEditor`, `ruleSentence.ts`) is mounted on `/ops/pipelines/[id]` (and preview-gated for `/agent-studio` and `/agent`). Classic remains the default. Isolated tests, `tsc --noEmit`, and full `npm run build` passed. Signed-in browser click-through was not run.
+
+| Gate | State | Why |
+| --- | --- | --- |
+| Lossless round-trip (Ops & Enterprise) | PASS as unit | `parseOpsGraphToSentence` and `applySentenceToOpsGraph` preserve signal ID, inclusive/exclusive operator, exact integer seconds, quality policy, continuity gap policy, operating mode, ordered actions, approval, revision, and untouched node metadata with zero semantic diff |
+| Complex graphs never flattened | PASS as unit | Unrecognized nodes, deferred advisory nodes (`linear_trend`), multiple branches, missing operators, or missing thresholds return `supported: false` and show a read-only summary + link to the existing advanced editor |
+| Unit mismatch & read-only operator guard | PASS as unit | Edits with a mismatched unit or `readOnly: true` (operator role) are rejected; missing limits are never invented and `>` is never silently assumed |
+| Local decimals & Tamil/Tanglish script | PASS as unit | `formatLocalDecimal` / `parseLocalDecimal` handle comma/dot decimals without mutating canonical wire format; long Tamil/Tanglish transcripts are preserved verbatim |
+| Voice transcript review & question guard | PASS as unit | Requires explicit `reviewed: true`, reports speech provider usage, highlights unresolved signal/threshold references with targeted questions, and refuses rule creation for question-only utterances |
+| Illustration vs Recorded replay timeline | PASS as unit | Pre-replay renders labeled `Illustration` distinguishing 4-minute spike (reset), 5-minute sustained excursion (trigger), and dropped sample > 10s gap (continuity reset); post-replay renders `Recorded replay` |
+| Safe view switch & dirty draft | PASS as unit | Switching between sentence and advanced views preserves dirty state without regenerating the graph, submitting, or activating |
+| Protected paths & classic default | PASS | No backend/worker/db/contracts/package.json changes; `spatial` flag default OFF |
+| Signed-in click-through | NOT RUN | No live workspace session opened in this run |
+
+
 ## Phase 10 — Make forecasts understandable and defensible
 
 **Result: PARTIAL.** The opt-in forecast inspection layer (`ForecastSlot`, `ForecastInspector`, `ForecastChart`, `forecast.ts`) is mounted on `/intelligence` and `/ops/predictions`. Classic remains the default. Isolated tests and `tsc --noEmit` passed. Signed-in browser click-through was not run.
