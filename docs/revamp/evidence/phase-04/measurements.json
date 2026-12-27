@@ -1,0 +1,99 @@
+{
+  "measuredAt": "2026-12-27",
+  "threeRevision": "188",
+  "method": "BufferGeometry index count and attribute byteLength in Node. Not a GPU timer and not a compressed glTF file.",
+  "budgets": {
+    "visibleTriangles": 150000,
+    "compressedHeroMeshBytes": 3145728,
+    "compressedHeroMesh": "design target only; this checkout has no GLB"
+  },
+  "before": {
+    "description": "Three schematic blocks, the Phase 03 fallback, for feeder, press, and conveyor positions.",
+    "triangles": 78,
+    "uncompressedBufferBytes": 5460
+  },
+  "after": {
+    "pressFull": {
+      "modelId": "kriyant.family.hydraulic-press.m12",
+      "detail": "full",
+      "parts": 39,
+      "triangles": 742,
+      "estimate": 742,
+      "uncompressedBufferBytes": 46820,
+      "bounds": {
+        "width": 3.05,
+        "height": 4.02,
+        "depth": 1.95
+      }
+    },
+    "pressReduced": {
+      "modelId": "kriyant.family.hydraulic-press.m12",
+      "detail": "reduced",
+      "parts": 21,
+      "triangles": 362,
+      "estimate": 362,
+      "uncompressedBufferBytes": 23036,
+      "bounds": {
+        "width": 3.05,
+        "height": 4.02,
+        "depth": 1.95
+      }
+    },
+    "feeder": {
+      "modelId": "kriyant.family.feeder",
+      "detail": "full",
+      "parts": 7,
+      "triangles": 110,
+      "estimate": 110,
+      "uncompressedBufferBytes": 7060,
+      "bounds": {
+        "width": 2.15,
+        "height": 1.45,
+        "depth": 1.15
+      }
+    },
+    "conveyor": {
+      "modelId": "kriyant.family.conveyor",
+      "detail": "full",
+      "parts": 13,
+      "triangles": 206,
+      "estimate": 206,
+      "uncompressedBufferBytes": 13268,
+      "bounds": {
+        "width": 3.05,
+        "height": 0.95,
+        "depth": 0.95
+      }
+    },
+    "schematic": {
+      "modelId": "kriyant.schematic.block",
+      "detail": "full",
+      "parts": 3,
+      "triangles": 26,
+      "estimate": 26,
+      "uncompressedBufferBytes": 1820,
+      "bounds": {
+        "width": 1.5,
+        "height": 1.15,
+        "depth": 1.25
+      }
+    },
+    "declaredLineTriangles": 1058,
+    "declaredLineUncompressedBufferBytes": 67148
+  },
+  "limits": [
+    "Blender was not on PATH. No original GLB was exported.",
+    "Bytes are uncompressed BufferGeometry arrays, not a gzip or meshopt file.",
+    "The live factory page passes classSource unavailable, so it does not draw this reviewed family until a raw class exists.",
+    "No texture images. Materials are flat MeshStandardMaterial colors."
+  ],
+  "browserCycles": {
+    "tool": "Headless Chrome SwiftShader, calling the transpiled mountStage",
+    "transitions": 10,
+    "canvasesLeftInDom": 0,
+    "ledger": 0,
+    "documentHidden": false,
+    "results": "mounted x10",
+    "note": "This is the stage module, not a click-through of the signed-in Next page."
+  }
+}

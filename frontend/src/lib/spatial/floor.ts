@@ -43,6 +43,14 @@ export interface FloorAssetInput {
   /** True only when a caller has a warning that is not MachineAsset.status. */
   warning: boolean;
   openIncidentIds: readonly string[];
+  /**
+   * Equipment class only when a source declared it.
+   * MachineAsset.archetype is not this field: the factory client fills a missing archetype with "press".
+   */
+  declaredClass?: string | null;
+  classSource?: "declared" | "unavailable";
+  /** Server geometry spec, unvalidated. Never a class declaration. */
+  generatedSpec?: unknown | null;
 }
 
 export interface FloorEdgeInput {

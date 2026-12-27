@@ -291,6 +291,10 @@ export default function FactoryPage() {
       }),
       warning: false,
       openIncidentIds: openByAsset.get(machine.id) ?? [],
+      // G20: MachineAsset.archetype is "press" when the payload omitted one. Do not read it.
+      declaredClass: null,
+      classSource: "unavailable" as const,
+      generatedSpec: machine.geometrySpec ?? null,
     }));
   }, [machines, incidentFeed]);
   const floorEdges = useMemo(

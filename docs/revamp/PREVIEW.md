@@ -59,6 +59,16 @@ Selection is one id. The preview stores it in `?asset=`. Empty selection is the 
 
 No second machine poller is started. The preview does not call `getUserMedia`, and it does not download a model.
 
+## Phase 04 line
+
+The floor still has one WebGL stage, and only while preview is on. Classic mode does not import it.
+
+A placed asset uses a reviewed family model only when the caller sets `classSource` to `declared` and the class token is press, hydraulic press, feeder, or conveyor. The factory page sets `classSource` to `unavailable` and does not read `MachineAsset.archetype` (G22). With no declared class, the stage keeps the Phase 03 block unless `geometrySpec` validates. A valid spec is labeled Generated. External texture URLs, denied keys, and over-budget segment requests are rejected and the block is shown instead. Animation fields are ignored. Nothing in this stage moves.
+
+Reviewed geometry is cached by model and revision, not by asset or organisation. Generated geometry is not put in that cache. Selection and the signal lamp recolor in the existing frame. They do not rebuild meshes. The stage pauses when the document is hidden or the canvas is off screen. Pixel ratio is capped at 1.5, and at 1 while Reduced detail is on. Save-Data switches to Reduced detail after hydration. Fit and that detail control stay in the stage tools. If WebGL fails, the asset list is shown and "Try the 3D stage again" remounts the canvas without a factory refetch.
+
+There is still no model download, no microphone, and no second machine poller.
+
 ## Rollback
 
-Remove `frontend/src/components/spatial/`, `frontend/src/lib/spatial/preview.ts`, `frontend/src/lib/spatial/usePreview.tsx`, `frontend/src/lib/spatial/preview.test.ts`, `frontend/src/lib/spatial/floor.ts`, and `frontend/src/lib/spatial/floor.test.ts`. Restore `frontend/src/app/factory/page.tsx` and `frontend/src/components/Session.tsx`. The session flag can be removed by signing out or by setting `spatial=0`. No server data is written by the switch or by the floor.
+Remove `frontend/src/components/spatial/`, `frontend/src/lib/spatial/preview.ts`, `frontend/src/lib/spatial/usePreview.tsx`, `frontend/src/lib/spatial/preview.test.ts`, `frontend/src/lib/spatial/floor.ts`, `frontend/src/lib/spatial/floor.test.ts`, `frontend/src/lib/spatial/hero.ts`, and `frontend/src/lib/spatial/hero.test.ts`. Restore `frontend/src/app/factory/page.tsx` and `frontend/src/components/Session.tsx`. The session flag can be removed by signing out or by setting `spatial=0`. No server data is written by the switch, the floor, or the line stage.

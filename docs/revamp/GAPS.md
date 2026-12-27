@@ -172,6 +172,16 @@ Phase 03 draws the preview floor from `fetchMachines` and `fetchKnowledgeGraph`.
 - **Signal:** a mint "Signal on file" mark requires a timestamp accepted by the same rules as `readEvidenceTime` and a finite sample with history. `MachineAsset.status === "healthy"` does not create that mark. The page passes `warning: false`, so coerced status does not paint amber.
 - **Acceptance:** do not treat illustrative coordinates as a plant survey. Do not treat the mint mark as a running motor. A later phase that needs a real warning or a surveyed point needs a field the client does not invent.
 
+### G22. The factory client cannot pass a declared equipment class
+
+- **Request:** the spatial floor needs the equipment class from `GET /v1/enterprise/twins/machines` as the payload sent it, before `normalizeArchetype`.
+- **Response:** `normalizeMachine` turns a missing or unknown archetype into `"press"`. After that call, `MachineAsset.archetype` is not a declaration. `fetchKnowledgeGraph` does not return an archetype at all.
+- **Owner:** `frontend/src/lib/twinApi.ts` `normalizeArchetype`. Permission is the enterprise session that can call `GET /v1/enterprise/twins/machines` (`twins:read`).
+- **Provenance:** client coercion. The raw field is not retained.
+- **Failure:** treating `MachineAsset.archetype` as declared would draw every unknown asset as the reviewed hydraulic-press family.
+- **Phase 04:** `frontend/src/app/factory/page.tsx` passes `declaredClass: null` and `classSource: "unavailable"`. It does not read `MachineAsset.archetype`. A `geometrySpec` can still be drawn as the generated tier after validation. Animation names in that spec are not run. The reviewed press, feeder, and conveyor are used only when a caller passes `classSource: "declared"` with those tokens. Those three classes are the automotive simulator manifest (`PRS-1` hydraulic press, `FDR-1` feeder, `CNV-1` conveyor). `AX2` unclassified stays a schematic block.
+- **Acceptance:** do not treat `MachineAsset.archetype` as a class. A later phase that wants the reviewed press on the live floor needs the raw archetype, or another field that is absent when the payload omitted one.
+
 ## Not gaps
 
 - Live connect, rules, pause, and members exist under `/v1/enterprise/live` and are what home calls.

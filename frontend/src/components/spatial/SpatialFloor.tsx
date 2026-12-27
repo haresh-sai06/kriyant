@@ -10,7 +10,6 @@ import type { TwinFetchMode } from "@/lib/spatial/preview";
 import {
   applyContainsLine,
   cameraDecision,
-  cameraOffset,
   emptyPlantCopy,
   fetchFailureCopy,
   floorMarker,
@@ -30,9 +29,9 @@ import {
   type FloorPresentation,
   type PlacedAsset,
 } from "@/lib/spatial/floor";
+import { initialDetail, modelStamp, resolveVisual, tierSummary, type DetailLevel, type ResolvedVisual } from "@/lib/spatial/hero";
+import { mountStage } from "./stageScene";
 import styles from "./spatial.module.css";
-
-const SELECT_COLOR = 0x006e65;
 
 function MarkerIcon({ kind }: { kind: FloorMarker }) {
   const copy = markerCopy(kind);
@@ -58,6 +57,7 @@ function AssetList({
   assets,
   order,
   placement,
+  visuals,
   selectedId,
   onSelect,
   heading,
@@ -65,6 +65,7 @@ function AssetList({
   assets: ReadonlyMap<string, FloorAssetInput>;
   order: readonly string[];
   placement: ReadonlyMap<string, string>;
+  visuals: ReadonlyMap<string, ResolvedVisual>;
   selectedId: string | null;
   onSelect: (id: string) => void;
   heading: string;
@@ -96,6 +97,7 @@ function AssetList({
                   <span className={styles.assetName}>{asset?.name ?? id}</span>
                   <span className={styles.assetMeta}>{asset?.code ?? id}</span>
                   <span className={styles.assetMeta}>{place}</span>
+                  <span className={styles.assetMeta}>{visuals.get(id)?.shortLabel ?? "Schematic"}</span>
                 </button>
               </li>
             );
@@ -110,6 +112,7 @@ function FloorStage({
   placed,
   links,
   assets,
+  visuals,
   selectedId,
   onSelect,
   order,
@@ -118,10 +121,15 @@ function FloorStage({
   fitToken,
   onFit,
   caption,
+  detail,
+  onDetail,
+  failed,
+  onFailed,
 }: {
   placed: readonly PlacedAsset[];
   links: readonly { id: string; source: string; target: string }[];
   assets: ReadonlyMap<string, FloorAssetInput>;
+  visuals: ReadonlyMap<string, ResolvedVisual>;
   selectedId: string | null;
   onSelect: (id: string) => void;
   order: readonly string[];
@@ -130,6 +138,10 @@ function FloorStage({
   fitToken: number;
   onFit: () => void;
   caption: string;
+  detail: DetailLevel;
+  onDetail: () => void;
+  failed: boolean;
+  onFailed: (failed: boolean) => void;
 }) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const poseRef = useRef<CameraPose>(poseForBounds(null));
@@ -137,12 +149,16 @@ function FloorStage({
   const seenFit = useRef(0);
   const selectedRef = useRef(selectedId);
   const onSelectRef = useRef(onSelect);
-  const outlines = useRef(new Map<string, THREE.Object3D>());
+  const onFailedRef = useRef(onFailed);
+  const assetsRef = useRef(assets);
   const labelRefs = useRef(new Map<string, HTMLButtonElement>());
-  const [failed, setFailed] = useState(false);
+  const projectRef = useRef(new THREE.Vector3());
+  const onFrameRef = useRef<(camera: THREE.Camera) => void>(() => {});
   const [theme, setTheme] = useState<"light" | "dark">("light");
   selectedRef.current = selectedId;
   onSelectRef.current = onSelect;
+  onFailedRef.current = onFailed;
+  assetsRef.current = assets;
 
   const bounds = useMemo(() => {
     if (placed.length === 0) return null;
@@ -155,6 +171,46 @@ function FloorStage({
   }, [placed]);
 
   const signature = `${placed.map((item) => `${item.id}@${item.x},${item.z}`).join("|")}#${links.map((link) => link.id).join(",")}`;
+  const modelSignature = modelStamp(
+    placed.map((item) => visuals.get(item.id) ?? resolveVisual({ id: item.id, placed: true }, detail)),
+  );
+
+  onFrameRef.current = (camera) => {
+    const rect = mountRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const project = projectRef.current;
+    const boxes = [];
+    for (const item of placed) {
+      const element = labelRefs.current.get(item.id);
+      if (!element) continue;
+      const labelY = visuals.get(item.id)?.labelY ?? 1.35;
+      project.set(item.x, labelY, item.z).project(camera);
+      const behind = project.z > 1;
+      const x = (project.x * 0.5 + 0.5) * rect.width;
+      const y = (-project.y * 0.5 + 0.5) * rect.height;
+      element.style.transform = `translate(${x}px, ${y}px) translate(-50%, -120%)`;
+      if (behind || x < -40 || y < -40 || x > rect.width + 40 || y > rect.height + 40) {
+        element.dataset.collision = "hide";
+        continue;
+      }
+      const marker = element.dataset.marker;
+      boxes.push({
+        id: item.id,
+        x,
+        y,
+        width: element.offsetWidth || 96,
+        height: element.offsetHeight || 32,
+        selected: item.id === selectedRef.current,
+        urgent: marker === "incident" || marker === "warning",
+      });
+    }
+    const resolved = new Map(placeLabels(boxes).map((item) => [item.id, item.visible]));
+    for (const box of boxes) {
+      const element = labelRefs.current.get(box.id);
+      if (!element) continue;
+      element.dataset.collision = resolved.get(box.id) ? "show" : "hide";
+    }
+  };
 
   useEffect(() => {
     const sync = () => {
@@ -183,223 +239,40 @@ function FloorStage({
   useEffect(() => {
     const container = mountRef.current;
     if (!container || failed) return;
-
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "default" });
-    } catch {
-      setFailed(true);
-      return;
-    }
-    const gl = renderer.getContext();
-    if (!gl || gl.isContextLost()) {
-      renderer.dispose();
-      setFailed(true);
-      return;
-    }
-
-    const dark = theme === "dark";
-    const width = Math.max(container.clientWidth || 0, 320);
-    const height = Math.max(container.clientHeight || 0, 240);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(width, height);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.domElement.style.display = "block";
-    renderer.domElement.style.width = "100%";
-    renderer.domElement.style.height = "100%";
-    renderer.domElement.setAttribute("aria-hidden", "true");
-    container.replaceChildren(renderer.domElement);
-
-    const scene = new THREE.Scene();
-    const background = dark ? 0x10181a : 0xf4f6f5;
-    scene.background = new THREE.Color(background);
-    const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 4000);
-    scene.add(new THREE.AmbientLight(0xffffff, dark ? 0.7 : 0.85));
-    const hemi = new THREE.HemisphereLight(0xffffff, dark ? 0x243034 : 0xc5ccc9, 0.7);
-    scene.add(hemi);
-    const sun = new THREE.DirectionalLight(0xffffff, 0.9);
-    sun.position.set(12, 22, 10);
-    scene.add(sun);
-
-    const disposables: Array<{ dispose: () => void }> = [];
-    const interactive: THREE.Object3D[] = [];
-    outlines.current = new Map();
-    const at = new Map(placed.map((item) => [item.id, item]));
-
-    const floorGeo = new THREE.PlaneGeometry(Math.max(40, (bounds ? bounds.maxX - bounds.minX : 10) + 24), Math.max(24, (bounds ? bounds.maxZ - bounds.minZ : 8) + 16));
-    const floorMat = new THREE.MeshStandardMaterial({ color: dark ? 0x182224 : 0xe7ecea, roughness: 0.95, metalness: 0 });
-    const floor = new THREE.Mesh(floorGeo, floorMat);
-    floor.rotation.x = -Math.PI / 2;
-    if (bounds) {
-      floor.position.set((bounds.minX + bounds.maxX) / 2, 0, (bounds.minZ + bounds.maxZ) / 2);
-    }
-    scene.add(floor);
-    disposables.push(floorGeo, floorMat);
-
-    for (const link of links) {
-      const from = at.get(link.source);
-      const to = at.get(link.target);
-      if (!from || !to) continue;
-      const geometry = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(from.x, 0.04, from.z),
-        new THREE.Vector3(to.x, 0.04, to.z),
-      ]);
-      const material = new THREE.LineBasicMaterial({ color: dark ? 0x6d7c80 : 0x5e6b6e });
-      scene.add(new THREE.Line(geometry, material));
-      disposables.push(geometry, material);
-    }
-
-    const bodyGeo = new THREE.BoxGeometry(1.5, 1.15, 1.25);
-    const bodyMat = new THREE.MeshStandardMaterial({
-      color: dark ? 0x8e9aa0 : 0xd5dbd8,
-      roughness: 0.55,
-      metalness: 0.2,
+    const drawn = placed.flatMap((item) => {
+      const visual = visuals.get(item.id);
+      return visual ? [visual] : [];
     });
-    const outlineSource = new THREE.BoxGeometry(1.72, 1.38, 1.46);
-    const edgeGeo = new THREE.EdgesGeometry(outlineSource);
-    outlineSource.dispose();
-    const edgeMat = new THREE.LineBasicMaterial({ color: SELECT_COLOR });
-    disposables.push(bodyGeo, bodyMat, edgeGeo, edgeMat);
-
-    for (const item of placed) {
-      const group = new THREE.Group();
-      group.position.set(item.x, 0.58, item.z);
-      group.userData.machineId = item.id;
-      const body = new THREE.Mesh(bodyGeo, bodyMat);
-      body.userData.machineId = item.id;
-      body.castShadow = false;
-      group.add(body);
-      const outline = new THREE.LineSegments(edgeGeo, edgeMat);
-      outline.visible = item.id === selectedRef.current;
-      outline.userData.machineId = item.id;
-      group.add(outline);
-      outlines.current.set(item.id, outline);
-      group.traverse((child) => {
-        child.userData.machineId = item.id;
-        if (child instanceof THREE.Mesh) interactive.push(child);
-      });
-      scene.add(group);
-    }
-
-    const raycaster = new THREE.Raycaster();
-    const pointer = new THREE.Vector2();
-    let dragging = false;
-    let dragDist = 0;
-    let lastX = 0;
-    let lastY = 0;
-    const onDown = (event: PointerEvent) => {
-      dragging = true;
-      dragDist = 0;
-      lastX = event.clientX;
-      lastY = event.clientY;
-    };
-    const onMove = (event: PointerEvent) => {
-      if (!dragging) return;
-      const dx = event.clientX - lastX;
-      const dy = event.clientY - lastY;
-      dragDist += Math.hypot(dx, dy);
-      lastX = event.clientX;
-      lastY = event.clientY;
-      poseRef.current.yaw -= dx * 0.006;
-      poseRef.current.pitch = Math.max(0.2, Math.min(1.25, poseRef.current.pitch + dy * 0.006));
-    };
-    const onUp = (event: PointerEvent) => {
-      const wasDrag = dragDist >= 5;
-      dragging = false;
-      if (wasDrag) return;
-      const rect = renderer.domElement.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) return;
-      pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-      raycaster.setFromCamera(pointer, camera);
-      const hit = raycaster.intersectObjects(interactive, false)[0]?.object;
-      const hitId = hit?.userData?.machineId;
-      if (typeof hitId === "string") onSelectRef.current(hitId);
-    };
-    const onWheel = (event: WheelEvent) => {
-      event.preventDefault();
-      poseRef.current.distance = Math.max(8, poseRef.current.distance + event.deltaY * 0.02);
-    };
-    const onLost = (event: Event) => {
-      event.preventDefault();
-      setFailed(true);
-    };
-    renderer.domElement.addEventListener("pointerdown", onDown);
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    renderer.domElement.addEventListener("wheel", onWheel, { passive: false });
-    renderer.domElement.addEventListener("webglcontextlost", onLost);
-
-    const resize = () => {
-      const nextWidth = container.clientWidth || width;
-      const nextHeight = container.clientHeight || height;
-      camera.aspect = nextWidth / Math.max(nextHeight, 1);
-      camera.updateProjectionMatrix();
-      renderer.setSize(nextWidth, nextHeight);
-    };
-    const observer = new ResizeObserver(resize);
-    observer.observe(container);
-
-    const project = new THREE.Vector3();
-    let frame = 0;
-    const animate = () => {
-      frame = requestAnimationFrame(animate);
-      const pose = poseRef.current;
-      const eye = cameraOffset(pose);
-      camera.position.set(eye.x, eye.y, eye.z);
-      camera.lookAt(pose.target[0], pose.target[1], pose.target[2]);
-      const rect = renderer.domElement.getBoundingClientRect();
-      const boxes = [];
-      for (const item of placed) {
-        const element = labelRefs.current.get(item.id);
-        if (!element) continue;
-        project.set(item.x, 1.35, item.z).project(camera);
-        const behind = project.z > 1;
-        const x = (project.x * 0.5 + 0.5) * rect.width;
-        const y = (-project.y * 0.5 + 0.5) * rect.height;
-        element.style.transform = `translate(${x}px, ${y}px) translate(-50%, -120%)`;
-        if (behind || x < -40 || y < -40 || x > rect.width + 40 || y > rect.height + 40) {
-          element.dataset.collision = "hide";
-          continue;
-        }
-        const marker = element.dataset.marker;
-        boxes.push({
-          id: item.id,
-          x,
-          y,
-          width: element.offsetWidth || 96,
-          height: element.offsetHeight || 32,
-          selected: item.id === selectedRef.current,
-          urgent: marker === "incident" || marker === "warning",
+    const controller = mountStage({
+      container,
+      theme,
+      detail,
+      placed,
+      links,
+      visuals: drawn,
+      bounds,
+      getPose: () => poseRef.current,
+      getSelectedId: () => selectedRef.current,
+      getMarker: (id) => {
+        const asset = assetsRef.current.get(id);
+        return floorMarker({
+          openIncident: (asset?.openIncidentIds.length ?? 0) > 0,
+          warning: asset?.warning ?? false,
+          signal: asset?.signal ?? "unknown",
         });
-      }
-      const resolved = new Map(placeLabels(boxes).map((item) => [item.id, item.visible]));
-      for (const box of boxes) {
-        const element = labelRefs.current.get(box.id);
-        if (!element) continue;
-        element.dataset.collision = resolved.get(box.id) ? "show" : "hide";
-      }
-      renderer.render(scene, camera);
-    };
-    animate();
-
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-      renderer.domElement.removeEventListener("pointerdown", onDown);
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      renderer.domElement.removeEventListener("wheel", onWheel);
-      renderer.domElement.removeEventListener("webglcontextlost", onLost);
-      disposables.forEach((item) => item.dispose());
-      outlines.current = new Map();
-      renderer.dispose();
-    };
-  }, [signature, theme, failed]);
-
-  useEffect(() => {
-    for (const [id, outline] of outlines.current) outline.visible = id === selectedId;
-  }, [selectedId, signature]);
+      },
+      onSelect: (id) => onSelectRef.current(id),
+      onFrame: (camera) => onFrameRef.current(camera),
+      onLost: () => onFailedRef.current(true),
+    });
+    if (!controller) {
+      onFailedRef.current(true);
+      return;
+    }
+    return () => controller.dispose();
+    // Placement, theme, detail, and model identity rebuild the scene.
+    // Selection and signal lamps are read each frame and are not dependencies.
+  }, [signature, theme, detail, modelSignature, failed]);
 
   function onStageKey(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key !== "ArrowRight" && event.key !== "ArrowLeft" && event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
@@ -422,7 +295,12 @@ function FloorStage({
         onKeyDown={onStageKey}
       >
         {failed ? (
-          <p className={styles.stageFallback}>WebGL is unavailable. The list below selects the same assets.</p>
+          <div className={styles.stageFallback}>
+            <p>WebGL is unavailable. The list selects the same assets.</p>
+            <button type="button" className={styles.barButton} onClick={() => onFailed(false)}>
+              Try the 3D stage again
+            </button>
+          </div>
         ) : (
           <div ref={mountRef} className={styles.stageMount} />
         )}
@@ -458,10 +336,20 @@ function FloorStage({
         </div>
       </div>
       <div className={styles.stageTools}>
-        <button type="button" className={styles.barButton} onClick={onFit}>
-          <Maximize2 size={16} aria-hidden="true" />
-          Fit
-        </button>
+        <div className={styles.toolRow}>
+          <button type="button" className={styles.barButton} onClick={onFit}>
+            <Maximize2 size={16} aria-hidden="true" />
+            Fit
+          </button>
+          <button
+            type="button"
+            className={styles.barButton}
+            aria-pressed={detail === "reduced"}
+            onClick={onDetail}
+          >
+            {detail === "reduced" ? "Full detail" : "Reduced detail"}
+          </button>
+        </div>
         <p className={styles.caption}>{caption}</p>
       </div>
     </div>
@@ -509,7 +397,33 @@ export function SpatialFloor({
     for (const item of layout.unplaced) map.set(item.id, "Unplaced");
     return map;
   }, [layout]);
-  const caption = placementCaption(layout);
+  const [detail, setDetail] = useState<DetailLevel>("full");
+  const [stageFailed, setStageFailed] = useState(false);
+  useEffect(() => {
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (connection?.saveData) setDetail(initialDetail(true));
+  }, []);
+  const visuals = useMemo(() => {
+    const placedIds = new Set(layout.placed.map((item) => item.id));
+    const map = new Map<string, ResolvedVisual>();
+    for (const asset of prepared) {
+      map.set(
+        asset.id,
+        resolveVisual(
+          {
+            id: asset.id,
+            declaredClass: asset.declaredClass ?? null,
+            classSource: asset.classSource ?? "unavailable",
+            generatedSpec: asset.generatedSpec ?? null,
+            placed: placedIds.has(asset.id),
+          },
+          detail,
+        ),
+      );
+    }
+    return map;
+  }, [prepared, layout.placed, detail]);
+  const caption = `${placementCaption(layout)} ${tierSummary([...visuals.values()])}`.trim();
   const failure = fetchFailureCopy(errorDetail);
   const empty = emptyPlantCopy(orgId);
 
@@ -547,6 +461,7 @@ export function SpatialFloor({
         assets={byId}
         order={order}
         placement={placement}
+        visuals={visuals}
         selectedId={selectedId}
         onSelect={onSelect}
         heading="All assets"
@@ -598,6 +513,7 @@ export function SpatialFloor({
             placed={layout.placed}
             links={layout.links}
             assets={byId}
+            visuals={visuals}
             selectedId={selectedId}
             onSelect={onSelect}
             order={order}
@@ -606,6 +522,10 @@ export function SpatialFloor({
             fitToken={fitToken}
             onFit={onFit}
             caption={caption}
+            detail={detail}
+            onDetail={() => setDetail((current) => (current === "reduced" ? "full" : "reduced"))}
+            failed={stageFailed}
+            onFailed={setStageFailed}
           />
         ) : (
           <div className={styles.emptyBlock}>
@@ -613,22 +533,24 @@ export function SpatialFloor({
             <p>{caption} Disconnected assets stay in the list.</p>
           </div>
         )}
-        <div className={styles.altList}>
+        <div className={stageFailed ? styles.altListOpen : styles.altList}>
           <AssetList
             assets={byId}
             order={order}
             placement={placement}
+            visuals={visuals}
             selectedId={selectedId}
             onSelect={onSelect}
             heading="Assets"
           />
         </div>
-        {layout.unplaced.length > 0 ? (
+        {layout.unplaced.length > 0 && !stageFailed ? (
           <div className={styles.unplacedBlock}>
             <AssetList
               assets={byId}
               order={layout.unplaced.map((item) => item.id)}
               placement={placement}
+              visuals={visuals}
               selectedId={selectedId}
               onSelect={onSelect}
               heading="Unplaced"

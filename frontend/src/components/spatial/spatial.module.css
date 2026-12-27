@@ -399,6 +399,7 @@
 
 .stageMount {
   z-index: 0;
+  touch-action: none;
 }
 
 .labelLayer {
@@ -407,8 +408,25 @@
 }
 
 .stageFallback {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
   margin: 16px;
   max-width: 36rem;
+}
+
+.stageFallback p {
+  margin: 0;
+}
+
+.toolRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  pointer-events: auto;
 }
 
 .machineLabel {
@@ -588,6 +606,10 @@
 
 .altList {
   display: none;
+}
+
+.altListOpen {
+  display: block;
 }
 
 .unplacedBlock {

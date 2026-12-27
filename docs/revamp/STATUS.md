@@ -1,5 +1,111 @@
 # Spatial revamp status
 
+## Phase 04 — Make one production line visually convincing
+
+**Result: PARTIAL.** The reviewed hydraulic-press silhouette, feeder, and conveyor render in the opt-in floor, with the Phase 03 block kept when no class is declared. Isolated tests, `tsc --noEmit`, and `npm run build` passed on the final tree. Headless Chrome exercised the stage module, including 10 create/dispose cycles. The signed-in `/factory` page was not opened, and the live factory client still cannot declare a class (G22), so a signed-in plant does not show this press.
+
+| Gate | State | Why |
+| --- | --- | --- |
+| Pilot class is a real fixture class | PASS | Automotive simulator manifest: `PRS-1` hydraulic press, `FDR-1` feeder, `CNV-1` conveyor. `AX2` unclassified stays a schematic block. The press recipe does not add a robot, reel, feeder, or conveyor. No Blender binary and no downloaded GLB |
+| Live factory does not invent a press | PASS | `factory/page.tsx` passes `classSource: "unavailable"` and `declaredClass: null`. It does not read `MachineAsset.archetype`. See G22. A valid `geometrySpec` can still draw as Generated |
+| Geometry identity is separate from signals | PASS | The stage effect depends on placement, theme, detail, model stamp, and WebGL failure. It does not depend on `selectedId`. `renderChange` tests cover rebuild, material, and none. The lamp color changes in the existing frame |
+| Cache, disposal, and 10 transitions | PASS | Shared geometries are keyed by model, revision, and part size. `kriyant.generated` and any other id are not stored. Ten `mountStage` calls in headless Chrome left `canvases=0` and ledger `0`. See `docs/revamp/evidence/phase-04/cycles.txt` |
+| Triangle and byte budgets | PASS as measured for buffers. Compressed file not measured | Three r188 index counts: schematic block 26 triangles; full press 742 triangles and 46,820 uncompressed buffer bytes; reduced press 362; declared feeder+press+conveyor line 1,058 triangles and 67,148 bytes. Design caps are 150,000 triangles and 3 MB compressed. There is no GLB, so the 3 MB figure is not a file measurement |
+| Same asset id across schematic and family | PASS | Tests keep `PRS-1` on both tiers. The before/after fixture shots label the same Feeder, Hydraulic press, and Conveyor, with the press selected |
+| Camera, pause, and pixel cap | PASS as code and unit | `cameraClipping` stays finite with near below far. Pixel ratio caps at 1.5, or 1 in reduced detail. `shouldDraw` is false when hidden, off screen, or after context loss. The shots are not sliced through the machines |
+| Disconnected equipment is not shown as running | PASS | An unplaced asset is not drawn. `runningAppearance` is always false. Family and generated motion stay `static`. The press lamp is attention, not a running motor |
+| List stays usable without WebGL | PASS as code | Context loss or a failed renderer sets the stage failed, shows the asset list (including on desktop), and offers retry without a factory refetch. Not clicked in the signed-in app |
+| Fixed-camera comparisons | PASS as a fixture, not the app | `docs/revamp/evidence/phase-04/`. Headless Chrome SwiftShader called the transpiled `mountStage`. The page has no enterprise ribbon. `after-720x450-zoom-standin.png` is a 720×450 viewport, not a 200% zoom of the Next page |
+| Isolated tests | PASS | 96 passed, 0 failed, from `frontend`. 18 are new hero tests. The previous floor, preview, display, ops, and language tests still pass |
+| Typecheck | PASS | `npx tsc --noEmit` exit 0 |
+| Production build | PASS | `npm run build` exit 0. `/factory` stays static. First-load JS for `/factory` is 432 kB |
+| Protected paths | PASS | No phase-authored diff under backend, workers, edge, contracts, db, `frontend/package.json`, `frontend/package-lock.json`, `layout.tsx`, or `EnterpriseShell.tsx` |
+| Signed-in click-through and ribbon height | NOT RUN | `SessionGate` still requires an account. This phase did not create one. `--sp-chrome-offset` is still the Phase 03 estimate, not a measurement of `.kr-header` (G15) |
+
+### Commit and files
+
+- Starting commit: `6d4b0a17c2f4ceba38955e3976122e54507f5ded` (`feat(spatial): Phase 03 - spatial factory floor workspace on /factory preview`)
+- HEAD at handoff: `6d4b0a17c2f4ceba38955e3976122e54507f5ded`. This phase did not commit or push
+- Branch: `main`
+- Working tree was clean at the start
+
+New files:
+
+- `frontend/src/lib/spatial/hero.ts` — tier policy, family recipes, generated-spec validation, geometry cache, canvas ledger. No Three.js and no fetch
+- `frontend/src/lib/spatial/hero.test.ts` — `node:test`
+- `frontend/src/components/spatial/stageScene.ts` — one WebGL renderer. No texture loader, no glTF loader, no animation clock
+- `docs/revamp/evidence/phase-04/measurements.json`
+- `docs/revamp/evidence/phase-04/cycles.txt`
+- `docs/revamp/evidence/phase-04/before-1440x900.png`
+- `docs/revamp/evidence/phase-04/after-1440x900.png`
+- `docs/revamp/evidence/phase-04/after-1440x900-light.png`
+- `docs/revamp/evidence/phase-04/after-390x844.png`
+- `docs/revamp/evidence/phase-04/after-768x1024.png`
+- `docs/revamp/evidence/phase-04/after-1280x720.png`
+- `docs/revamp/evidence/phase-04/after-720x450-zoom-standin.png`
+
+Integration edits:
+
+- `frontend/src/app/factory/page.tsx` — adds `declaredClass: null`, `classSource: "unavailable"`, and `generatedSpec: machine.geometrySpec ?? null` on the floor asset. Does not read `archetype`. No new fetch
+- `frontend/src/lib/spatial/floor.ts` — optional `declaredClass`, `classSource`, and `generatedSpec` on `FloorAssetInput`. Layout behavior is unchanged
+- `frontend/src/components/spatial/SpatialFloor.tsx` — the inline box renderer moved to `mountStage`. Detail toggle, WebGL retry, and tier caption were added. The list is shown when the stage fails
+- `frontend/src/components/spatial/spatial.module.css` — tool row, stage fallback, and desktop list when the stage has failed
+- `docs/revamp/PREVIEW.md`, `docs/revamp/GAPS.md` — Phase 04 behavior and G22
+
+`Factory3DCanvas`, `DynamicMeshBuilder`, `press.ts`, `twinApi.ts`, `layout.tsx`, and `EnterpriseShell.tsx` were not edited.
+
+Protected paths with phase-authored changes: none.
+
+### Routes and contracts
+
+No route was added or renamed. `/factory?spatial=1` is still the only preview entry. Classic remains the default.
+
+The stage does not call `fetchMachines`, `fetchKnowledgeGraph`, `fetchBlastRadius`, or `/v1/enterprise/live/*`. It draws assets the factory page already loaded. A Home reading is not a factory mesh.
+
+Tier order is verified asset, reviewed family, validated generated geometry, schematic, then list. There is no verified asset file in this checkout, so that tier is never selected. The reviewed silhouette id is `kriyant.family.hydraulic-press.m12`, revision 1, metres, Y-up, base-center origin. Feeder and conveyor have their own family ids. The same asset id is used for hits on every tier.
+
+### Tests and commands
+
+Environment: Node v24.24.0, repo `/tmp/kriyant-spatial`, `TMPDIR=/tmp`, `NPM_CONFIG_CACHE=/tmp/npm-cache`. No production database, credential, or signed-in session. Headless Chrome used SwiftShader against `http://127.0.0.1:8891/`, a fixture server of the transpiled stage. That server is not the Next app. `command -v blender` found nothing.
+
+| Command | Result |
+| --- | --- |
+| `node --experimental-strip-types --test src/lib/spatial/hero.test.ts src/lib/spatial/floor.test.ts src/lib/spatial/preview.test.ts src/lib/spatial/display.test.ts src/lib/ops/*.test.ts src/lib/languages.test.ts` from `frontend` | Exit 0. 96 passed, 0 failed |
+| `npx tsc --noEmit` from `frontend` | Exit 0 |
+| `npm run build` from `frontend` | Exit 0. Compiled successfully. 29 static pages. `/factory` first-load JS 432 kB |
+
+Backend pytest was not run.
+
+### Evidence
+
+Fixture screenshots, not the signed-in product and not a GPU timing of the React tree:
+
+- `before-1440x900.png` — three schematic blocks at the same illustrative positions. The press block is selected. The caption says they are not presses
+- `after-1440x900.png` and `after-1440x900-light.png` — declared feeder, hydraulic press, and conveyor. Teal selection cage. Hazard paint on the plinth. Fit and Reduced detail are on screen
+- `after-390x844.png`, `after-768x1024.png`, `after-1280x720.png`, `after-720x450-zoom-standin.png` — the same declared line at the other requested viewports
+- `measurements.json` — triangle counts and uncompressed buffer bytes
+- `cycles.txt` — `canvases=0 ledger=0` after 10 mounted stages
+
+Picture 01 remains a quality target. These shots do not copy its ribbon, ruler, voice dock, running count, or coil reel. The real ribbon stays in `EnterpriseRibbon`. Its pixel height is still unmeasured (G15).
+
+### Unresolved risks
+
+- G15 ribbon height and G16 terracotta `--accent` remain. The 3D selection cage uses `#006e65`
+- G20 and G21 remain. Illustrative coordinates are still not a survey. A signal on file is still not a running motor
+- G22: the live floor cannot show the reviewed press until a raw class exists. A stored `geometry_spec` may show a generated assembly instead, labeled Generated
+- `fetchIncidents` can still coerce a missing status to `open`. That client was not changed
+- `loadData` can still apply a slower response after a fast organisation change. That race was already in the factory page
+- The family meshes are procedural primitives. They are not a surveyed CAD model. Reduced detail drops the full-only parts, including the hazard stripes
+- No compressed hero file was produced, so the 3 MB design target is unmet as a measurement and unused as a download
+
+### Rollback
+
+Restore `frontend/src/app/factory/page.tsx`, `SpatialFloor.tsx`, `spatial.module.css`, and `floor.ts` from `6d4b0a17`. Remove `hero.ts`, `hero.test.ts`, `stageScene.ts`, and `docs/revamp/evidence/phase-04/`. Set `spatial=0` or use Classic view. No server data is written by the stage.
+
+### Next dependency
+
+Phase 05 is not started. It must not infer a failing part from vibration, and it must not treat this illustrative press as a surveyed machine or as a connected motor. A live reviewed press still depends on a class field the factory client does not invent (G22).
+
 ## Phase 03 — Factory graph as a spatial workspace
 
 **Result: PARTIAL.** The preview floor, list, and dependency presentations are in the working tree. Isolated tests, `tsc --noEmit`, and `npm run build` passed. Classic stays the default. No signed-in browser session was available, so ribbon pixels, keyboard click-through, and live `/factory` screenshots were not run. Those gates stay open.
