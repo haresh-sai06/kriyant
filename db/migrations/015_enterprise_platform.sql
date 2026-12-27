@@ -1,4 +1,4 @@
--- Kriyant Enterprise Architecture Platform Migration (007)
+-- Kriyant Enterprise Architecture Platform Migration (015)
 -- PostgreSQL 16 + optional TimescaleDB hypertable + optional pgvector + Row-Level Security (RLS)
 -- Safe to re-run (idempotent).
 
