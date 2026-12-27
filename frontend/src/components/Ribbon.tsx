@@ -46,36 +46,17 @@ export function Ribbon({view, status, refresh, exportData, plant}: {
   plant?: string;
   view: View; status: string; refresh: () => void; exportData?: () => void;
 }) {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   const pathname = usePathname();
   const operations = pathname.startsWith("/incidents") || pathname === "/handover" || pathname.startsWith("/ops");
   const commands: Command[] = operations ? [
     ["Overview", LayoutDashboard, "/ops"], ["Plant", Factory, "/ops/plant"], ["Machines", Boxes, "/ops/machines"], ["Connections", Settings2, "/ops/connections"], ["Incidents", ClipboardList, "/incidents"],
     ["Handover", Users, "/handover"]
   ] : sections[view];
-  function toggleTheme() {
-    const root = document.documentElement;
-    root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
-    try { localStorage.setItem("kriyant-theme", root.dataset.theme); } catch {}
-  }
-  return <header className="studio">
-    <div className="titlebar">
-      <Link href="/" className="brand"><AudioLines size={24}/>Kriyant</Link>
-      <span className="plant"><Factory size={15}/> {plant || "Workspace"}</span>
-      <span className="connection"><i/>{status}</span>
-      <button onClick={toggleTheme} aria-label="Switch light or dark theme" title="Switch theme"><Sun className="sun"/><Moon className="moon"/></button>
-      <AccountMenu/>
-    </div>
-    <nav aria-label="Studio tabs">
-      {(Object.keys(tabs) as View[]).map(key => {
-        const [name, path, Icon] = tabs[key];
-        return <Link key={key} href={path} aria-current={!operations && view === key ? "page" : undefined}><Icon size={16}/>{name}</Link>;
-      })}
-      <Link href="/ops" aria-current={pathname.startsWith("/ops") ? "page" : undefined}><Factory size={16}/>Operations</Link>
-      <Link href="/incidents" aria-current={pathname.startsWith("/incidents") ? "page" : undefined}><ClipboardList size={16}/>Incidents</Link>
-      <Link href="/handover" aria-current={pathname === "/handover" ? "page" : undefined}><Users size={16}/>Handover</Link>
-      <button aria-expanded={!collapsed} aria-label="Toggle command ribbon" onClick={() => setCollapsed(!collapsed)}>{collapsed ? <ChevronDown/> : <ChevronUp/>}</button>
-    </nav>
+  return <div className="studio kr-secondary">
+    <button className="kr-context" aria-expanded={!collapsed} onClick={()=>setCollapsed(!collapsed)}>
+      {operations?"Operations":tabs[view][0]} tools {collapsed?<ChevronDown size={15}/>:<ChevronUp size={15}/>}
+    </button>
     {!collapsed && <div className="ribbon">
       <Group title={operations ? "Operations" : tabs[view][0]} commands={commands}/>
       <Group title="Workflows" commands={workflow.filter(([, , path]) => view === "overview" || !path.startsWith(tabs[view][1]))}/>
@@ -85,5 +66,5 @@ export function Ribbon({view, status, refresh, exportData, plant}: {
         <small>Telemetry</small>
       </div>
     </div>}
-  </header>;
+  </div>;
 }
