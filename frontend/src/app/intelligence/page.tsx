@@ -1,17 +1,16 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { AlertCircle, BrainCircuit, Lock, Radar, Sparkles, TrendingDown } from "lucide-react";
 import {
   INDUSTRIES,
-  SEED_MACHINES,
-  buildPredictionsFromMachines,
-  computeLocalBlastRadius,
   fetchBlastRadius,
   fetchMachines,
   fetchPredictions,
   formatInr,
   generateAdaptationProposal,
+  subscribeOrgChanged,
   type AdaptationProposal,
   type BlastRadiusReport,
   type DataSourceMode,
@@ -22,41 +21,50 @@ import {
 import styles from "@/components/twins/twins.module.css";
 
 export default function IntelligencePage() {
-  const [machines, setMachines] = useState<MachineAsset[]>(SEED_MACHINES);
-  const [predictions, setPredictions] = useState<PredictionRecord[]>(() => buildPredictionsFromMachines(SEED_MACHINES));
-  const [source, setSource] = useState<DataSourceMode>("DEMO FALLBACK");
-  const [selectedAssetId, setSelectedAssetId] = useState<string>("M-12");
-  const [blast, setBlast] = useState<BlastRadiusReport>(() => computeLocalBlastRadius("M-12", SEED_MACHINES));
+  const [machines, setMachines] = useState<MachineAsset[]>([]);
+  const [predictions, setPredictions] = useState<PredictionRecord[]>([]);
+  const [source, setSource] = useState<DataSourceMode>("LIVE");
+  const [loading, setLoading] = useState(true);
+  const [selectedAssetId, setSelectedAssetId] = useState<string>("");
+  const [blast, setBlast] = useState<BlastRadiusReport | null>(null);
 
   const [adaptIndustry, setAdaptIndustry] = useState<IndustryId>("automotive");
-  const [adaptDesc, setAdaptDesc] = useState("Dual-line EV stamping & robotic body assembly with Modbus TCP presses and OPC UA weld cells");
+  const [adaptDesc, setAdaptDesc] = useState("");
   const [proposal, setProposal] = useState<AdaptationProposal | null>(null);
   const [adaptBusy, setAdaptBusy] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      const mRes = await fetchMachines();
-      if (!active) return;
-      setMachines(mRes.machines);
-      const pRes = await fetchPredictions(mRes.machines);
-      if (!active) return;
-      setPredictions(pRes.predictions);
-      setSource(pRes.source);
-    })();
-    return () => { active = false; };
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    const mRes = await fetchMachines();
+    setMachines(mRes.machines);
+    const pRes = await fetchPredictions(mRes.machines);
+    setPredictions(pRes.predictions);
+    setSource(mRes.source === "OFFLINE" || pRes.source === "OFFLINE" ? "OFFLINE" : "LIVE");
+    setSelectedAssetId((prev) =>
+      mRes.machines.some((m) => m.id === prev) ? prev : mRes.machines[0]?.id ?? ""
+    );
+    setLoading(false);
   }, []);
 
   useEffect(() => {
+    void loadData();
+    return subscribeOrgChanged(() => { void loadData(); });
+  }, [loadData]);
+
+  useEffect(() => {
+    if (!selectedAssetId) {
+      setBlast(null);
+      return;
+    }
     let active = true;
-    fetchBlastRadius(selectedAssetId, machines).then((rep) => {
+    void fetchBlastRadius(selectedAssetId).then((rep) => {
       if (active) setBlast(rep);
     });
     return () => { active = false; };
-  }, [selectedAssetId, machines]);
+  }, [selectedAssetId]);
 
   const selectedPred = useMemo(
-    () => predictions.find((p) => p.assetId === selectedAssetId) ?? predictions[0],
+    () => predictions.find((p) => p.assetId === selectedAssetId) ?? predictions[0] ?? null,
     [predictions, selectedAssetId]
   );
 
@@ -73,216 +81,123 @@ export default function IntelligencePage() {
         <div>
           <div className={styles.kicker}>
             <span>PREDICTIVE INTELLIGENCE & IMPACT</span>
-            <span className={`${styles.badge} ${source === "LIVE" ? styles.badgeLive : styles.badgeMuted}`}>
-              {source}
-            </span>
+            <span className={`${styles.badge} ${source === "LIVE" ? styles.badgeLive : styles.badgeCritical}`}>{source}</span>
           </div>
           <h1 className={styles.title}>Intelligence, RUL & What-If Simulator</h1>
           <p className={styles.subtitle}>
-            Fleet RUL rankings, EWMA/CUSUM/Z-Score drift workbench, root-cause evidence explorer, interactive failure blast-radius simulation, and Industry Adaptation Agent proposals.
+            Real predictive RUL rankings, Knowledge Graph blast-radius simulation, and live Industry Adaptation Agent proposals.
           </p>
         </div>
       </header>
 
-      {/* Interactive What-If Failure Blast-Radius Simulator */}
-      <section className={styles.panel} style={{ marginBottom: 14, borderColor: "var(--t-ink)" }}>
-        <div className={styles.panelHead}>
-          <h2 className={styles.panelTitle}><Radar size={13} /> Interactive What-If Failure Blast-Radius Simulator</h2>
-          <div className={styles.row}>
-            <span className={styles.muted} style={{ fontFamily: "var(--t-mono)", fontSize: 10.5 }}>SIMULATE FAILURE ON:</span>
-            <select
-              className={styles.select}
-              style={{ width: 250, height: 28, padding: "0 8px" }}
-              value={selectedAssetId}
-              onChange={(e) => setSelectedAssetId(e.target.value)}
-              aria-label="Select machine for blast-radius simulation"
-            >
-              {machines.map((m) => (
-                <option key={m.id} value={m.id}>{m.id} · {m.name}</option>
-              ))}
-            </select>
-            <span className={`${styles.badge} ${blast.severity === "critical" ? styles.badgeCritical : styles.badgeAccent}`}>
-              {blast.severity} impact
-            </span>
+      {!loading && machines.length === 0 ? (
+        <div className={styles.panel} style={{ marginBottom: 14 }}>
+          <div className={styles.panelBody} style={{ padding: "40px 24px", textAlign: "center" }}>
+            <Radar size={26} color="var(--t-muted)" />
+            <h2 style={{ fontSize: 18, fontWeight: 650, margin: "10px 0 6px" }}>No assets available for predictive analysis yet</h2>
+            <p className={styles.muted} style={{ maxWidth: 460, margin: "0 auto 14px" }}>
+              Onboard your organisation and connect live telemetry to populate RUL rankings and What-If failure simulations.
+            </p>
+            <Link href="/organisation?mode=onboarding" className={`${styles.btn} ${styles.btnPrimary}`}>Open Onboarding Wizard</Link>
           </div>
         </div>
-        <div className={styles.panelBody}>
-          <div className={styles.kpiRow} style={{ marginBottom: 14 }}>
-            <div className={styles.kpiCell}>
-              <div className={styles.kpiLabel}>Total Exposure</div>
-              <div className={styles.kpiValue} style={{ color: "var(--t-accent)" }}>{formatInr(blast.totalExposureInr)}</div>
-              <div className={styles.kpiSub}>{blast.estimatedStoppageHours}h est. stoppage</div>
-            </div>
-            <div className={styles.kpiCell}>
-              <div className={styles.kpiLabel}>Downtime Rate</div>
-              <div className={styles.kpiValue}>{formatInr(blast.downtimeCostPerHrInr)}</div>
-              <div className={styles.kpiSub}>per hour halted</div>
-            </div>
-            <div className={styles.kpiCell}>
-              <div className={styles.kpiLabel}>Downstream Assets</div>
-              <div className={styles.kpiValue}>{blast.downstreamAssets.length}</div>
-              <div className={styles.kpiSub}>cascading line impact</div>
-            </div>
-            <div className={styles.kpiCell}>
-              <div className={styles.kpiLabel}>Orders At Risk</div>
-              <div className={styles.kpiValue}>{blast.ordersAtRisk.length}</div>
-              <div className={styles.kpiSub}>production schedule exposure</div>
-            </div>
-          </div>
-
-          <div className={styles.grid3}>
-            <div style={{ border: "1px solid var(--t-rule)", padding: 12, background: "var(--t-subtle)" }}>
-              <div className={styles.label}>Downstream Impact & Orders</div>
-              {blast.downstreamAssets.length > 0 ? (
-                blast.downstreamAssets.map((d) => (
-                  <div key={d.id} className={styles.between} style={{ padding: "5px 0", borderBottom: "1px solid var(--t-rule)", fontSize: 12 }}>
-                    <strong>{d.id} · {d.line}</strong>
-                    <span className={styles.muted}>{d.impactType}</span>
-                  </div>
-                ))
-              ) : (
-                <div className={styles.muted}>No downstream equipment starved.</div>
-              )}
-              <div style={{ marginTop: 8 }}>
-                {blast.ordersAtRisk.map((o) => (
-                  <div key={o.id} style={{ fontSize: 12, marginTop: 4 }}>
-                    <span className={styles.badge}>{o.id}</span> {o.product} · {formatInr(o.valueInr)}
-                  </div>
-                ))}
+      ) : (
+        <>
+          <section className={styles.panel} style={{ marginBottom: 14, borderColor: "var(--t-ink)" }}>
+            <div className={styles.panelHead}>
+              <h2 className={styles.panelTitle}><Radar size={13} /> Interactive What-If Failure Blast-Radius Simulator</h2>
+              <div className={styles.row}>
+                <select className={styles.select} style={{ width: 250, height: 28, padding: "0 8px" }} value={selectedAssetId} onChange={(e) => setSelectedAssetId(e.target.value)} aria-label="Select machine for blast-radius simulation">
+                  {machines.map((m) => <option key={m.id} value={m.id}>{m.id} · {m.name}</option>)}
+                </select>
+                {blast && (
+                  <span className={`${styles.badge} ${blast.severity === "critical" ? styles.badgeCritical : styles.badgeAccent}`}>{blast.severity} impact</span>
+                )}
               </div>
             </div>
-
-            <div style={{ border: "1px solid var(--t-rule)", padding: 12, background: "var(--t-subtle)" }}>
-              <div className={styles.label}>Qualified On-Shift Technicians</div>
-              {blast.qualifiedTechnicians.map((t) => (
-                <div key={t.id} className={styles.between} style={{ padding: "5px 0", borderBottom: "1px solid var(--t-rule)", fontSize: 12 }}>
-                  <span>
-                    <strong>{t.name}</strong>
-                    <span className={styles.muted}> · {t.shift} ({t.language})</span>
-                  </span>
-                  <span className={`${styles.badge} ${t.available ? styles.badgeLive : styles.badgeMuted}`}>
-                    {t.available ? "ready" : "off-shift"}
-                  </span>
+            {blast && (
+              <div className={styles.panelBody}>
+                <div className={styles.kpiRow} style={{ marginBottom: 12 }}>
+                  <div className={styles.kpiCell}><div className={styles.kpiLabel}>Total Exposure</div><div className={styles.kpiValue} style={{ color: "var(--t-accent)" }}>{blast.totalExposureInr > 0 ? formatInr(blast.totalExposureInr) : "—"}</div></div>
+                  <div className={styles.kpiCell}><div className={styles.kpiLabel}>Downtime Rate</div><div className={styles.kpiValue}>{blast.downtimeCostPerHrInr > 0 ? formatInr(blast.downtimeCostPerHrInr) : "—"}</div></div>
+                  <div className={styles.kpiCell}><div className={styles.kpiLabel}>Downstream Assets</div><div className={styles.kpiValue}>{blast.downstreamAssets.length}</div></div>
+                  <div className={styles.kpiCell}><div className={styles.kpiLabel}>Orders At Risk</div><div className={styles.kpiValue}>{blast.ordersAtRisk.length}</div></div>
                 </div>
-              ))}
-            </div>
-
-            <div style={{ border: "1px solid var(--t-rule)", padding: 12, background: "var(--t-subtle)" }}>
-              <div className={styles.label}>Spare Parts & Repair Lessons</div>
-              {blast.spareParts.map((sp) => (
-                <div key={sp.id} className={styles.between} style={{ padding: "5px 0", borderBottom: "1px solid var(--t-rule)", fontSize: 12 }}>
-                  <span>{sp.sku} ({sp.inStock}/{sp.required})</span>
-                  <span className={`${styles.badge} ${sp.readiness === "ready" ? styles.badgeLive : sp.readiness === "low" ? styles.badgeAccent : styles.badgeCritical}`}>
-                    {sp.readiness}
-                  </span>
-                </div>
-              ))}
-              <div style={{ marginTop: 8 }}>
-                {blast.lessons.map((l) => (
-                  <div key={l.id} style={{ fontSize: 11.5, marginTop: 4 }}>
-                    <span className={`${styles.badge} ${l.verified ? styles.badgeLive : styles.badgeAccent}`}>{l.id}</span> {l.title}
+                <div className={styles.grid3}>
+                  <div style={{ border: "1px solid var(--t-rule)", padding: 12, background: "var(--t-subtle)" }}>
+                    <div className={styles.label}>Downstream Dependencies</div>
+                    {blast.downstreamAssets.length > 0 ? blast.downstreamAssets.map((d) => (
+                      <div key={d.id} className={styles.between} style={{ padding: "4px 0", fontSize: 12 }}><strong>{d.id}</strong><span className={styles.muted}>{d.impactType}</span></div>
+                    )) : <div className={styles.muted}>No downstream equipment linked.</div>}
                   </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Fleet RUL Rankings + Root Cause Explorer */}
-      <div className={styles.splitMain} style={{ marginBottom: 14 }}>
-        <div className={styles.panel}>
-          <div className={styles.panelHead}>
-            <h2 className={styles.panelTitle}><TrendingDown size={13} /> Predictive Maintenance RUL Rankings</h2>
-            <span className={styles.badge}>LOWEST RUL FIRST</span>
-          </div>
-          <div className={styles.tableWrap}>
-            <table className={styles.table}>
-              <thead>
-                <tr>
-                  <th>Asset</th>
-                  <th>Health</th>
-                  <th>RUL (CI Band)</th>
-                  <th>Method</th>
-                  <th>Drift</th>
-                  <th>SAP Draft</th>
-                </tr>
-              </thead>
-              <tbody>
-                {predictions.map((p) => (
-                  <tr
-                    key={p.assetId}
-                    className={p.assetId === selectedAssetId ? styles.rowSelected : undefined}
-                    onClick={() => setSelectedAssetId(p.assetId)}
-                    style={{ cursor: "pointer" }}
-                  >
-                    <td>
-                      <strong className={styles.num}>{p.assetId}</strong>
-                      <div className={styles.muted} style={{ fontSize: 11 }}>{p.assetName}</div>
-                    </td>
-                    <td className={styles.num}>{p.healthScore}%</td>
-                    <td className={styles.num} style={{ color: p.rulHours < 60 ? "var(--t-accent)" : undefined, fontWeight: 600 }}>
-                      {p.rulHours}h <span className={styles.muted} style={{ fontSize: 10.5 }}>[{p.rulLowHours}–{p.rulHighHours}]</span>
-                    </td>
-                    <td><span className={styles.badge}>{p.anomalyMethod}</span></td>
-                    <td className={styles.num}>{p.driftScore.toFixed(2)}</td>
-                    <td>
-                      {p.sapDraftId ? (
-                        <span className={`${styles.badge} ${styles.badgeAccent}`}>{p.sapDraftId}</span>
-                      ) : (
-                        <span className={styles.muted}>—</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <aside className={styles.panel}>
-          <div className={styles.panelHead}>
-            <h3 className={styles.panelTitle}><AlertCircle size={13} /> Root Cause Evidence Explorer</h3>
-            {selectedPred && <span className={styles.badge}>{selectedPred.assetId}</span>}
-          </div>
-          <div className={styles.panelBody}>
-            {selectedPred && (
-              <div className={styles.stack}>
-                <div>
-                  <div className={styles.label}>Primary Signal & Detector</div>
-                  <div className={styles.row}>
-                    <span className={styles.badge}>{selectedPred.primarySignal}</span>
-                    <span className={`${styles.badge} ${styles.badgeAccent}`}>{selectedPred.anomalyMethod}</span>
-                    <span className={styles.badge}>CONF {Math.round(selectedPred.confidence * 100)}%</span>
+                  <div style={{ border: "1px solid var(--t-rule)", padding: 12, background: "var(--t-subtle)" }}>
+                    <div className={styles.label}>On-Shift Technicians</div>
+                    {blast.qualifiedTechnicians.length > 0 ? blast.qualifiedTechnicians.map((t) => (
+                      <div key={t.id} style={{ fontSize: 12, padding: "4px 0" }}>{t.name} · {t.shift}</div>
+                    )) : <div className={styles.muted}>No shifts linked yet.</div>}
                   </div>
-                </div>
-                <div>
-                  <div className={styles.label}>Hypothesis</div>
-                  <p style={{ fontSize: 12.5, lineHeight: 1.5, margin: 0 }}>{selectedPred.rootCauseHypothesis}</p>
-                </div>
-                <div>
-                  <div className={styles.label}>Recommended Action</div>
-                  <p style={{ fontSize: 12.5, lineHeight: 1.5, margin: 0 }}>{selectedPred.recommendedAction}</p>
-                </div>
-                <div>
-                  <div className={styles.label}>Grounded Citations</div>
-                  <div className={styles.row} style={{ gap: 5 }}>
-                    {selectedPred.evidenceCitations.map((c) => <span key={c} className={styles.badge}>{c}</span>)}
+                  <div style={{ border: "1px solid var(--t-rule)", padding: 12, background: "var(--t-subtle)" }}>
+                    <div className={styles.label}>Spare Parts & Lessons</div>
+                    {blast.spareParts.length > 0 ? blast.spareParts.map((sp) => (
+                      <div key={sp.id} className={styles.between} style={{ fontSize: 12, padding: "4px 0" }}><span>{sp.sku}</span><span className={styles.badge}>{sp.readiness}</span></div>
+                    )) : <div className={styles.muted}>No spare parts linked yet.</div>}
                   </div>
                 </div>
               </div>
             )}
-          </div>
-        </aside>
-      </div>
+          </section>
 
-      {/* Industry Adaptation Agent Proposal Generator */}
+          <div className={styles.splitMain} style={{ marginBottom: 14 }}>
+            <div className={styles.panel}>
+              <div className={styles.panelHead}>
+                <h2 className={styles.panelTitle}><TrendingDown size={13} /> Predictive Maintenance RUL Rankings</h2>
+                <span className={styles.badge}>{predictions.length} FORECASTS</span>
+              </div>
+              {predictions.length === 0 ? (
+                <div className={styles.panelBody}><div className={styles.muted}>No predictive forecasts computed yet. Ingest telemetry to generate live EWMA/CUSUM/RUL rankings.</div></div>
+              ) : (
+                <div className={styles.tableWrap}>
+                  <table className={styles.table}>
+                    <thead><tr><th>Asset</th><th>Signal</th><th>Health</th><th>RUL (CI)</th><th>Drift</th><th>SAP Draft</th></tr></thead>
+                    <tbody>
+                      {predictions.map((p, idx) => (
+                        <tr key={`${p.assetId}-${p.primarySignal}-${idx}`} onClick={() => setSelectedAssetId(p.assetId)} style={{ cursor: "pointer" }} className={p.assetId === selectedAssetId ? styles.rowSelected : undefined}>
+                          <td><strong className={styles.num}>{p.assetId}</strong></td>
+                          <td className={styles.num}>{p.primarySignal}</td>
+                          <td className={styles.num}>{p.healthScore}%</td>
+                          <td className={styles.num}>{p.rulHours}h <span className={styles.muted}>[{p.rulLowHours}–{p.rulHighHours}]</span></td>
+                          <td className={styles.num}>{p.driftScore.toFixed(2)}</td>
+                          <td>{p.sapDraftId ? <span className={`${styles.badge} ${styles.badgeAccent}`}>{p.sapDraftId}</span> : "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <aside className={styles.panel}>
+              <div className={styles.panelHead}><h3 className={styles.panelTitle}><AlertCircle size={13} /> Root Cause Explorer</h3></div>
+              <div className={styles.panelBody}>
+                {selectedPred ? (
+                  <div className={styles.stack}>
+                    <div className={styles.row}><span className={styles.badge}>{selectedPred.primarySignal}</span><span className={styles.badge}>{selectedPred.anomalyMethod}</span></div>
+                    <p style={{ fontSize: 12.5, margin: 0 }}>{selectedPred.rootCauseHypothesis || "No excursion detected."}</p>
+                    <p className={styles.muted} style={{ fontSize: 12, margin: 0 }}>{selectedPred.recommendedAction}</p>
+                  </div>
+                ) : (
+                  <div className={styles.muted}>Select a forecast row to inspect root cause evidence.</div>
+                )}
+              </div>
+            </aside>
+          </div>
+        </>
+      )}
+
       <section className={styles.panel}>
         <div className={styles.panelHead}>
           <h2 className={styles.panelTitle}><BrainCircuit size={13} /> Industry Adaptation Agent</h2>
-          <span className={`${styles.badge} ${styles.badgeAccent}`}>
-            <Lock size={9} /> PENDING ENGINEER APPROVAL
-          </span>
+          <span className={`${styles.badge} ${styles.badgeAccent}`}><Lock size={9} /> PENDING ENGINEER APPROVAL</span>
         </div>
         <div className={styles.panelBody}>
           <div className={styles.row} style={{ marginBottom: 12, alignItems: "flex-end" }}>
@@ -292,46 +207,28 @@ export default function IntelligencePage() {
                 {INDUSTRIES.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
               </select>
             </div>
-            <div style={{ flex: 1, minWidth: 260 }}>
+            <div style={{ flex: 1, minWidth: 240 }}>
               <label className={styles.label}>Facility / Process Description</label>
-              <input className={styles.input} value={adaptDesc} onChange={(e) => setAdaptDesc(e.target.value)} />
+              <input className={styles.input} value={adaptDesc} onChange={(e) => setAdaptDesc(e.target.value)} placeholder="Describe your plant lines, equipment, and protocols…" />
             </div>
-            <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} disabled={adaptBusy} onClick={handlePropose}>
-              <Sparkles size={13} /> {adaptBusy ? "Generating…" : "Generate Adaptation Proposal"}
+            <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} disabled={adaptBusy || !adaptDesc.trim()} onClick={handlePropose}>
+              <Sparkles size={13} /> {adaptBusy ? "Generating…" : "Generate Proposal"}
             </button>
           </div>
-
-          {proposal && (
+          {proposal?.error && <div className={styles.notice}><span>{proposal.error}</span></div>}
+          {proposal && !proposal.error && (
             <div className={styles.grid3}>
               <div style={{ border: "1px solid var(--t-rule)", padding: 12, background: "var(--t-subtle)" }}>
                 <div className={styles.label}>Proposed Twin Schemas</div>
-                {proposal.proposedTwins.map((tw) => (
-                  <div key={tw.assetName} style={{ padding: "6px 0", borderBottom: "1px solid var(--t-rule)", fontSize: 12 }}>
-                    <strong>{tw.assetName}</strong> <span className={styles.badge}>{tw.archetype}</span>
-                    <div className={styles.muted} style={{ fontSize: 11 }}>{tw.protocol} · {tw.signals.join(", ")}</div>
-                  </div>
-                ))}
+                {proposal.proposedTwins.map((tw) => <div key={tw.assetName} style={{ fontSize: 12, padding: "4px 0" }}><strong>{tw.assetName}</strong> ({tw.archetype})</div>)}
               </div>
               <div style={{ border: "1px solid var(--t-rule)", padding: 12, background: "var(--t-subtle)" }}>
-                <div className={styles.label}>Signal Mappings (Unapproved Limits)</div>
-                {proposal.signalMappings.map((sm) => (
-                  <div key={sm.rawTag} style={{ padding: "6px 0", borderBottom: "1px solid var(--t-rule)", fontSize: 12 }}>
-                    <span className={styles.num}>{sm.rawTag} → {sm.canonicalSignal} ({sm.unit})</span>
-                    <div><span className={`${styles.badge} ${styles.badgeAccent}`} style={{ marginTop: 3 }}>Pending Engineer Approval</span></div>
-                  </div>
-                ))}
+                <div className={styles.label}>Signal Mappings</div>
+                {proposal.signalMappings.map((sm) => <div key={sm.rawTag} style={{ fontSize: 12, padding: "4px 0" }}>{sm.rawTag} → {sm.canonicalSignal}</div>)}
               </div>
               <div style={{ border: "1px solid var(--t-rule)", padding: 12, background: "var(--t-subtle)" }}>
-                <div className={styles.label}>Draft Monitoring Pipelines</div>
-                {proposal.draftPipelines.map((dp) => (
-                  <div key={dp.name} style={{ padding: "6px 0", borderBottom: "1px solid var(--t-rule)", fontSize: 12 }}>
-                    <strong>{dp.name}</strong>
-                    <div className={styles.muted} style={{ fontSize: 11 }}>{dp.trigger}</div>
-                    <div className={styles.row} style={{ marginTop: 4, gap: 4 }}>
-                      {dp.actions.map((a) => <span key={a} className={styles.badge}>{a}</span>)}
-                    </div>
-                  </div>
-                ))}
+                <div className={styles.label}>Draft Pipelines</div>
+                {proposal.draftPipelines.map((dp) => <div key={dp.name} style={{ fontSize: 12, padding: "4px 0" }}><strong>{dp.name}</strong></div>)}
               </div>
             </div>
           )}

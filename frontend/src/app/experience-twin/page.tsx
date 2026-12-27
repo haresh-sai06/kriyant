@@ -1,13 +1,16 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
-import { Archive, BookOpen, CheckCircle2, FileUp, Languages, Search, ShieldAlert } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Archive, BookOpen, CheckCircle2, FileUp, Languages, Plus, Search } from "lucide-react";
 import {
-  SEED_EXPERIENCE,
   SUPPORTED_LANGUAGES,
+  createExperience,
   extractDocumentPreview,
   fetchExperience,
+  reviewExperience,
+  subscribeOrgChanged,
   translateExperience,
+  uploadExperienceFile,
   type DataSourceMode,
   type DocumentExtractionPreview,
   type ExperienceRecord,
@@ -15,26 +18,41 @@ import {
 import styles from "@/components/twins/twins.module.css";
 
 export default function ExperienceTwinPage() {
-  const [records, setRecords] = useState<ExperienceRecord[]>(SEED_EXPERIENCE);
-  const [source, setSource] = useState<DataSourceMode>("DEMO FALLBACK");
+  const [records, setRecords] = useState<ExperienceRecord[]>([]);
+  const [source, setSource] = useState<DataSourceMode>("LIVE");
+  const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
-  const [selectedId, setSelectedId] = useState(SEED_EXPERIENCE[0].id);
+  const [selectedId, setSelectedId] = useState("");
   const [targetLang, setTargetLang] = useState("ta-IN");
-  const [translated, setTranslated] = useState<{ title: string; summary: string; steps: string[]; provider: string } | null>(null);
+  const [translated, setTranslated] = useState<{ title?: string; summary?: string; steps?: string[]; provider?: string; error?: string } | null>(null);
   const [translating, setTranslating] = useState(false);
+
+  const [showAdd, setShowAdd] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [newType, setNewType] = useState<"sop" | "manual" | "lesson">("lesson");
+  const [newAsset, setNewAsset] = useState("");
+  const [newLang, setNewLang] = useState("en-IN");
+  const [newContent, setNewContent] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
 
   const [docPreview, setDocPreview] = useState<DocumentExtractionPreview | null>(null);
   const [extracting, setExtracting] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    fetchExperience().then((res) => {
-      if (!active) return;
-      setRecords(res.records);
-      setSource(res.source);
-    });
-    return () => { active = false; };
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    const res = await fetchExperience();
+    setRecords(res.records);
+    setSource(res.source);
+    setSelectedId((prev) =>
+      res.records.some((r) => r.id === prev) ? prev : res.records[0]?.id ?? ""
+    );
+    setLoading(false);
   }, []);
+
+  useEffect(() => {
+    void loadData();
+    return subscribeOrgChanged(() => { void loadData(); });
+  }, [loadData]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -49,17 +67,20 @@ export default function ExperienceTwinPage() {
   }, [records, query]);
 
   const selected = useMemo(
-    () => records.find((r) => r.id === selectedId) ?? filtered[0] ?? records[0],
+    () => records.find((r) => r.id === selectedId) ?? filtered[0] ?? null,
     [records, filtered, selectedId]
   );
 
   useEffect(() => {
-    if (!selected) return;
+    if (!selected) {
+      setTranslated(null);
+      return;
+    }
     let active = true;
     setTranslating(true);
-    translateExperience(selected, targetLang).then((out) => {
+    void translateExperience(selected.id, targetLang).then((out) => {
       if (!active) return;
-      setTranslated(out);
+      setTranslated(out.ok ? out : { error: out.error });
       setTranslating(false);
     });
     return () => { active = false; };
@@ -68,16 +89,53 @@ export default function ExperienceTwinPage() {
   const handleUpload = async (file?: File) => {
     if (!file) return;
     setExtracting(true);
-    const text = await file.text().catch(() => `Uploaded manual ${file.name} bearing vibration check`);
-    const preview = await extractDocumentPreview(file.name, text.slice(0, 4000));
-    setDocPreview(preview);
+    setNotice(null);
+    const up = await uploadExperienceFile(file, newAsset || null, newLang);
+    if (!up.ok) {
+      setNotice(`Upload failed: ${up.error}`);
+    } else {
+      setNotice(`Uploaded "${file.name}" into Experience Twin review queue.`);
+      const text = await file.text().catch(() => "");
+      if (text) {
+        const preview = await extractDocumentPreview(file.name, text.slice(0, 4000));
+        if (!preview.error) setDocPreview(preview);
+      }
+      void loadData();
+    }
     setExtracting(false);
   };
 
-  const handleReview = (id: string, status: ExperienceRecord["status"]) => {
-    setRecords((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, status, reviewer: "Meena Narayanan (Supervisor)" } : r))
-    );
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTitle.trim() || !newContent.trim()) return;
+    const res = await createExperience({
+      title: newTitle.trim(),
+      doc_type: newType,
+      asset_id: newAsset.trim() || null,
+      content: newContent.trim(),
+      summary: newContent.trim().slice(0, 200),
+      language_code: newLang,
+    });
+    if (!res.ok) {
+      setNotice(`Could not save knowledge record: ${res.error}`);
+      return;
+    }
+    setNewTitle("");
+    setNewContent("");
+    setNewAsset("");
+    setShowAdd(false);
+    setNotice("Knowledge record saved to backend review queue.");
+    void loadData();
+  };
+
+  const handleReview = async (id: string, decision: "approved" | "retired") => {
+    const res = await reviewExperience(id, decision);
+    if (!res.ok) {
+      setNotice(`Review action failed: ${res.error}`);
+      return;
+    }
+    setNotice(`Document ${decision}.`);
+    void loadData();
   };
 
   return (
@@ -86,223 +144,182 @@ export default function ExperienceTwinPage() {
         <div>
           <div className={styles.kicker}>
             <span>INSTITUTIONAL KNOWLEDGE</span>
-            <span className={`${styles.badge} ${source === "LIVE" ? styles.badgeLive : styles.badgeMuted}`}>
-              {source}
-            </span>
+            <span className={`${styles.badge} ${source === "LIVE" ? styles.badgeLive : styles.badgeCritical}`}>{source}</span>
           </div>
           <h1 className={styles.title}>Experience Twin & Multilingual SOPs</h1>
           <p className={styles.subtitle}>
-            Verified technician lessons, OEM manual extraction via Document Intelligence, semantic search, and 10-language Sarvam Translate side-by-side viewer.
+            Upload OEM manuals or record technician lessons directly to the database, review pending drafts, and translate side-by-side in 10 Indian languages + English.
           </p>
         </div>
 
         <div className={styles.headerActions}>
+          <button type="button" className={styles.btn} onClick={() => setShowAdd((v) => !v)}>
+            <Plus size={13} /> Add Lesson / SOP
+          </button>
           <label className={`${styles.btn} ${styles.btnPrimary}`} style={{ cursor: "pointer" }}>
-            <FileUp size={13} /> {extracting ? "Extracting…" : "Upload Manual / SOP"}
-            <input type="file" accept=".pdf,.txt,.md,.doc,.docx" style={{ display: "none" }} onChange={(e) => handleUpload(e.target.files?.[0])} />
+            <FileUp size={13} /> {extracting ? "Uploading…" : "Upload Manual / SOP"}
+            <input type="file" accept=".pdf,.txt,.md,.csv" style={{ display: "none" }} onChange={(e) => handleUpload(e.target.files?.[0])} />
           </label>
         </div>
       </header>
 
-      {/* Document Intelligence Preview */}
+      {notice && <div className={styles.notice} style={{ marginBottom: 14 }}><span>{notice}</span></div>}
+
+      {showAdd && (
+        <form onSubmit={handleCreate} className={styles.panel} style={{ marginBottom: 14 }}>
+          <div className={styles.panelHead}>
+            <h3 className={styles.panelTitle}>Add Verified Lesson / SOP</h3>
+          </div>
+          <div className={styles.panelBody}>
+            <div className={styles.grid3} style={{ marginBottom: 10 }}>
+              <div>
+                <label className={styles.label}>Title</label>
+                <input className={styles.input} value={newTitle} onChange={(e) => setNewTitle(e.target.value)} placeholder="e.g. Hydraulic Seal Inspection SOP" required />
+              </div>
+              <div>
+                <label className={styles.label}>Document Type</label>
+                <select className={styles.select} value={newType} onChange={(e) => setNewType(e.target.value as "sop" | "manual" | "lesson")}>
+                  <option value="lesson">Technician Lesson</option>
+                  <option value="sop">SOP</option>
+                  <option value="manual">OEM Manual</option>
+                </select>
+              </div>
+              <div className={styles.grid2}>
+                <div>
+                  <label className={styles.label}>Asset ID (opt.)</label>
+                  <input className={styles.input} value={newAsset} onChange={(e) => setNewAsset(e.target.value)} placeholder="Asset ID" />
+                </div>
+                <div>
+                  <label className={styles.label}>Language</label>
+                  <select className={styles.select} value={newLang} onChange={(e) => setNewLang(e.target.value)}>
+                    {SUPPORTED_LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
+                  </select>
+                </div>
+              </div>
+            </div>
+            <label className={styles.label}>Procedure / Lesson Content</label>
+            <textarea className={styles.textarea} value={newContent} onChange={(e) => setNewContent(e.target.value)} placeholder="Enter steps, fault codes, safety precautions…" required />
+            <div className={styles.row} style={{ marginTop: 10 }}>
+              <button type="submit" className={`${styles.btn} ${styles.btnPrimary}`}>Save to Database</button>
+              <button type="button" className={styles.btn} onClick={() => setShowAdd(false)}>Cancel</button>
+            </div>
+          </div>
+        </form>
+      )}
+
       {docPreview && (
         <div className={styles.panel} style={{ marginBottom: 14, borderColor: "var(--t-accent)" }}>
           <div className={styles.panelHead}>
             <h3 className={styles.panelTitle}>Document Intelligence Extraction · {docPreview.fileName}</h3>
-            <div className={styles.row}>
-              <span className={styles.badge}>{docPreview.provider}</span>
-              <span className={styles.badge}>CONF {Math.round(docPreview.confidence * 100)}%</span>
-              <button
-                type="button"
-                className={`${styles.btn} ${styles.btnSm} ${styles.btnPrimary}`}
-                onClick={() => {
-                  const newRec: ExperienceRecord = {
-                    id: `EXP-${Math.floor(10 + Math.random() * 89)}`,
-                    title: `Extracted SOP: ${docPreview.fileName}`,
-                    type: "manual",
-                    assetIds: ["M-12"],
-                    faultCode: docPreview.faultCodes[0] ?? "FLT-001",
-                    language: "en-IN",
-                    status: "pending_review",
-                    author: "Document Intelligence",
-                    updatedAt: "2026-12-27",
-                    summary: docPreview.summary,
-                    steps: docPreview.repairSteps,
-                    safetyWarnings: docPreview.safetyWarnings,
-                    spareParts: docPreview.spareParts,
-                    citations: [docPreview.fileName],
-                  };
-                  setRecords((prev) => [newRec, ...prev]);
-                  setSelectedId(newRec.id);
-                  setDocPreview(null);
-                }}
-              >
-                Save to Review Queue
-              </button>
-            </div>
+            <span className={styles.badge}>{docPreview.provider}</span>
           </div>
           <div className={styles.panelBody}>
-            <div className={styles.grid3}>
-              <div>
-                <div className={styles.label}>Fault Codes</div>
-                <div className={styles.row}>{docPreview.faultCodes.map((fc) => <span key={fc} className={styles.badge}>{fc}</span>)}</div>
-              </div>
-              <div>
-                <div className={styles.label}>Linked Spare SKUs</div>
-                <div className={styles.row}>{docPreview.spareParts.map((sp) => <span key={sp} className={styles.badge}>{sp}</span>)}</div>
-              </div>
-              <div>
-                <div className={styles.label}>Extracted Steps</div>
-                <div style={{ fontSize: 12 }}>{docPreview.repairSteps.length} procedural steps ready for supervisor review</div>
-              </div>
+            <p style={{ fontSize: 12.5, margin: "0 0 8px" }}>{docPreview.summary}</p>
+            <div className={styles.row}>
+              {docPreview.faultCodes.map((fc) => <span key={fc} className={styles.badge}>{fc}</span>)}
+              {docPreview.spareParts.map((sp) => <span key={sp} className={`${styles.badge} ${styles.badgeAccent}`}>{sp}</span>)}
             </div>
           </div>
         </div>
       )}
 
-      <div className={styles.splitSide}>
-        {/* Semantic Search & Library */}
-        <aside className={styles.panel}>
-          <div className={styles.panelHead}>
-            <h2 className={styles.panelTitle}><BookOpen size={13} /> Knowledge Library ({filtered.length})</h2>
+      {!loading && records.length === 0 ? (
+        <div className={styles.panel}>
+          <div className={styles.panelBody} style={{ padding: "48px 24px", textAlign: "center" }}>
+            <BookOpen size={28} color="var(--t-muted)" />
+            <h2 style={{ fontSize: 18, fontWeight: 650, margin: "12px 0 6px" }}>No SOPs or lessons stored yet</h2>
+            <p className={styles.muted} style={{ maxWidth: 440, margin: "0 auto 16px" }}>
+              Upload a manual or add your team&apos;s first technician lesson to populate the Experience Twin.
+            </p>
+            <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => setShowAdd(true)}>
+              <Plus size={13} /> Add First Lesson
+            </button>
           </div>
-          <div className={styles.panelBody} style={{ borderBottom: "1px solid var(--t-rule)", padding: 10 }}>
-            <div style={{ position: "relative" }}>
-              <Search size={13} style={{ position: "absolute", left: 9, top: 10, color: "var(--t-muted)" }} />
-              <input
-                className={styles.input}
-                style={{ paddingLeft: 28 }}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Semantic search: bearing, M-12, VIB…"
-              />
+        </div>
+      ) : (
+        <div className={styles.splitSide}>
+          <aside className={styles.panel}>
+            <div className={styles.panelHead}>
+              <h2 className={styles.panelTitle}><BookOpen size={13} /> Knowledge Library ({filtered.length})</h2>
             </div>
-          </div>
-          <div>
-            {filtered.map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                className={`${styles.listItem} ${r.id === selected.id ? styles.listItemActive : ""}`}
-                onClick={() => setSelectedId(r.id)}
-              >
-                <div style={{ minWidth: 0 }}>
-                  <div className={styles.row} style={{ gap: 6 }}>
-                    <strong className={styles.num} style={{ fontSize: 11.5 }}>{r.id}</strong>
-                    <span className={styles.badge}>{r.type}</span>
-                    <span className={`${styles.badge} ${r.status === "pending_review" ? styles.badgeAccent : r.status === "retired" ? styles.badgeMuted : styles.badgeLive}`}>
-                      {r.status.replace("_", " ")}
-                    </span>
+            <div className={styles.panelBody} style={{ borderBottom: "1px solid var(--t-rule)", padding: 10 }}>
+              <div style={{ position: "relative" }}>
+                <Search size={13} style={{ position: "absolute", left: 9, top: 10, color: "var(--t-muted)" }} />
+                <input className={styles.input} style={{ paddingLeft: 28 }} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search SOPs, lessons, tags…" />
+              </div>
+            </div>
+            <div>
+              {filtered.map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  className={`${styles.listItem} ${r.id === selected?.id ? styles.listItemActive : ""}`}
+                  onClick={() => setSelectedId(r.id)}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div className={styles.row} style={{ gap: 6 }}>
+                      <span className={styles.badge}>{r.type}</span>
+                      <span className={`${styles.badge} ${r.status === "pending_review" ? styles.badgeAccent : r.status === "approved" ? styles.badgeLive : styles.badgeMuted}`}>
+                        {r.status.replace("_", " ")}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 12.5, marginTop: 4, fontWeight: 550 }}>{r.title}</div>
                   </div>
-                  <div style={{ fontSize: 12.5, marginTop: 4, fontWeight: 550 }}>{r.title}</div>
-                  <div className={styles.muted} style={{ fontSize: 11, marginTop: 2, fontFamily: "var(--t-mono)" }}>
-                    {r.faultCode} · {r.assetIds.join(", ")}
-                  </div>
-                </div>
-              </button>
-            ))}
-          </div>
-        </aside>
+                </button>
+              ))}
+            </div>
+          </aside>
 
-        {/* Side-by-side Source & Sarvam Translate Viewer */}
-        {selected && (
-          <div className={styles.stack}>
+          {selected && (
             <div className={styles.panel}>
               <div className={styles.panelHead}>
                 <div>
-                  <div className={styles.kicker} style={{ marginBottom: 2 }}>
-                    {selected.id} · {selected.faultCode} · AUTHOR: {selected.author}
-                  </div>
+                  <div className={styles.kicker} style={{ marginBottom: 2 }}>{selected.id} · {selected.language}</div>
                   <h2 style={{ fontSize: 17, fontWeight: 650, margin: 0 }}>{selected.title}</h2>
                 </div>
                 <div className={styles.row}>
-                  <button
-                    type="button"
-                    className={`${styles.btn} ${styles.btnSm} ${styles.btnPrimary}`}
-                    disabled={selected.status === "approved"}
-                    onClick={() => handleReview(selected.id, "approved")}
-                  >
+                  <button type="button" className={`${styles.btn} ${styles.btnSm} ${styles.btnPrimary}`} disabled={selected.status === "approved"} onClick={() => handleReview(selected.id, "approved")}>
                     <CheckCircle2 size={11} /> Approve
                   </button>
-                  <button
-                    type="button"
-                    className={`${styles.btn} ${styles.btnSm}`}
-                    disabled={selected.status === "retired"}
-                    onClick={() => handleReview(selected.id, "retired")}
-                  >
+                  <button type="button" className={`${styles.btn} ${styles.btnSm}`} disabled={selected.status === "retired"} onClick={() => handleReview(selected.id, "retired")}>
                     <Archive size={11} /> Retire
                   </button>
                 </div>
               </div>
-
               <div className={styles.panelBody}>
-                <div className={styles.between} style={{ marginBottom: 12, flexWrap: "wrap" }}>
+                <div className={styles.between} style={{ marginBottom: 12 }}>
                   <div className={styles.row}>
                     <Languages size={14} color="var(--t-accent)" />
-                    <strong style={{ fontSize: 12 }}>Sarvam Translate Side-by-Side Viewer</strong>
-                    <span className={styles.badge}>{translated?.provider ?? "sarvam_mock"}</span>
+                    <strong style={{ fontSize: 12 }}>Sarvam Translate Side-by-Side</strong>
                   </div>
-                  <select
-                    className={styles.select}
-                    style={{ width: 200, height: 30, padding: "0 8px" }}
-                    value={targetLang}
-                    onChange={(e) => setTargetLang(e.target.value)}
-                    aria-label="Target translation language"
-                  >
-                    {SUPPORTED_LANGUAGES.map((l) => (
-                      <option key={l.code} value={l.code}>{l.label}</option>
-                    ))}
+                  <select className={styles.select} style={{ width: 190, height: 30, padding: "0 8px" }} value={targetLang} onChange={(e) => setTargetLang(e.target.value)}>
+                    {SUPPORTED_LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
                   </select>
                 </div>
-
                 <div className={styles.grid2}>
-                  {/* Source Column */}
                   <div style={{ border: "1px solid var(--t-rule)", padding: 14, background: "var(--t-subtle)" }}>
                     <div className={styles.label}>Source ({selected.language})</div>
-                    <p style={{ fontSize: 12.5, lineHeight: 1.5, margin: "0 0 10px" }}>{selected.summary}</p>
-                    <ol style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, lineHeight: 1.6 }}>
-                      {selected.steps.map((s, i) => <li key={i}>{s}</li>)}
-                    </ol>
+                    <p style={{ fontSize: 12.5, lineHeight: 1.5, margin: "0 0 8px", whiteSpace: "pre-wrap" }}>{selected.content || selected.summary}</p>
                   </div>
-
-                  {/* Translated Column */}
                   <div style={{ border: "1px solid var(--t-ink)", padding: 14, background: "var(--t-tile)" }}>
                     <div className={styles.label}>Translated ({targetLang})</div>
                     {translating ? (
-                      <div className={styles.muted}>Translating via Sarvam Translate…</div>
+                      <div className={styles.muted}>Translating…</div>
+                    ) : translated?.error ? (
+                      <div className={styles.muted}>Translation unavailable: {translated.error}</div>
                     ) : (
                       <>
-                        <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>{translated?.title}</div>
-                        <p style={{ fontSize: 12.5, lineHeight: 1.55, margin: "0 0 10px" }}>{translated?.summary}</p>
-                        <ol style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, lineHeight: 1.6 }}>
-                          {translated?.steps.map((s, i) => <li key={i}>{s}</li>)}
-                        </ol>
+                        {translated?.title && <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>{translated.title}</div>}
+                        <p style={{ fontSize: 12.5, lineHeight: 1.55, margin: 0 }}>{translated?.summary || "—"}</p>
                       </>
                     )}
                   </div>
                 </div>
-
-                {selected.safetyWarnings.length > 0 && (
-                  <div className={styles.notice} style={{ marginTop: 12 }}>
-                    <ShieldAlert size={14} color="var(--t-accent)" style={{ flexShrink: 0 }} />
-                    <div>
-                      <strong>Safety Warnings: </strong>
-                      {selected.safetyWarnings.join(" · ")}
-                    </div>
-                  </div>
-                )}
-
-                <div className={styles.row} style={{ marginTop: 12 }}>
-                  <span className={styles.label} style={{ margin: 0 }}>Citations:</span>
-                  {selected.citations.map((c) => <span key={c} className={styles.badge}>{c}</span>)}
-                  <span className={styles.label} style={{ margin: "0 0 0 8px" }}>Spares:</span>
-                  {selected.spareParts.map((sp) => <span key={sp} className={`${styles.badge} ${styles.badgeAccent}`}>{sp}</span>)}
-                </div>
               </div>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

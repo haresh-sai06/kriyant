@@ -2,18 +2,19 @@
 
 import React, { useState } from "react";
 import { CheckCircle2, ShieldCheck } from "lucide-react";
-import { AGENT_REGISTRY, type AgentTrace } from "@/lib/twinApi";
+import { type AgentInfo, type AgentTrace } from "@/lib/twinApi";
 import styles from "@/components/twins/twins.module.css";
 
 interface AgentTracePanelProps {
+  agents: AgentInfo[];
   traces: AgentTrace[];
 }
 
-export default function AgentTracePanel({ traces }: AgentTracePanelProps) {
+export default function AgentTracePanel({ agents, traces }: AgentTracePanelProps) {
   const [filterCat, setFilterCat] = useState<string>("all");
 
   const filteredAgents =
-    filterCat === "all" ? AGENT_REGISTRY : AGENT_REGISTRY.filter((a) => a.category === filterCat);
+    filterCat === "all" ? agents : agents.filter((a) => a.category === filterCat);
 
   return (
     <div className={styles.splitMain}>
@@ -72,7 +73,11 @@ export default function AgentTracePanel({ traces }: AgentTracePanelProps) {
         </div>
         <div className={styles.panelBody}>
           <div className={styles.stack}>
-            {traces.map((tr) => (
+            {traces.length === 0 ? (
+              <div className={styles.muted} style={{ fontSize: 12 }}>
+                No execution traces recorded yet. Run a voice command or diagnostic call to capture live traces.
+              </div>
+            ) : traces.map((tr) => (
               <div key={tr.id} style={{ border: "1px solid var(--t-rule)", padding: "10px 12px", background: "var(--t-subtle)" }}>
                 <div className={styles.between}>
                   <strong className={styles.num} style={{ fontSize: 12 }}>

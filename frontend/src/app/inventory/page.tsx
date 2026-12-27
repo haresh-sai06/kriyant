@@ -1,70 +1,88 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { PackageCheck, RefreshCw, ShoppingCart } from "lucide-react";
+import React, { useCallback, useEffect, useState } from "react";
+import { PackageCheck, Plus, RefreshCw, ShoppingCart } from "lucide-react";
 import {
-  SEED_INVENTORY,
+  checkSapStock,
+  createSapNotification,
+  createSparePart,
   fetchInventory,
   formatInr,
+  subscribeOrgChanged,
   type DataSourceMode,
   type SparePartRecord,
 } from "@/lib/twinApi";
 import styles from "@/components/twins/twins.module.css";
 
 export default function InventoryPage() {
-  const [parts, setParts] = useState<SparePartRecord[]>(SEED_INVENTORY);
-  const [source, setSource] = useState<DataSourceMode>("DEMO FALLBACK");
+  const [parts, setParts] = useState<SparePartRecord[]>([]);
+  const [source, setSource] = useState<DataSourceMode>("LIVE");
+  const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [showAdd, setShowAdd] = useState(false);
+
+  const [sku, setSku] = useState("");
+  const [name, setName] = useState("");
+  const [category, setCategory] = useState("mechanical");
+  const [qty, setQty] = useState("0");
+  const [minQty, setMinQty] = useState("2");
+  const [cost, setCost] = useState("0");
+  const [sapMat, setSapMat] = useState("");
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    const res = await fetchInventory();
+    setParts(res.parts);
+    setSource(res.source);
+    setLoading(false);
+  }, []);
 
   useEffect(() => {
-    let active = true;
-    fetchInventory().then((res) => {
-      if (!active) return;
-      setParts(res.parts);
-      setSource(res.source);
+    void loadData();
+    return subscribeOrgChanged(() => { void loadData(); });
+  }, [loadData]);
+
+  const handleAdd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await createSparePart({
+      sku: sku.trim(),
+      name: name.trim(),
+      category,
+      quantity_on_hand: Number(qty) || 0,
+      reorder_point: Number(minQty) || 0,
+      lead_time_days: 5,
+      unit_cost_inr: Number(cost) || 0,
+      sap_material_no: sapMat.trim() || undefined,
     });
-    return () => { active = false; };
-  }, []);
+    if (!res.ok) {
+      setNotice(`Could not add spare part: ${res.error}`);
+      return;
+    }
+    setSku("");
+    setName("");
+    setSapMat("");
+    setShowAdd(false);
+    setNotice("Spare part persisted to database.");
+    void loadData();
+  };
 
   const handleCheckSap = async (part: SparePartRecord) => {
     setBusyId(part.id);
-    try {
-      await fetch("/v1/enterprise/inventory/check-sap", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sku: part.sku, sap_material_id: part.sapMaterialId }),
-      });
-    } catch {
-      // Fallback preview handled gracefully
-    }
-    setParts((prev) =>
-      prev.map((p) => (p.id === part.id ? { ...p, sapSyncStatus: "synced", lastChecked: "Just now" } : p))
-    );
-    setNotice(`Checked SAP S/4HANA OData stock for ${part.sapMaterialId} (${part.inStock} units in ${part.warehouse}).`);
+    const out = await checkSapStock([part.sapMaterialId !== "—" ? part.sapMaterialId : part.sku]);
+    setNotice(out.ok ? out.message : `SAP stock check failed: ${out.message}`);
     setBusyId(null);
   };
 
   const handleDraftPo = async (part: SparePartRecord) => {
     setBusyId(part.id);
-    try {
-      await fetch("/v1/enterprise/sap/notifications", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: "draft_procurement",
-          sku: part.sku,
-          quantity: part.reorderQty,
-          material_id: part.sapMaterialId,
-        }),
-      });
-    } catch {
-      // Fallback preview handled gracefully
-    }
-    setParts((prev) =>
-      prev.map((p) => (p.id === part.id ? { ...p, sapSyncStatus: "draft_po", status: "ordered" } : p))
-    );
-    setNotice(`Draft procurement requisition queued in SAP Sandbox for ${part.reorderQty}× ${part.name} (est. ${formatInr(part.reorderQty * part.unitCostInr)}).`);
+    const out = await createSapNotification({
+      asset_id: part.linkedAssetIds[0] ?? "inventory",
+      title: `Procurement request: ${part.sku}`,
+      description: `Draft reorder of ${part.reorderQty}x ${part.name}`,
+      notification_type: "M2",
+    });
+    setNotice(out.ok ? `Draft SAP notification created (${out.id ?? "queued"}).` : `Draft failed: ${out.error}`);
     setBusyId(null);
   };
 
@@ -77,14 +95,17 @@ export default function InventoryPage() {
         <div>
           <div className={styles.kicker}>
             <span>SPARES & SAP S/4HANA STOCK</span>
-            <span className={`${styles.badge} ${source === "LIVE" ? styles.badgeLive : styles.badgeMuted}`}>
-              {source}
-            </span>
+            <span className={`${styles.badge} ${source === "LIVE" ? styles.badgeLive : styles.badgeCritical}`}>{source}</span>
           </div>
           <h1 className={styles.title}>Spare Parts Inventory & Procurement</h1>
           <p className={styles.subtitle}>
-            Warehouse stock levels synchronized with SAP API_MATERIAL_STOCK_SRV and linked via Knowledge Graph to every dependent production asset.
+            Track real warehouse spare parts linked to assets and check SAP S/4HANA stock via OData.
           </p>
+        </div>
+        <div className={styles.headerActions}>
+          <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => setShowAdd((v) => !v)}>
+            <Plus size={13} /> Add Spare Part
+          </button>
         </div>
       </header>
 
@@ -95,104 +116,72 @@ export default function InventoryPage() {
         </div>
       )}
 
+      {showAdd && (
+        <form onSubmit={handleAdd} className={styles.panel} style={{ marginBottom: 14 }}>
+          <div className={styles.panelHead}><h3 className={styles.panelTitle}>Add Spare Part</h3></div>
+          <div className={styles.panelBody}>
+            <div className={styles.grid3}>
+              <div><label className={styles.label}>SKU</label><input className={styles.input} value={sku} onChange={(e) => setSku(e.target.value)} placeholder="e.g. BRG-6208" required /></div>
+              <div><label className={styles.label}>Part Name</label><input className={styles.input} value={name} onChange={(e) => setName(e.target.value)} placeholder="Part description" required /></div>
+              <div><label className={styles.label}>Category</label><input className={styles.input} value={category} onChange={(e) => setCategory(e.target.value)} /></div>
+              <div><label className={styles.label}>On-Hand Qty</label><input type="number" className={styles.input} value={qty} onChange={(e) => setQty(e.target.value)} /></div>
+              <div><label className={styles.label}>Reorder Point</label><input type="number" className={styles.input} value={minQty} onChange={(e) => setMinQty(e.target.value)} /></div>
+              <div><label className={styles.label}>Unit Cost (INR)</label><input type="number" className={styles.input} value={cost} onChange={(e) => setCost(e.target.value)} /></div>
+              <div><label className={styles.label}>SAP Material No (opt.)</label><input className={styles.input} value={sapMat} onChange={(e) => setSapMat(e.target.value)} placeholder="MAT-..." /></div>
+            </div>
+            <div className={styles.row} style={{ marginTop: 10 }}>
+              <button type="submit" className={`${styles.btn} ${styles.btnPrimary}`}>Save Part</button>
+              <button type="button" className={styles.btn} onClick={() => setShowAdd(false)}>Cancel</button>
+            </div>
+          </div>
+        </form>
+      )}
+
       <div className={styles.kpiRow}>
-        <div className={styles.kpiCell}>
-          <div className={styles.kpiLabel}>Tracked SKUs</div>
-          <div className={styles.kpiValue}>{parts.length}</div>
-          <div className={styles.kpiSub}>Across 4 plant stores</div>
-        </div>
-        <div className={styles.kpiCell}>
-          <div className={styles.kpiLabel}>Low / Critical Stock</div>
-          <div className={styles.kpiValue} style={{ color: "var(--t-accent)" }}>{lowCount}</div>
-          <div className={styles.kpiSub}>Reorder recommended</div>
-        </div>
-        <div className={styles.kpiCell}>
-          <div className={styles.kpiLabel}>On-Hand Value</div>
-          <div className={styles.kpiValue}>{formatInr(stockValue)}</div>
-          <div className={styles.kpiSub}>Current inventory valuation</div>
-        </div>
-        <div className={styles.kpiCell}>
-          <div className={styles.kpiLabel}>Draft POs Queued</div>
-          <div className={styles.kpiValue}>{parts.filter((p) => p.sapSyncStatus === "draft_po").length}</div>
-          <div className={styles.kpiSub}>Awaiting buyer approval</div>
-        </div>
+        <div className={styles.kpiCell}><div className={styles.kpiLabel}>Tracked SKUs</div><div className={styles.kpiValue}>{parts.length}</div></div>
+        <div className={styles.kpiCell}><div className={styles.kpiLabel}>Low / Critical</div><div className={styles.kpiValue} style={{ color: lowCount > 0 ? "var(--t-accent)" : undefined }}>{lowCount}</div></div>
+        <div className={styles.kpiCell}><div className={styles.kpiLabel}>On-Hand Value</div><div className={styles.kpiValue}>{stockValue > 0 ? formatInr(stockValue) : "—"}</div></div>
+        <div className={styles.kpiCell}><div className={styles.kpiLabel}>SAP Linked</div><div className={styles.kpiValue}>{parts.filter((p) => p.sapSyncStatus === "synced").length}</div></div>
       </div>
 
       <div className={styles.panel}>
         <div className={styles.panelHead}>
-          <h2 className={styles.panelTitle}>Spare Parts Matrix · Knowledge Graph Linked</h2>
-          <span className={styles.badge}>SAP SANDBOX</span>
+          <h2 className={styles.panelTitle}>Spare Parts Matrix</h2>
+          <span className={styles.badge}>SAP S/4HANA</span>
         </div>
-        <div className={styles.tableWrap}>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>SKU / Material</th>
-                <th>Warehouse</th>
-                <th>Stock / Min</th>
-                <th>Linked Assets</th>
-                <th>SAP Sync</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {parts.map((p) => (
-                <tr key={p.id}>
-                  <td>
-                    <div style={{ fontWeight: 600 }}>{p.name}</div>
-                    <div className={styles.muted} style={{ fontFamily: "var(--t-mono)", fontSize: 11 }}>
-                      {p.sku} · {p.sapMaterialId} · {formatInr(p.unitCostInr)}/u
-                    </div>
-                  </td>
-                  <td>{p.warehouse}</td>
-                  <td>
-                    <strong className={styles.num} style={{ color: p.inStock < p.minStock ? "var(--t-accent)" : undefined }}>
-                      {p.inStock}
-                    </strong>
-                    <span className={styles.muted}> / {p.minStock} min</span>
-                  </td>
-                  <td>
-                    <div className={styles.row} style={{ gap: 4 }}>
-                      {p.linkedAssetIds.map((aid) => <span key={aid} className={styles.badge}>{aid}</span>)}
-                    </div>
-                  </td>
-                  <td>
-                    <span className={`${styles.badge} ${p.sapSyncStatus === "synced" ? styles.badgeLive : styles.badgeAccent}`}>
-                      {p.sapSyncStatus.replace("_", " ")}
-                    </span>
-                    <div className={styles.muted} style={{ fontSize: 10.5, marginTop: 2 }}>{p.lastChecked}</div>
-                  </td>
-                  <td>
-                    <span className={`${styles.badge} ${p.status === "critical" ? styles.badgeCritical : p.status === "low" ? styles.badgeAccent : p.status === "ordered" ? styles.badge : styles.badgeLive}`}>
-                      {p.status}
-                    </span>
-                  </td>
-                  <td>
-                    <div className={styles.row} style={{ gap: 5 }}>
-                      <button
-                        type="button"
-                        className={`${styles.btn} ${styles.btnSm}`}
-                        disabled={busyId === p.id}
-                        onClick={() => handleCheckSap(p)}
-                      >
-                        <RefreshCw size={10} /> Check SAP Stock
-                      </button>
-                      <button
-                        type="button"
-                        className={`${styles.btn} ${styles.btnSm} ${p.inStock < p.minStock ? styles.btnPrimary : ""}`}
-                        disabled={busyId === p.id || p.sapSyncStatus === "draft_po"}
-                        onClick={() => handleDraftPo(p)}
-                      >
-                        <ShoppingCart size={10} /> Draft Procurement
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        {!loading && parts.length === 0 ? (
+          <div className={styles.panelBody} style={{ padding: "36px 18px", textAlign: "center" }}>
+            <div className={styles.muted}>No spare parts registered yet. Click <strong>Add Spare Part</strong> to track warehouse inventory.</div>
+          </div>
+        ) : (
+          <div className={styles.tableWrap}>
+            <table className={styles.table}>
+              <thead>
+                <tr><th>SKU / Material</th><th>Category</th><th>Stock / Min</th><th>Linked Assets</th><th>Status</th><th>Actions</th></tr>
+              </thead>
+              <tbody>
+                {parts.map((p) => (
+                  <tr key={p.id}>
+                    <td>
+                      <div style={{ fontWeight: 600 }}>{p.name}</div>
+                      <div className={styles.muted} style={{ fontFamily: "var(--t-mono)", fontSize: 11 }}>{p.sku} · {p.sapMaterialId}</div>
+                    </td>
+                    <td>{p.category}</td>
+                    <td><strong className={styles.num} style={{ color: p.inStock < p.minStock ? "var(--t-accent)" : undefined }}>{p.inStock}</strong> <span className={styles.muted}>/ {p.minStock} min</span></td>
+                    <td><div className={styles.row} style={{ gap: 4 }}>{p.linkedAssetIds.map((aid) => <span key={aid} className={styles.badge}>{aid}</span>)}</div></td>
+                    <td><span className={`${styles.badge} ${p.status === "critical" ? styles.badgeCritical : p.status === "low" ? styles.badgeAccent : styles.badgeLive}`}>{p.status}</span></td>
+                    <td>
+                      <div className={styles.row} style={{ gap: 5 }}>
+                        <button type="button" className={`${styles.btn} ${styles.btnSm}`} disabled={busyId === p.id} onClick={() => handleCheckSap(p)}><RefreshCw size={10} /> Check SAP</button>
+                        <button type="button" className={`${styles.btn} ${styles.btnSm}`} disabled={busyId === p.id} onClick={() => handleDraftPo(p)}><ShoppingCart size={10} /> Draft PR</button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

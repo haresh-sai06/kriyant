@@ -601,7 +601,7 @@ export default function Factory3DCanvas({
                   {m.id}
                 </text>
                 <text x={x} y={y + 12} textAnchor="middle" fontSize="9" fontFamily="monospace" fill="var(--t-muted)">
-                  {m.archetype.toUpperCase()} · {m.healthScore}%
+                  {m.archetype.toUpperCase()} · {m.healthScore !== null ? `${m.healthScore}%` : "—"}
                 </text>
               </g>
             );
@@ -647,10 +647,10 @@ export default function Factory3DCanvas({
             <div style={{ fontSize: 12, marginTop: 3 }}>{selectedMachine.name}</div>
             <div className={styles.row} style={{ marginTop: 6, gap: 12 }}>
               <span className={styles.num}>
-                <span className={styles.muted}>HLTH</span> {selectedMachine.healthScore}%
+                <span className={styles.muted}>HLTH</span> {selectedMachine.healthScore !== null ? `${selectedMachine.healthScore}%` : "—"}
               </span>
               <span className={styles.num}>
-                <span className={styles.muted}>RUL</span> {selectedMachine.rulHours}h
+                <span className={styles.muted}>RUL</span> {selectedMachine.rulHours !== null ? `${selectedMachine.rulHours}h` : "—"}
               </span>
               <span className={styles.num}>
                 <span className={styles.muted}>LINK</span> {selectedMachine.protocol}

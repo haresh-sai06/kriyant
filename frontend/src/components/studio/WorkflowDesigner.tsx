@@ -18,6 +18,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import { CheckCircle2, Lock, Play, ShieldAlert, XCircle } from "lucide-react";
 import {
+  approveWorkflow,
   runWorkflowSimulation,
   type EnterpriseWorkflow,
   type SimulationVerdict,
@@ -143,9 +144,14 @@ export default function WorkflowDesigner({ workflow, onUpdate }: WorkflowDesigne
 
   const handleRunSim = async () => {
     setSimBusy(true);
-    const verdicts = await runWorkflowSimulation(workflow);
-    setSimResults(verdicts);
-    onUpdate({ ...workflow, lastSimulation: verdicts });
+    const { verdicts, error } = await runWorkflowSimulation(workflow);
+    if (error) {
+      setGateNotice(`Simulation failed: ${error}`);
+    } else {
+      setSimResults(verdicts);
+      onUpdate({ ...workflow, lastSimulation: verdicts });
+      setGateNotice(null);
+    }
     setSimBusy(false);
   };
 
@@ -153,16 +159,21 @@ export default function WorkflowDesigner({ workflow, onUpdate }: WorkflowDesigne
     setGateNotice("BLOCKED BY GOVERNANCE: Policy ai_cannot_self_approve prevents the workflow author or AI agent from approving this version.");
   };
 
-  const handleIndependentApprove = () => {
+  const handleIndependentApprove = async () => {
+    const res = await approveWorkflow(workflow.id, "Approved via Workflow Studio");
+    if (!res.ok) {
+      setGateNotice(`Approval denied by backend governance: ${res.error}`);
+      return;
+    }
     onUpdate({
       ...workflow,
       status: "approved",
-      approvedBy: "Meena Narayanan (Independent Supervisor)",
+      approvedBy: "Independent Supervisor",
       versions: workflow.versions.map((v, i) =>
         i === workflow.versions.length - 1 ? { ...v, status: "approved" } : v
       ),
     });
-    setGateNotice("Approved by independent supervisor Meena Narayanan. Ready for scheduled shift rollout.");
+    setGateNotice("Approved by independent supervisor via backend governance API.");
   };
 
   return (

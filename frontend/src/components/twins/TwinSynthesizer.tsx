@@ -36,6 +36,7 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
   const [busy, setBusy] = useState(false);
   const [matBusy, setMatBusy] = useState(false);
   const [result, setResult] = useState<SynthesizeTwinResponse | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [activeIdx, setActiveIdx] = useState(0);
   const previewRef = useRef<HTMLDivElement | null>(null);
 
@@ -129,6 +130,7 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
 
   const handleSynthesize = async () => {
     setBusy(true);
+    setErrorMsg(null);
     const res = await synthesizeTwin({
       description: prompt,
       language,
@@ -136,15 +138,26 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
       image_base64: imagePreview ?? undefined,
       image_filename: imageName,
     });
-    setResult(res);
-    setActiveIdx(0);
+    if (res.source === "OFFLINE" || res.machines.length === 0) {
+      setResult(null);
+      setErrorMsg(res.error ?? "AI synthesis service did not return any machine assemblies.");
+    } else {
+      setResult(res);
+      setActiveIdx(0);
+    }
     setBusy(false);
   };
 
   const handleMaterialize = async () => {
     if (!result) return;
     setMatBusy(true);
+    setErrorMsg(null);
     const out = await materializeTwins(result.machines, false);
+    if (!out.ok) {
+      setErrorMsg(`Materialize failed: ${out.message}`);
+      setMatBusy(false);
+      return;
+    }
     onMaterialized(out.created, out.message);
     setMatBusy(false);
     onClose();
@@ -277,6 +290,13 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
               <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} disabled={busy} onClick={handleSynthesize}>
                 <Sparkles size={13} /> {busy ? "Synthesizing 3D Assembly…" : "Synthesize 3D Digital Twin"}
               </button>
+
+              {errorMsg && (
+                <div className={styles.notice} role="alert">
+                  <Lock size={13} color="var(--t-accent)" style={{ flexShrink: 0 }} />
+                  <span>{errorMsg}</span>
+                </div>
+              )}
             </div>
 
             {/* Right: Live Orbiting 3D Preview + Spec Breakdown */}
@@ -336,7 +356,7 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized }: TwinS
                       <div className={styles.row} style={{ gap: 6 }}>
                         {activeMachine.recommended_signals.map((sig) => (
                           <span key={sig.name} className={`${styles.badge} ${styles.badgeAccent}`}>
-                            {sig.name} ≤ {sig.proposed_limit} {sig.unit}
+                            {sig.name}{sig.proposed_limit !== null ? ` ≤ ${sig.proposed_limit}` : ""} {sig.unit}
                           </span>
                         ))}
                       </div>
