@@ -1,5 +1,6 @@
 "use client";
 
+import { TwinMark } from "@/components/twins/TwinMark";
 import { DemoScenario } from "@/components/twins/DemoScenario";
 
 import React, { useCallback, useEffect, useState } from "react";
@@ -103,7 +104,7 @@ export default function ProcessTwinPage() {
   const totalValue = data.orders.reduce((acc, o) => acc + o.valueInr, 0);
 
   return (
-    <div className={styles.page}>
+    <div className={styles.page} data-studio="process">
       <WorkspaceSurfaceSlot
         surface="process-twin"
         title="Enterprise Process Twin"
@@ -115,11 +116,10 @@ export default function ProcessTwinPage() {
             <span>OPERATIONAL CONTEXT</span>
             <span className={`${styles.badge} ${data.source === "LIVE" ? styles.badgeLive : styles.badgeCritical}`}>{data.source}</span>
           </div>
-          <h1 className={styles.title}>Process Twin: Shifts & Orders</h1>
-          <p className={styles.subtitle}>
-            Manage real shift schedules, active production orders, and workflow links persisted to your organisation&apos;s Process Twin.
-          </p>
+          <h1 className={styles.title}>Shifts & production</h1>
+          <p className={styles.subtitle}>Plan coverage and track orders across production lines.</p>
         </div>
+        <TwinMark surface="process"/>
         <div className={styles.headerActions}>
           <button type="button" className={styles.btn} onClick={() => setShowShiftForm((v) => !v)}>
             <Plus size={13} /> Add Shift
@@ -179,7 +179,7 @@ export default function ProcessTwinPage() {
 
       <div className={styles.kpiRow}>
         <div className={styles.kpiCell}><div className={styles.kpiLabel}>Shifts</div><div className={styles.kpiValue}>{data.shifts.length}</div></div>
-        <div className={styles.kpiCell}><div className={styles.kpiLabel}>Open Orders</div><div className={styles.kpiValue}>{data.orders.length}</div><div className={styles.kpiSub}>{totalValue > 0 ? formatInr(totalValue) : "—"}</div></div>
+        <div className={styles.kpiCell}><div className={styles.kpiLabel}>Orders</div><div className={styles.kpiValue}>{data.orders.length}</div><div className={styles.kpiSub}>{totalValue > 0 ? formatInr(totalValue) : "—"}</div></div>
         <div className={styles.kpiCell}><div className={styles.kpiLabel}>Orders At Risk</div><div className={`${styles.kpiValue} ${atRiskOrders.length > 0 ? styles.accentValue : ""}`}>{atRiskOrders.length}</div></div>
         <div className={styles.kpiCell}><div className={styles.kpiLabel}>Headcount</div><div className={styles.kpiValue}>{data.shifts.reduce((a, b) => a + b.headcount, 0)}</div></div>
       </div>
@@ -223,7 +223,9 @@ export default function ProcessTwinPage() {
                       <td className={styles.num}><strong>{o.id}</strong></td>
                       <td>{o.product}</td>
                       <td>{o.line}</td>
-                      <td className={styles.num}>{o.completed}/{o.quantity}</td>
+                      <td className={styles.num}>{o.completed}/{o.quantity}
+                        {o.quantity>0&&<progress className={styles.orderProgress} aria-label={"Completion for "+o.id} value={o.completed} max={o.quantity}/>}
+                      </td>
                       <td><span className={`${styles.badge} ${o.status === "at_risk" ? styles.badgeCritical : styles.badgeLive}`}>{o.status.replace("_", " ")}</span></td>
                     </tr>
                   ))}

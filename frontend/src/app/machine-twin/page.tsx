@@ -1,5 +1,6 @@
 "use client";
 
+import { TwinMark } from "@/components/twins/TwinMark";
 import { DemoScenario } from "@/components/twins/DemoScenario";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -30,6 +31,8 @@ export default function MachineTwinPage() {
   const [source, setSource] = useState<DataSourceMode>("LIVE");
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [filter,setFilter]=useState("");
+  const visibleMachines=machines.filter(m=>[m.name,m.code,m.id,m.status].join(" ").toLowerCase().includes(filter.trim().toLowerCase()));
   const [selectedId, setSelectedId] = useState<string>("");
   const [liveTelemetry, setLiveTelemetry] = useState<Record<string, Array<{ t: string; value: number }>>>({});
   const [synthOpen, setSynthOpen] = useState(false);
@@ -163,7 +166,7 @@ export default function MachineTwinPage() {
   };
 
   return (
-    <div className={styles.page}>
+    <div className={styles.page} data-studio="machine">
       <header className={styles.header}>
         <div>
           <div className={styles.kicker}>
@@ -172,11 +175,10 @@ export default function MachineTwinPage() {
               {source}
             </span>
           </div>
-          <h1 className={styles.title}>Machine Twin Telemetry & RUL</h1>
-          <p className={styles.subtitle}>
-            Live instrumentation, connector provenance, RUL forecasts, and fault injection controls for your active organisation&apos;s fleet.
-          </p>
+          <h1 className={styles.title}>Machine health</h1>
+          <p className={styles.subtitle}>Inspect sensor readings, projected equipment life and fault simulations.</p>
         </div>
+        <TwinMark surface="machine"/>
         <div className={styles.headerActions}>
           <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => setSynthOpen(true)}>
             <Sparkles size={13} /> Synthesize New 3D Twin
@@ -210,9 +212,9 @@ export default function MachineTwinPage() {
         <div className={styles.panel}>
           <div className={`${styles.panelBody} ${styles.emptyState}`}>
             <Cpu size={28} color="var(--t-muted)" />
-            <h2 className={styles.emptyTitle}>No Machine Twins registered yet</h2>
+            <h2 className={styles.emptyTitle}>Connect your first machine</h2>
             <p className={styles.emptyCopy}>
-              Add equipment via the Onboarding Wizard or synthesize a procedural 3D Digital Twin with Sarvam AI.
+              Connect a data source or create a 3D model from a description.
             </p>
             <div className={styles.row} style={{ justifyContent: "center" }}>
               <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => setSynthOpen(true)}>
@@ -233,8 +235,12 @@ export default function MachineTwinPage() {
               <div className={styles.panelHead}>
                 <h2 className={styles.panelTitle}><Cpu size={13} /> Asset Fleet ({machines.length})</h2>
               </div>
-              <div>
-                {machines.map((m) => (
+              <div className={styles.filters}>
+                <input type="search" className={styles.input} aria-label="Filter fleet" placeholder="Find by name, code or status" value={filter} onChange={e=>setFilter(e.target.value)}/>
+              </div>
+              <div className={styles.browse}>
+                {!visibleMachines.length&&<p className={styles.panelBody}>No matching machines.</p>}
+                {visibleMachines.map((m) => (
                   <button
                     key={m.id}
                     type="button"

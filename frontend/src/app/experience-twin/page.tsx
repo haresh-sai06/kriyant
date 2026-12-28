@@ -1,5 +1,6 @@
 "use client";
 
+import { TwinMark } from "@/components/twins/TwinMark";
 import { DemoScenario } from "@/components/twins/DemoScenario";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -23,6 +24,7 @@ export default function ExperienceTwinPage() {
   const [records, setRecords] = useState<ExperienceRecord[]>([]);
   const [source, setSource] = useState<DataSourceMode>("LIVE");
   const [loading, setLoading] = useState(true);
+  const [statusFilter,setStatusFilter]=useState("");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState("");
   const [targetLang, setTargetLang] = useState("ta-IN");
@@ -68,18 +70,19 @@ export default function ExperienceTwinPage() {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return records;
-    return records.filter(
+    const group=records.filter(r=>!statusFilter||r.status===statusFilter);
+    if (!q) return group;
+    return group.filter(
       (r) =>
         r.title.toLowerCase().includes(q) ||
         r.summary.toLowerCase().includes(q) ||
         r.faultCode.toLowerCase().includes(q) ||
         r.assetIds.some((a) => a.toLowerCase().includes(q))
     );
-  }, [records, query]);
+  }, [records, query, statusFilter]);
 
   const selected = useMemo(
-    () => records.find((r) => r.id === selectedId) ?? filtered[0] ?? null,
+    () => filtered.find((r) => r.id === selectedId) ?? filtered[0] ?? null,
     [records, filtered, selectedId]
   );
   const awaitingSourceReview = selected?.extractionProvider === "sarvam_document_ai_live" && selected.status !== "approved";
@@ -186,19 +189,18 @@ export default function ExperienceTwinPage() {
       actor={spatialActor}
       scopeLabel={`Enterprise (${source})`}
     >
-    <div className={styles.page}>
+    <div className={styles.page} data-studio="experience">
       <header className={styles.header}>
         <div>
           <div className={styles.kicker}>
             <span>INSTITUTIONAL KNOWLEDGE</span>
             <span className={`${styles.badge} ${source === "LIVE" ? styles.badgeLive : styles.badgeCritical}`}>{source}</span>
           </div>
-          <h1 className={styles.title}>Experience Twin & Multilingual SOPs</h1>
-          <p className={styles.subtitle}>
-            Upload OEM manuals or record technician lessons directly to the database, review pending drafts, and translate side-by-side in 10 Indian languages + English.
-          </p>
+          <h1 className={styles.title}>Knowledge library</h1>
+          <p className={styles.subtitle}>Review technician lessons, upload manuals and compare translations.</p>
         </div>
 
+        <TwinMark surface="experience"/>
         <div className={styles.headerActions}>
           <button type="button" className={styles.btn} onClick={() => setShowAdd((v) => !v)}>
             <Plus size={13} /> Add Lesson / SOP
@@ -303,7 +305,12 @@ export default function ExperienceTwinPage() {
                 <input className={styles.input} style={{ paddingLeft: 28 }} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search SOPs, lessons, tags…" />
               </div>
             </div>
-            <div>
+            <div className={styles.filters}>
+              {[["","All"],["pending_review","Pending"],["approved","Approved"]].map(([key,label])=>
+                <button key={key} type="button" className={styles.btn} aria-pressed={key===statusFilter} onClick={()=>setStatusFilter(key)}>{label}</button>)}
+            </div>
+            <div className={styles.browse}>
+              {!filtered.length&&<p className={styles.panelBody}>No matching records.</p>}
               {filtered.map((r) => (
                 <button
                   key={r.id}

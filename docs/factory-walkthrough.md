@@ -14,7 +14,7 @@ The separate **100-machine simulation** uses the packaged beverage plant and sim
 
 Set WALKTHROUGH_LIVE_AI=true in the local Compose environment and supply SARVAM_API_KEY to the API service to enable this viewer independently of DEMO_MOCK_AI. When the viewer override is off, it follows the normal Sarvam settings. Keep credentials server-side. Recreate the API container after environment changes.
 
-Only users with twins:read can use the three voice endpoints. Public demo read-only restrictions still apply. The API shares the existing hourly AI request limit. Clicking the microphone sends a recording to Saaras after the second click or 12 seconds. Typed or transcribed questions go to Sarvam 105B for a restricted query plan. The viewer computes answers from the selected readings and graph. Read aloud sends the displayed answer (up to 480 characters) for translation if requested and Bulbul speech. Use localhost or HTTPS for microphone access.
+Only users with twins:read can use the three voice endpoints. Public demo read-only restrictions still apply. The API shares the existing hourly AI request limit. Clicking the microphone sends a recording to Saaras after the second click or 12 seconds. Typed or transcribed questions go to Sarvam 105B for a restricted query plan. The viewer computes answers from the selected readings and graph. Answers play automatically through Bulbul. Replay repeats the most recent answer. Factory speech uses the first 480 characters and translates when requested. Use localhost or HTTPS for microphone access.
 
 ## Validation
 
@@ -30,4 +30,11 @@ Connecting machines or creating new twins opens review. Reopen **Plan workflow**
 
 Select a station and use **Simulate failure**. The red station is the simulated stop. Amber stations are assumed to wait once their buffers drain and all recorded feeds are blocked. Violet stations remain uncertain because of another input or a cycle. Neither buffer duration nor actual downtime is predicted. **Reset simulation** restores flow. Telemetry continues independently.
 
-The simulation computes the explanation from the dependency graph, then calls Sarvam Bulbul for spoken narration in the selected language. If audio is unavailable the explanation remains on screen. Use **Read aloud** to retry. No fault, incident or change to an asset is written to the backend.
+The simulation computes the explanation from the dependency graph, then calls Sarvam Bulbul for spoken narration in the selected language. If audio is unavailable the explanation remains on screen. Use **Replay** to retry. No fault, incident or change to an asset is written to the backend.
+
+
+## Workspace voice assistant
+
+Use the sparkle button in the ribbon, then tap the orb to speak. A pause, a second tap or the 20-second limit ends recording. Keyboard input uses the same planner. Spoken results play automatically. Controls & pairing contains the existing approval and phone settings. Review controls and active workflow steps stay visible. Voice services require the server-side Sarvam key and live AI enabled globally or through WALKTHROUGH_LIVE_AI. The optional three-twin scenario and phone relay use KRIYANT_DEMO_SCENARIO=1 in a development environment.
+
+History starts collapsed. The workspace and factory each keep up to 40 text exchanges per user, role and workspace in browser local storage. The simulation is separate from the workspace floor. History is a transcript, not a prompt sent with future commands. No recording files are kept by the browser UI. Use Clear history on shared devices because browser storage persists after logout. Recordings go to Sarvam for transcription, and responses including workspace results go to Sarvam for speech.

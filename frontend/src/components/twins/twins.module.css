@@ -806,3 +806,30 @@
 @media(min-width:1000px) {
   :global(.ent-shell:has([aria-label="Workspace assistant"][aria-expanded="true"])) .modalBackdrop {right:400px}
 }
+
+/* Shared twin workspace, scoped away from the graph and model dialogs. */
+.page[data-studio] .header {
+  position:relative; isolation:isolate; overflow:hidden; align-items:center;
+  background:radial-gradient(ellipse at 60% 70%,#124657,transparent 53%),linear-gradient(120deg,#081b2a,#0c2534);
+  color:#f4ffff; padding:26px 28px; border:1px solid #244d5a; border-radius:16px; min-height:158px;
+}
+.page[data-studio] .kicker{color:#86e9da;font-size:11px;gap:12px}
+.page[data-studio] .header .subtitle{color:#bfd2de;max-width:400px;font-size:14px}
+.page[data-studio] .header .title{font-size:clamp(26px,2.6vw,38px);letter-spacing:-.04em}
+.page[data-studio] .header .badgeLive{color:#89f2db;background:#103b3e;border-color:#2f6968}
+.twinMark{position:absolute;left:55%;transform:translateX(-50%);top:0;height:100%;color:#67f0dc;z-index:-1;pointer-events:none;mask-image:linear-gradient(90deg,transparent,black 20%,black 80%,transparent)}
+.page[data-studio] .btn,.page[data-studio] .input{border-radius:8px}
+.page[data-studio] .header .btn{padding:10px 14px;background:#112f40;border-color:#497384;color:white}
+.page[data-studio] .header .btnPrimary,.filters button[aria-pressed=true]{background:#72ead6;color:#072c31;border-color:#72ead6}
+.page[data-studio] .header .btn:hover{background:#e3fff9;color:#102436}
+.page[data-studio] .panel,.page[data-studio] .kpiRow{border-radius:12px}
+.page[data-studio] .panelHead{border-radius:12px 12px 0 0;padding:14px 16px}
+.page[data-studio] .kpiCell{padding:16px}
+.page[data-studio] .badge{border-radius:5px}
+.page[data-studio] .listItemActive{box-shadow:inset 3px 0 #21ada3;background:color-mix(in srgb,#21ada3 10%,var(--t-tile));color:var(--t-ink)}
+.browse{max-height:58vh;overflow:auto}
+.filters{padding:12px;display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--t-rule)}
+.filters .input{min-width:0;width:100%}
+.orderProgress{display:block;height:5px;width:100%;margin-top:6px;accent-color:#15998b}
+@media(max-width:1250px){.twinMark{display:none}}
+@media(max-width:700px){.page[data-studio]{padding:12px}.page[data-studio] .header{padding:18px}.browse{max-height:36vh}}
