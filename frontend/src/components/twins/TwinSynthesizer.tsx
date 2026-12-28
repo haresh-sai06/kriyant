@@ -316,11 +316,17 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized, target 
                     )}
                     <div className={styles.hudTopLeft}>
                       <span className={`${styles.badge} ${styles.badgeLive}`}>
-                        {result?.provider==="sarvam_live"?"Sarvam":"Template"} · {activeMachine.geometry_spec.primitives.length} PARTS
+                        {result?.provider==="sarvam_live"?"Sarvam":activeMachine.geometry_spec.reference?"Manufacturer reference":"Template"} · {activeMachine.geometry_spec.primitives.length} PARTS
                       </span>
                       <span className={styles.badge}>
                         {activeMachine.geometry_spec.sensor_pins.length} SENSOR PINS
                       </span>
+                      {activeMachine.geometry_spec.reference && <a
+                        className={styles.badge}
+                        href={activeMachine.geometry_spec.reference.source_url}
+                        target="_blank" rel="noreferrer">
+                        {activeMachine.geometry_spec.reference.model} specs · Approximate geometry
+                      </a>}
                     </div>
                   </>
                 ) : (

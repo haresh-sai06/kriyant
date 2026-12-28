@@ -86,6 +86,7 @@ export interface SensorPin {
 }
 
 export interface GeometrySpec {
+  reference?: { model: string; source_url: string; travel_mm: [number, number, number] };
   primitives: GeometryPrimitive[];
   sensor_pins: SensorPin[];
   bounding_box: [number, number, number];
@@ -752,21 +753,25 @@ export async function fetchMachines(): Promise<{ machines: MachineAsset[]; sourc
   };
 }
 
-export async function fetchMachineDetail(assetId: string): Promise<{ telemetry: Record<string, Array<{ t: string; value: number }>>; source: DataSourceMode; error?: string }> {
+export async function fetchMachineDetail(assetId: string): Promise<{ telemetry: Record<string, Array<{ t: string; value: number }>>; latestReading: number | null; source: DataSourceMode; error?: string }> {
   const res = await apiFetch<Record<string, unknown>>(`/v1/enterprise/twins/machines/${encodeURIComponent(assetId)}`);
-  if (!res.ok) return { telemetry: {}, source: "OFFLINE", error: res.error };
+  if (!res.ok) return { telemetry: {}, latestReading:null, source: "OFFLINE", error: res.error };
   const grouped: Record<string, Array<{ t: string; value: number }>> = {};
   const rows = Array.isArray(res.data.telemetry) ? (res.data.telemetry as Array<Record<string, unknown>>) : [];
+  let latestReading = 0;
   for (const row of rows) {
+    if (typeof row.value !== "number" || (row.quality && row.quality !== "good")) continue;
     const sig = String(row.signal_name ?? row.signal ?? "signal");
     grouped[sig] = grouped[sig] ?? [];
     const ts = String(row.timestamp ?? row.recorded_at ?? "");
+    const timestamp = Date.parse(/(?:Z|[+-]\d\d:\d\d)$/i.test(ts) ? ts : `${ts}Z`);
+    if (Number.isFinite(timestamp)) latestReading = Math.max(latestReading, timestamp);
     grouped[sig].push({
-      t: ts.length >= 16 ? ts.slice(11, 16) : ts,
+      t: ts.length >= 19 ? ts.slice(11, 19) : ts,
       value: Number(row.value ?? 0),
     });
   }
-  return { telemetry: grouped, source: "LIVE" };
+  return { telemetry: grouped, latestReading:latestReading || null, source: "LIVE" };
 }
 
 export async function fetchKnowledgeGraph(): Promise<KnowledgeGraphData> {
@@ -894,19 +899,23 @@ export async function fetchBlastRadius(assetId: string): Promise<BlastRadiusRepo
 }
 
 export async function sendSimulatorControl(payload: {
-  action: "inject" | "clear" | "industry" | "start" | "stop";
+  action: "inject" | "clear" | "industry" | "start" | "stop" | "status";
   assetId?: string;
   fault?: FaultType;
   industry?: IndustryId;
-}): Promise<{ ok: boolean; source: DataSourceMode; message: string }> {
-  const res = await apiFetch<{ message?: string; status?: string }>("/v1/enterprise/simulator/control", {
+}): Promise<{ ok: boolean; source: DataSourceMode; message: string; streaming?: boolean }> {
+  const res = await apiFetch<{ live: boolean; message?: string; data?: { streaming?: boolean } }>("/v1/enterprise/simulator/control", {
     method: "POST",
-    body: JSON.stringify(payload),
+    body: JSON.stringify({
+      action: payload.action === "industry" ? "switch_industry" : payload.action,
+      asset_id: payload.assetId, fault_type: payload.fault, industry: payload.industry,
+    }),
   });
   if (!res.ok) {
     return { ok: false, source: "OFFLINE", message: res.error };
   }
-  return { ok: true, source: "LIVE", message: res.data.message ?? `Simulator ${payload.action} executed.` };
+  if (!res.data.live) return { ok:false, source:"OFFLINE", message:"Simulator is unavailable." };
+  return { ok:true, source:"LIVE", message:res.data.message ?? `Simulator ${payload.action} executed.`, streaming:res.data.data?.streaming };
 }
 
 export async function fetchExperience(): Promise<{ records: ExperienceRecord[]; source: DataSourceMode; error?: string }> {

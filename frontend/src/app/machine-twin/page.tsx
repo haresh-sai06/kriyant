@@ -27,6 +27,7 @@ export default function MachineTwinPage() {
   const [liveTelemetry, setLiveTelemetry] = useState<Record<string, Array<{ t: string; value: number }>>>({});
   const [synthOpen, setSynthOpen] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
+  const [feedStatus, setFeedStatus] = useState("Awaiting readings");
 
   const loadMachines = useCallback(async () => {
     setLoading(true);
@@ -48,15 +49,27 @@ export default function MachineTwinPage() {
   }, [loadMachines]);
 
   useEffect(() => {
+    setLiveTelemetry({});
+    setFeedStatus("Awaiting readings");
     if (!selectedId) {
-      setLiveTelemetry({});
       return;
     }
     let active = true;
-    void fetchMachineDetail(selectedId).then((res) => {
-      if (active) setLiveTelemetry(res.telemetry);
-    });
-    return () => { active = false; };
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      const res = await fetchMachineDetail(selectedId);
+      if (!active) return;
+      if (!res.error) setLiveTelemetry(res.telemetry);
+      setFeedStatus(res.error ? "Feed unavailable" : res.latestReading === null ? "Awaiting readings" :
+        Date.now() - res.latestReading < 20000 ? "Connected" : "Readings stale");
+      if (!res.error) {
+        const fleet = await fetchMachines();
+        if (active && !fleet.error) setMachines(fleet.machines);
+      }
+      timer = setTimeout(refresh, 3000);
+    }
+    void refresh();
+    return () => { active = false; clearTimeout(timer); };
   }, [selectedId]);
 
   const selected = useMemo(
@@ -210,6 +223,7 @@ export default function MachineTwinPage() {
                     <span className={styles.badge}>
                       <Link2 size={10} /> {selected.protocol} · {selected.endpoint}
                     </span>
+                    <span className={`${styles.badge} ${feedStatus === "Connected" ? styles.badgeLive : styles.badgeMuted}`}>{feedStatus}</span>
                     <span className={`${styles.badge} ${selected.status === "critical" ? styles.badgeCritical : selected.status === "warning" ? styles.badgeAccent : styles.badgeLive}`}>
                       {selected.status}
                     </span>

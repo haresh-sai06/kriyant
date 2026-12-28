@@ -16,6 +16,8 @@ from app.assistant_plan import AssistantPlan, AssistantRequest, plan_workspace_a
 from app.config import get_settings
 from app.database import get_db
 from app.document_ai import parse_pdf
+from app.enterprise.live import Feed
+from app.enterprise.model_lookup import resolve_cnc_model
 from app.dependencies import get_sarvam_client
 from app.sarvam_client import SarvamClient
 from app.enterprise.auth import (
@@ -1603,14 +1605,34 @@ def control_simulator(
     ctx: EnterpriseContext = Depends(get_enterprise_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    if not ctx.org_id or not ctx.has_permission("twins:read"):
+        raise HTTPException(403, "Workspace access is required.")
+    if body.action != "status" and not ctx.has_permission("simulator:control"):
+        raise HTTPException(403, "Your role cannot control the simulator.")
+    asset_id = body.asset_id
+    node_query = select(KGNode).where(
+        KGNode.id == asset_id, KGNode.org_id == ctx.org_id, KGNode.node_type == "asset",
+    )
+    node = db.scalar(node_query if body.action == "status" else node_query.with_for_update()) if asset_id else None
+    if node and (node.properties_json or {}).get("synthesized"):
+        feed = db.get(Feed, node.id)
+        if feed is None or feed.source == "twin_sim":
+            return control_twin_simulator(body, db, ctx, node, feed)
+    if body.action in {"inject", "clear"}:
+        feed = db.scalar(select(Feed).where(
+            Feed.org_id == ctx.org_id, Feed.asset == asset_id, Feed.source == "sim",
+        ))
+        if feed is None:
+            raise HTTPException(404, "Connect this machine to the simulator first.")
+        asset_id = feed.external
     base = SIMULATOR_URL()
     endpoint_map = {
-        "inject": ("POST", "/faults/inject", {"asset_id": body.asset_id, "fault_type": body.fault_type, **body.payload}),
-        "clear": ("POST", "/faults/clear", {"asset_id": body.asset_id, **body.payload}),
+        "inject": ("POST", "/faults/inject", {**body.payload, "asset_id": asset_id, "fault_type": body.fault_type}),
+        "clear": ("POST", "/faults/clear", {**body.payload, "asset_id": asset_id}),
         "switch_industry": ("POST", "/industry/switch", {"industry": body.industry or "automotive", **body.payload}),
         "start": ("POST", "/stream/start", body.payload),
         "stop": ("POST", "/stream/stop", body.payload),
-        "status": ("GET", "/machines", None),
+        "status": ("GET", "/health", None),
     }
     if body.action not in endpoint_map:
         raise HTTPException(status_code=422, detail=f"Unknown simulator action '{body.action}'.")
@@ -1618,6 +1640,7 @@ def control_simulator(
     try:
         with httpx.Client(timeout=2.5) as client:
             resp = client.request(method, f"{base}{path}", json=payload if method == "POST" else None)
+            resp.raise_for_status()
             data = resp.json() if "application/json" in resp.headers.get("content-type", "") else {"raw": resp.text}
             return {"live": True, "action": body.action, "status_code": resp.status_code, "data": data}
     except Exception as exc:
@@ -1630,6 +1653,39 @@ def control_simulator(
             "message": f"Machine simulator offline at {base}; command noted for local preview.",
             "error": str(exc),
         }
+
+
+def control_twin_simulator(body, db, ctx, node, feed):
+    simulation = dict(node.properties_json.get("simulation") or {})
+    action = body.action
+    if action == "status":
+        return {"live": True, "data": {"streaming": bool(simulation.get("running"))}}
+    if action not in {"start", "stop", "inject", "clear"}:
+        raise HTTPException(422, "This generated twin uses its own simulator profile.")
+    if action in {"inject", "clear"} and not simulation.get("running"):
+        raise HTTPException(409, "Start the simulator first.")
+    if action == "inject" and body.fault_type not in {
+        "bearing_drift", "thermal_runaway", "brief_spike", "sustained_breach", "sensor_gap",
+    }:
+        raise HTTPException(422, "Choose a supported simulator fault.")
+    if feed is None and action == "start":
+        connector = UniversalConnector(
+            id=new_id("conn"), org_id=ctx.org_id, name="Twin simulator",
+            endpoint="registry://twin_sim", mode="simulated", protocol="simulator",
+            read_only=True, asset_bindings_json=[node.id], polling_ms=2000,
+        )
+        db.add(connector)
+        db.flush()
+        db.add(Feed(asset=node.id, org_id=ctx.org_id, source="twin_sim", connector=connector.id, external=node.id))
+    simulation.update(
+        running=action != "stop",
+        fault=body.fault_type if action == "inject" else None,
+        changed_at=utcnow().timestamp(),
+    )
+    node.properties_json = {**node.properties_json, "simulation": simulation}
+    record_audit(db, ctx, ctx.org_id, f"simulator.{action}", "asset", node.id)
+    db.commit()
+    return {"live": True, "data": {"streaming": simulation["running"]}}
 
 
 # =====================================================================
@@ -2593,6 +2649,20 @@ async def synthesize_twin(
         raise HTTPException(status_code=422, detail="Provide a text description and/or an image to synthesize a 3D twin.")
     if len(body.description)>4000 or len(body.image_base64 or "")>5600000:
         raise HTTPException(413, "Use a shorter description or a photo under 4 MB.")
+    try:
+        reference = await resolve_cnc_model(body.description, body.image_base64)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    except (httpx.HTTPError, KeyError, IndexError, TypeError):
+        raise HTTPException(502, "Nameplate lookup failed. Enter the manufacturer and model as text.") from None
+    if reference:
+        result = _fallback_synthesize(body.model_copy(update={"description": "Haas VF-2 CNC mill"}))
+        machine = result["machines"][0]
+        machine["name"] = reference["model"]
+        machine["connector_hint"] = {"protocol": "unbound", "read_only": True}
+        machine["geometry_spec"]["reference"] = reference
+        result["provider"] = "manufacturer_reference"
+        return result
     try:
         async with httpx.AsyncClient(timeout=62.0) as client:
             resp = await client.post(
