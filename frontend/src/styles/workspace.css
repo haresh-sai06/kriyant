@@ -181,3 +181,12 @@
   .ent-term-actions { flex-basis:100%; margin-left:0; justify-content:space-between; }
   .ent-term-btn { padding-inline:5px; }
 }
+
+@media(min-width:1000px){
+  .ent-shell:has(.kr-header [aria-label="Workspace assistant"][aria-expanded="true"]) {
+    margin-right:400px;
+  }
+  .ent-shell:has(.kr-header [aria-label="Workspace assistant"][aria-expanded="true"]) .kr-bar {
+    flex-wrap:wrap; height:auto; min-height:54px;
+  }
+}

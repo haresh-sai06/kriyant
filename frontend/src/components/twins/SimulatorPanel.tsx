@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Play, RotateCcw, Square, Zap } from "lucide-react";
+import { RotateCcw, Zap } from "lucide-react";
 import { INDUSTRIES, sendSimulatorControl, type FaultType, type IndustryId } from "@/lib/twinApi";
 import styles from "./twins.module.css";
 
@@ -88,11 +88,10 @@ export default function SimulatorPanel({ assetId, onFaultApplied, onIndustrySwit
             </option>
           ))}
         </select>
-        <button type="button" className={`${styles.btn} ${styles.btnSm}`} disabled={busy}
-          title={streaming ? "Pause the simulated sensor feed" : "Start the simulated sensor feed"}
+        <button type="button" className={styles.twinSwitch} disabled={busy || streaming === null}
+          role="switch" aria-checked={!!streaming} aria-label="Selected machine stream"
           onClick={() => handleStream(!streaming)}>
-          {streaming ? <Square size={11} /> : <Play size={11} />}
-          {streaming ? "Stop Stream" : "Start Stream"}
+          <span aria-hidden="true"/>Stream · {streaming ? "On" : "Off"}
         </button>
       </div>
 
