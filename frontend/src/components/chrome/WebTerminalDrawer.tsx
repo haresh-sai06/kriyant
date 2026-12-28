@@ -20,6 +20,8 @@ interface TermLine {
 
 export function WebTerminalDrawer() {
   const { terminalOpen, setTerminalOpen, orgId, devRole, session } = useEnterprise();
+  const [local,setLocal]=useState(false);
+  const [code,setCode]=useState("");
   const [height, setHeight] = useState(290);
   const [wsState, setWsState] = useState<"idle" | "connecting" | "connected" | "fallback">("idle");
   const [lines, setLines] = useState<TermLine[]>([]);
@@ -48,6 +50,11 @@ export function WebTerminalDrawer() {
       append("err",orgId?"Your workspace role does not allow terminal access.":"Create or select a workspace first.");
       return;
     }
+    if(location.hostname==="kriyant-dev.vercel.app"){
+      setLocal(true);
+      setWsState("idle");
+      return;
+    }
     setWsState("connecting");
     const ws=new WebSocket(getTerminalWsUrl(orgId,devRole));
     wsRef.current=ws;
@@ -71,9 +78,36 @@ export function WebTerminalDrawer() {
       }
     };
   },[allowed,append,orgId,devRole]);
+  function pairLocal(){
+    if(!allowed||!code.trim())return;
+    const token=code.trim();
+    setCode("");
+    setWsState("connecting");
+    const ws=new WebSocket("ws://127.0.0.1:18761");
+    wsRef.current=ws;
+    const timer=setTimeout(()=>ws.close(),45000);
+    ws.onopen=()=>ws.send(token);
+    ws.onmessage=e=>{
+      if(wsRef.current!==ws)return;
+      clearTimeout(timer);
+      const frame=JSON.parse(e.data);
+      if(frame.type==="banner"){
+        setWsState("connected");
+        append("ok",frame.data);
+        append("sys","Confirm each command in the local Python window. Use pwd or cd to check or change folders. Commands run in separate shells.");
+      }else append("out",frame.data);
+    };
+    ws.onclose=()=>{
+      clearTimeout(timer);
+      if(wsRef.current!==ws)return;
+      wsRef.current=null;
+      setWsState("fallback");
+      append("err","Local connection closed. Restart the helper, allow local network access and paste the new code.");
+    };
+  }
   useEffect(()=>{
     if(!terminalOpen)return;
-    connect();
+    setLocal(false);setCode("");connect();
     return ()=>{const ws=wsRef.current;wsRef.current=null;ws?.close();};
   },[terminalOpen,connect]);
   useEffect(()=>{if(wsState==="connected")inputRef.current?.focus();},[wsState]);
@@ -164,11 +198,11 @@ export function WebTerminalDrawer() {
       <div className="ent-term-bar">
         <span className="ent-term-title">
           <TerminalIcon size={13} style={{ color: "var(--terminal-accent)" }} />
-          <span>{session?.mode === "enterprise" ? "Kriyant Ops CLI" : "Enterprise Web Terminal"}</span>
+          <span>{local?"Local terminal":session?.mode === "enterprise" ? "Kriyant Ops CLI" : "Enterprise Web Terminal"}</span>
         </span>
         <span className="ent-term-badge" data-live={wsState === "connected"}>
           {wsState === "connected"
-            ? "WS LIVE"
+            ? "CONNECTED"
             : wsState === "connecting"
             ? "CONNECTING"
             : "DISCONNECTED"}
@@ -187,7 +221,7 @@ export function WebTerminalDrawer() {
           <button type="button" className="ent-term-btn" onClick={() => setLines([])} title="Clear terminal">
             <Trash2 size={11} /> Clear
           </button>
-          <button type="button" className="ent-term-btn" onClick={connect} title="Reconnect WebSocket">
+          <button type="button" className="ent-term-btn" onClick={()=>{setCode("");connect();}} title="Reconnect WebSocket">
             <RefreshCw size={11} /> Reconnect
           </button>
           <button
@@ -202,6 +236,15 @@ export function WebTerminalDrawer() {
       </div>
 
       <div ref={bodyRef} className="ent-term-body">
+        {allowed&&local&&wsState!=="connected"&&<div style={{lineHeight:1.65,padding:8}}>
+          <a href="/kriyant_local.py" download style={{color:"inherit",textDecoration:"underline"}}>Download the local helper</a> · Python 3.11+ · Run in your chosen folder<br/>
+          <code>python -m pip install websockets==15.0.1</code><br/>
+          <code>python kriyant_local.py</code> · Use python3 on macOS/Linux. Allow local network access when prompted.
+          <form onSubmit={e=>{e.preventDefault();pairLocal();}}>
+            <input type="password" aria-label="Local pairing code" placeholder="One-time code" autoComplete="off" value={code} onChange={e=>setCode(e.target.value)}/>
+            <button type="submit" className="ent-term-btn" disabled={!code.trim()||wsState==="connecting"}>Connect locally</button>
+          </form>
+        </div>}
         {lines.map((line) => (
           <div key={line.id} className={`ent-term-line ${line.kind}`}>
             {line.text}
@@ -216,7 +259,7 @@ export function WebTerminalDrawer() {
           sendCommand(input);
         }}
       >
-        <span className="ent-term-prompt">{session?.mode === "enterprise" ? "kriyant>" : "ps>"}</span>
+        <span className="ent-term-prompt">{local?"local>":session?.mode === "enterprise" ? "kriyant>" : "ps>"}</span>
         <input disabled={wsState!=="connected"}
           ref={inputRef}
           className="ent-term-input"
@@ -244,7 +287,7 @@ export function WebTerminalDrawer() {
               sendInterrupt();
             }
           }}
-          placeholder="Type help for commands"
+          placeholder={local?"Type a local command":"Type help for commands"}
           autoComplete="off"
           spellCheck={false}
           aria-label="Terminal command input"

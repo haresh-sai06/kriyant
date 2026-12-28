@@ -65,6 +65,62 @@ def ent_client(ent_session, monkeypatch):
         app.dependency_overrides.clear()
 
 
+def test_assistant_plans_separately_from_permission_checked_lesson_write(ent_client, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.enterprise import router
+
+    model = SimpleNamespace(settings=SimpleNamespace(has_live_sarvam_key=True))
+    app.dependency_overrides[router.get_sarvam_client] = lambda: model
+    monkeypatch.setattr(router, "plan_workspace_action", lambda *_: router.AssistantPlan(
+        action="draft_lesson", target="experience", reply="Review the draft.",
+        title="Bearing inspection", content="Inspect the demo bearing.",
+    ))
+    path = "/v1/enterprise/assistant"
+    assert ent_client.post(f"{path}/plan", headers={"X-Dev-Role": "operator"},
+                           json={"message": "Draft a bearing inspection lesson"}).status_code == 403
+    plan = ent_client.post(f"{path}/plan", json={"message": "Draft a bearing inspection lesson"})
+    assert plan.status_code == 200
+    payload = {"title": plan.json()["title"], "content": plan.json()["content"]}
+    assert ent_client.post(f"{path}/lessons", headers={"X-Dev-Role": "operator"}, json=payload).status_code == 403
+    saved = ent_client.post(f"{path}/lessons", json=payload)
+    assert saved.status_code == 201
+    assert saved.json()["status"] == "pending_review"
+
+
+def test_pdf_import_persists_document_ai_source_pages(ent_client, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.enterprise import router
+
+    async def parse(filename, content, language_code):
+        assert (filename, content, language_code) == ("sop.pdf", b"%PDF-test", "en-IN")
+        return {
+            "provider": "sarvam_document_ai_live",
+            "job_id": "job-test",
+            "status": "completed",
+            "pages": [{"page": 2, "text": "Inspect the bearing."}],
+        }
+
+    monkeypatch.setattr(router, "get_settings", lambda: SimpleNamespace(has_live_sarvam_key=True))
+    monkeypatch.setattr(router, "parse_pdf", parse)
+    endpoint = "/v1/enterprise/twins/experience"
+    response = ent_client.post(f"{endpoint}/upload", files={"file": ("sop.pdf", b"%PDF-test", "application/pdf")})
+    assert response.status_code == 201, response.text
+    saved = response.json()
+    assert saved["status"] == "pending_review"
+    assert saved["content"] == "[Page 2]\nInspect the bearing."
+    translation_url = f"{endpoint}/{saved['id']}/translate"
+    assert ent_client.post(translation_url, json={"target_language": "hi-IN"}).status_code == 409
+    assert ent_client.post(f"{endpoint}/{saved['id']}/review", json={"decision": "approved"}).status_code == 200
+    monkeypatch.setattr(router.SarvamClient, "translate_lesson", lambda *_: "बेयरिंग की जाँच करें।")
+    translated = ent_client.post(translation_url, json={"target_language": "hi-IN"})
+    assert translated.status_code == 200
+    assert translated.json()["provider"] == "sarvam_translate_live"
+    records = ent_client.get(endpoint).json()["documents"]
+    assert next(record for record in records if record["id"] == saved["id"])["extracted"] == saved["extracted"]
+
+
 def test_multi_tenant_isolation_and_jwt_enterprise_mode(ent_client, monkeypatch):
     # Local dev can switch org via X-Org-Id
     ch_machines = ent_client.get("/v1/enterprise/twins/machines", headers={"X-Org-Id": "org-chennai-auto"}).json()["machines"]
@@ -570,3 +626,58 @@ def test_production_review(ent_client, monkeypatch):
     assert approve([[a,b]]).status_code==200
     assert approve([[a,b]]).status_code==409
     assert [a,b] in ent_client.get(url,headers=headers).json()["existing"]
+def test_three_twin_scenario(ent_client, ent_session, monkeypatch):
+    from contextlib import contextmanager
+    from sqlalchemy import select
+    from app.enterprise import demo_scenario as demo
+    from app.enterprise.models import EnterpriseIncident, EnterpriseTelemetry, ExperienceDocument, ProductionOrder, ShiftSchedule
+
+    @contextmanager
+    def transaction():
+        yield ent_session
+        ent_session.commit()
+
+    class FixtureSessions:
+        def __call__(self):
+            return transaction()
+        def begin(self):
+            return transaction()
+
+    monkeypatch.setattr(demo, "SessionLocal", FixtureSessions())
+    endpoint = "/v1/enterprise/demo-scenario"
+    response = ent_client.post(endpoint, json={"action": "load"})
+    assert response.status_code == 200, response.text
+    asset = response.json()["asset_id"]
+    assert ent_client.post(endpoint, json={"action": "load"}).json()["asset_id"] == asset
+    assert ent_client.post(endpoint, headers={"X-Dev-Role": "operator"}, json={"action": "start"}).status_code == 403
+    assert ent_client.post(endpoint, json={"action": "start"}).json()["running"]
+    demo.advance_scenarios()
+    assert ent_session.scalars(select(EnterpriseIncident).where(EnterpriseIncident.asset_id == asset)).first() is None
+    assert ent_client.post(endpoint, json={"action": "drift"}).status_code == 200
+    for _ in range(10):
+        demo.advance_scenarios()
+    state = ent_client.get(endpoint).json()
+    incident = ent_session.get(EnterpriseIncident, state["incident_id"])
+    sop = ent_session.get(ExperienceDocument, state["sop_id"])
+    order = ent_session.get(ProductionOrder, state["order_id"])
+    assert incident.asset_id == sop.asset_id == asset == order.asset_ids_json[0]
+    assert incident.evidence_json[0]["sop_id"] == sop.id
+    assert sop.extracted_json["demo_incident_id"] == incident.id
+    assert order.status == "at_risk"
+    assert ent_session.scalars(select(ShiftSchedule).where(ShiftSchedule.id.like("demo-shift-%"))).all()
+    assert ent_client.post(endpoint, json={"action": "stop"}).json()["running"] is False
+    query = select(EnterpriseTelemetry.id).where(EnterpriseTelemetry.asset_id == asset)
+    before = len(ent_session.scalars(query).all())
+    demo.advance_scenarios()
+    assert len(ent_session.scalars(query).all()) == before
+    for key in ("process", "experience"):
+        assert ent_client.post(endpoint, json={"action": key + "_on"}).json()[key]
+    demo.advance_scenarios()
+    state = ent_client.get(endpoint).json()
+    assert state["completed"] == state["consultations"] == 1
+    assert not state["running"]
+    ent_client.post(endpoint, json={"action": "process_off"})
+    demo.advance_scenarios()
+    state = ent_client.get(endpoint).json()
+    assert state["completed"] == 1 and state["consultations"] == 2
+    assert not ent_client.post(endpoint, json={"action": "experience_off"}).json()["experience"]

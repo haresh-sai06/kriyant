@@ -288,7 +288,7 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized, target 
                 )}
               </div>
 
-              <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} disabled={busy||(!prompt.trim()&&!imagePreview)} onClick={handleSynthesize}>
+              <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} disabled={busy||(!prompt.trim()&&!imagePreview)} data-preview-twin onClick={handleSynthesize}>
                 <Sparkles size={13} /> {busy ? "Synthesizing 3D Assembly…" : "Generate preview"}
               </button>
 
@@ -319,11 +319,17 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized, target 
                     )}
                     <div className={styles.hudTopLeft}>
                       <span className={`${styles.badge} ${styles.badgeLive}`}>
-                        {result?.provider==="sarvam_live"?"Sarvam":"Template"} · {activeMachine.geometry_spec.primitives.length} PARTS
+                        {result?.provider==="sarvam_live"?"Sarvam":activeMachine.geometry_spec.reference?"Manufacturer reference":"Template"} · {activeMachine.geometry_spec.primitives.length} PARTS
                       </span>
                       <span className={styles.badge}>
                         {activeMachine.geometry_spec.sensor_pins.length} SENSOR PINS
                       </span>
+                      {activeMachine.geometry_spec.reference && <a
+                        className={styles.badge}
+                        href={activeMachine.geometry_spec.reference.source_url}
+                        target="_blank" rel="noreferrer">
+                        {activeMachine.geometry_spec.reference.model} specs · Approximate geometry
+                      </a>}
                     </div>
                   </>
                 ) : (
@@ -365,7 +371,7 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized, target 
                     </div>
                   </div>
 
-                  <button type="button" className={`${styles.btn} ${styles.btnAccent}`} disabled={matBusy} onClick={handleMaterialize}>
+                  <button type="button" className={`${styles.btn} ${styles.btnAccent}`} disabled={matBusy} data-save-twin onClick={handleMaterialize}>
                     <CheckCircle2 size={13} />
                     {matBusy ? "Saving…" : target ? "Attach model to twin" : "Save to 3D factory"}
                   </button>

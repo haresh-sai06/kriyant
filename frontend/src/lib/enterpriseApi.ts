@@ -5,7 +5,7 @@
 
 const configuredOrigin = (process.env.NEXT_PUBLIC_API_BASE_URL || "").trim().replace(/\/$/, "");
 export const ENTERPRISE_API_BASE =
-  configuredOrigin === "same-origin" ? "" : configuredOrigin || "http://127.0.0.1:8000";
+  configuredOrigin === "same-origin" ? "" : configuredOrigin;
 
 export const ACTIVE_ORG_STORAGE_KEY = "kriyant-active-org-id";
 export const DEV_ROLE_STORAGE_KEY = "kriyant-dev-role";

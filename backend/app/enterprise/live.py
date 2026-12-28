@@ -2,6 +2,8 @@
 
 from datetime import timezone
 import logging
+import os
+from math import sin
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -25,7 +27,8 @@ from app.enterprise.models import (
     new_id,
     utcnow,
 )
-from app.enterprise.sources import read, registry, MAX_GAP
+from app.enterprise.sources import read, registry, MAX_GAP, Sample
+from app.enterprise.predictive import DEFAULT_SIGNAL_LIMITS, evaluate_and_persist_forecast
 
 router = APIRouter(prefix="/v1/enterprise/live", tags=["live"])
 logger = logging.getLogger(__name__)
@@ -98,6 +101,7 @@ def collect(db, feed, rows):
     conn = db.get(UniversalConnector, feed.connector)
     latest = dict(feed.latest or {})
     seen = {}
+    updated_signals = []
     for (key, signal), sample in rows.items():
         if key != feed.external:
             continue
@@ -119,6 +123,7 @@ def collect(db, feed, rows):
                 )
             )
             latest[signal] = dict(value=sample.value, unit=sample.unit, ts=ts)
+            updated_signals.append(signal)
         seen[signal] = sample
     feed.latest = {k: {**v, "available": k in seen} for k, v in latest.items()}
     node.status = "online" if seen else "unknown"
@@ -126,6 +131,13 @@ def collect(db, feed, rows):
     conn.last_tested_at = utcnow()
     conn.last_error = None if seen else "No valid current readings"
     conn.signal_map_json = [dict(name=k, unit=v["unit"]) for k, v in latest.items()]
+    if updated_signals:
+        db.flush()
+        limits = (node.properties_json or {}).get("limits") or {}
+        for signal in updated_signals:
+            # Generated profiles may use the simulator's known reference bands.
+            if signal in limits or (feed.source in {"sim", "twin_sim"} and signal in DEFAULT_SIGNAL_LIMITS):
+                evaluate_and_persist_forecast(db, feed.org_id, feed.asset, signal)
     timers = {}
     rules = db.scalars(
         select(Workflow)
@@ -189,6 +201,33 @@ def collect(db, feed, rows):
     feed.timers = timers
 
 
+def simulated_twin_rows(node, feed, now):
+    simulation = node.properties_json.get("simulation") or {}
+    if not simulation.get("running"):
+        return {}
+    elapsed = max(0, now.timestamp() - simulation["changed_at"])
+    fault = simulation.get("fault")
+    if fault == "sensor_gap":
+        return {}
+    vibration = 2.4 + 0.12 * sin(elapsed / 3)
+    temperature = 50 + 0.7 * sin(elapsed / 8)
+    if fault == "bearing_drift":
+        vibration += min(elapsed * 0.15, 6)
+    elif fault == "brief_spike" and elapsed < 5:
+        vibration += 6
+    elif fault == "sustained_breach":
+        vibration += 6
+    elif fault == "thermal_runaway":
+        temperature += min(elapsed * 1.4, 60)
+    return {
+        (feed.external, signal): Sample(feed.external, node.label, signal, unit, value, now)
+        for signal, unit, value in (
+            ("vibration_mm_s", "mm/s", vibration),
+            ("temperature_c", "C", temperature),
+        )
+    }
+
+
 def poll_once():
     with SessionLocal() as db:
         groups = set(db.execute(select(Feed.org_id, Feed.source)).all())
@@ -210,7 +249,22 @@ def poll_once():
                     .where(Feed.org_id == org_id, Feed.source == source)
                     .with_for_update()
                 ).all():
-                    collect(db, feed, rows)
+                    if source == "twin_sim":
+                        node = db.get(KGNode, feed.asset)
+                        now = utcnow()
+                        simulation = node.properties_json.get("simulation") or {}
+                        if (os.getenv("RENDER_EXTERNAL_HOSTNAME") == "kriyant-dev-api.onrender.com"
+                                and simulation.get("running") and now.timestamp() - simulation["changed_at"] > 600):
+                            # Abandoned QA sessions must not generate readings indefinitely.
+                            members = db.scalars(select(WorkspaceMember.email).where(
+                                WorkspaceMember.org_id == org_id)).all()
+                            if members and all(email.endswith("@example.test") for email in members):
+                                node.properties_json = {**node.properties_json,
+                                    "simulation": {**simulation, "running": False}}
+                                continue
+                        collect(db, feed, simulated_twin_rows(node, feed, now))
+                    else:
+                        collect(db, feed, rows)
         except Exception:
             logger.exception("Failed to process source %s", source)
 

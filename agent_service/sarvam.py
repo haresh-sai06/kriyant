@@ -775,7 +775,7 @@ class SarvamUnifiedClient:
             try:
                 url = f"{self.settings.base_url}/speech-to-text"
                 files = {"file": (filename, audio_bytes, content_type)}
-                data = {"model": self.settings.saaras_model, "language_code": lang}
+                data = {"model": self.settings.saaras_model, "language_code": "od-IN" if lang == "or-IN" else lang}
                 with httpx.Client(timeout=self.settings.timeout_seconds) as client:
                     resp = client.post(url, headers=self._headers(json_content=False), files=files, data=data)
                     resp.raise_for_status()
@@ -827,7 +827,7 @@ class SarvamUnifiedClient:
                 url = f"{self.settings.base_url}/text-to-speech"
                 payload = {
                     "text": clipped,
-                    "target_language_code": lang,
+                    "target_language_code": "od-IN" if lang == "or-IN" else lang,
                     "speaker": chosen_speaker,
                     "model": self.settings.bulbul_model,
                 }
@@ -912,8 +912,8 @@ class SarvamUnifiedClient:
                 url = f"{self.settings.base_url}/translate"
                 body = {
                     "input": raw_text,
-                    "source_language_code": src,
-                    "target_language_code": tgt,
+                    "source_language_code": "od-IN" if src == "or-IN" else src,
+                    "target_language_code": "od-IN" if tgt == "or-IN" else tgt,
                     "model": self.settings.translate_model,
                 }
                 with httpx.Client(timeout=self.settings.timeout_seconds) as client:

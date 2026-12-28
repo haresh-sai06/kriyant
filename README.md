@@ -1,6 +1,6 @@
 # Kriyant
 
-<p align="center"><strong>Turn spoken maintenance experience into reviewed monitoring rules.</strong></p>
+<p align="center"><strong>Connect live signals, team knowledge, and operational handovers.</strong></p>
 
 <p align="center">
   <a href="https://kriyant-studio.vercel.app/"><img alt="Live studio" src="https://img.shields.io/badge/live-Kriyant%20Studio-006E65"></a>
@@ -22,12 +22,46 @@ Sign in with a provisioned team account. The free backend may need a moment to w
 - **Token Factory** runs Gemma 4 for a cited shift summary in the selected language and script.
 - **Bulbul v3** reads the rule, alert, and handover aloud. Eleven languages use a native voice. The other twelve are spoken with a Hindi or Bengali Bulbul voice so an extended language code is never sent to Bulbul.
 - **Sarvam Translate** translates reviewed, consented Experience Twin records and English alerts.
+- **Sarvam Document AI** parses PDF SOPs and runbooks into page-attributed text for Experience Twin review.
 
 The demo uses synthetic readings and tickets. Supervisor approvals require a signed-in supervisor account. Use fictional inputs only.
 
 The product design this code follows is Design 1.0 (25 December 2026). Its full documentation set is included under [`docs/`](#documentation-index) and [`contracts/`](contracts/Kriyant_OpenAPI.yaml), and is also published in the base repository [haresh-sai06/kriyant](https://github.com/haresh-sai06/kriyant).
 
 ---
+
+## Three twins, three jobs
+
+One account opens your workspaces. Choose an IT or manufacturing setup when you create a workspace. Each twin has its own entry in the main ribbon.
+
+| Workspace module | What it answers | Manufacturing example | IT example |
+| --- | --- | --- | --- |
+| [Machine Twin](https://kriyant-studio.vercel.app/machine-twin) | What is happening to this asset? | Inspect vibration on a pump and compare telemetry against a reviewed limit. | Inspect a host or service and review its connected metrics. |
+| [Experience Twin](https://kriyant-studio.vercel.app/experience-twin) | What do we already know about this issue? | Import an SOP, review its source pages, and translate the approved lesson. | Import a runbook and share a reviewed incident workaround. |
+| [Process Twin](https://kriyant-studio.vercel.app/process-twin) | Who owns the next step? | Coordinate shifts, orders, and open work. | Coordinate on-call handoffs and incident follow-up. |
+
+The screenshots show the manufacturing reference workflow. The current workspace ribbon gives each twin a dedicated tab.
+
+| Machine telemetry | Reviewed knowledge | Work in progress |
+| --- | --- | --- |
+| ![Machine Twin reference screen](docs/ops/baseline-ui/machine.png) | ![Experience Twin reference screen](docs/ops/baseline-ui/experience.png) | ![Process Twin reference screen](docs/ops/baseline-ui/process.png) |
+
+```mermaid
+flowchart LR
+    Voice["Operator instruction"] --> STT["Saaras transcript"]
+    STT --> Draft["Sarvam 105B rule draft"]
+    Draft --> Review["Replay and supervisor approval"]
+    Review --> Monitor["Machine Twin telemetry"]
+    PDF["SOP or runbook PDF"] --> OCR["Sarvam Document AI"]
+    OCR --> Experience["Experience Twin review"]
+    Experience --> Translate["Sarvam Translate"]
+    Translate --> Brief["Process Twin briefing"]
+    Monitor --> Brief
+    Brief --> Summary["Token Factory summary"]
+    Summary --> Audio["Bulbul audio"]
+```
+
+On a deployment that includes this branch, open Experience Twin and upload a short fictional PDF under **Upload Manual / SOP**. Expand a page in the import result, compare it with the source, and open the pending review record. The reviewer can approve the source before using it as shared knowledge. Document AI requires a live key with product access. A partially completed import shows a notice and the pages that were available. [Document AI API](https://docs.sarvam.ai/doc-ai/parse/configuration)
 
 ## Contents
 
@@ -43,6 +77,7 @@ The product design this code follows is Design 1.0 (25 December 2026). Its full 
 - [Handover and tool access](#handover-and-tool-access)
 - [Workspace and services](#workspace-and-services)
 - [Try the demo](#try-the-demo)
+- [Verify the ten Indian languages](#verify-the-ten-indian-languages)
 - [Deployment](#deployment)
 - [Documentation index](#documentation-index)
 - [Verification and release criteria](#verification-and-release-criteria)
@@ -66,7 +101,7 @@ Factory teams carry maintenance knowledge in conversation, across languages and 
 
 ## Supported Indian Languages (22 Indian Languages + Indian English)
 
-Kriyant treats language as one catalog, shared by the API (`GET /api/languages`, no sign-in) and the studio, lesson, translation, handover, and incident controls. Saaras speech-to-text, Sarvam 105B, and Sarvam Translate accept every code below. Bulbul v3 accepts only the 11 core codes. For the other 12, Kriyant still shows the native name and script, translates the text, and sends Bulbul a related voice (`bn-IN` for Assamese and Manipuri, `hi-IN` for the rest) so playback does not fail with HTTP 400.
+The Studio API publishes its language catalog at `GET /api/languages`. The table shows the configured coverage for transcription, drafting, translation, and speech. Bulbul v3 uses a native voice for the 11 core codes. Extended-language playback uses a Bengali voice for Assamese and Manipuri and a Hindi voice for the other extended codes. Pronunciation quality varies with the fallback. The enterprise agent service has its own language selector and provider adapter.
 
 | Language | Native script | BCP-47 code | Saaras STT | Sarvam 105B LLM | Sarvam Translate | Bulbul v3 TTS |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -412,6 +447,34 @@ The voice, planning and handover agents use Sarvam models. Monitoring and eviden
 The studio ribbon shows Sarvam connected or Demo mode. The drafted rule and the voice source name the provider that produced them.
 
 ---
+
+## Verify the ten Indian languages
+
+Open [Agent Studio](https://kriyant-studio.vercel.app/agent) using a provisioned reviewer account and a seeded machine such as M-12. The public sample is read-only. Use an authorized workspace for audio upload, replay, approval, and handover.
+
+| Tamil | Hindi | Kannada | Telugu | Malayalam |
+| --- | --- | --- | --- | --- |
+| `ta-IN` | `hi-IN` | `kn-IN` | `te-IN` | `ml-IN` |
+| **Marathi** | **Bengali** | **Gujarati** | **Punjabi** | **Odia** |
+| `mr-IN` | `bn-IN` | `gu-IN` | `pa-IN` | `od-IN` |
+
+1. Select the instruction language. Record or upload a clip under 10 MB that asks for a maintenance notification if vibration exceeds 7.5 mm/s for five minutes.
+2. Confirm the Saaras transcript, then choose **Draft and test rule**. Check the live 105B provider, vibration threshold, 300-second duration, maintenance notification, and passing replay.
+3. Select **Listen to rule**. Confirm the Bulbul output uses the selected language and reads back the same values.
+4. For the full review, use a different supervisor to approve the rule. Run the short spike and sustained excursion scenarios. Confirm that only the sustained excursion produces a ticket, and generate a handover in the selected language with the ticket cited.
+
+All ten languages passed the synthetic live API voice-to-replay test on Dec 27, 2026, including a rerun after merging the expanded language catalog from `dev`. The same run passed all 46 offline language checks. Retest the exact deployed revision with native-speaker clips, browser playback, and handovers for hosted evidence. The broader language catalog includes text support and voice fallbacks as shown above.
+
+Run the live check from `backend` with `SARVAM_API_KEY` configured. It uses real Sarvam credits and runs against an isolated test database.
+
+```powershell
+$env:DATABASE_URL = 'sqlite://'
+$env:DEMO_MOCK_AI = 'false'
+$env:LIVE_SARVAM_TEST = '1'
+python -m pytest -v tests/test_languages.py -k live_voice
+```
+
+See the [submission checklist and leaderboard scenarios](score-plan.md).
 
 ## Deployment
 

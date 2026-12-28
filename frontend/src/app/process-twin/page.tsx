@@ -1,5 +1,7 @@
 "use client";
 
+import { DemoScenario } from "@/components/twins/DemoScenario";
+
 import React, { useCallback, useEffect, useState } from "react";
 import { ClipboardList, Clock, Plus, Workflow } from "lucide-react";
 import {
@@ -127,6 +129,7 @@ export default function ProcessTwinPage() {
           </button>
         </div>
       </header>
+      <DemoScenario onLoad={() => void loadData()} />
 
       {notice && <div className={`${styles.notice} ${styles.mbMd}`}><span>{notice}</span></div>}
       {data.error && <div className={`${styles.notice} ${styles.mbMd}`}><span>Backend error: {data.error}</span></div>}

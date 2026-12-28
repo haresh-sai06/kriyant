@@ -86,6 +86,7 @@ export interface SensorPin {
 }
 
 export interface GeometrySpec {
+  reference?: { model: string; source_url: string; travel_mm: [number, number, number] };
   primitives: GeometryPrimitive[];
   sensor_pins: SensorPin[];
   bounding_box: [number, number, number];
@@ -225,6 +226,7 @@ export interface ExperienceRecord {
   safetyWarnings: string[];
   spareParts: string[];
   citations: string[];
+  extractionProvider?: string;
   translations?: Record<string, { title?: string; summary?: string; text?: string; steps?: string[] }>;
 }
 
@@ -762,21 +764,25 @@ export async function fetchMachines(): Promise<{ machines: MachineAsset[]; sourc
   };
 }
 
-export async function fetchMachineDetail(assetId: string): Promise<{ telemetry: Record<string, Array<{ t: string; value: number }>>; source: DataSourceMode; error?: string }> {
+export async function fetchMachineDetail(assetId: string): Promise<{ telemetry: Record<string, Array<{ t: string; value: number }>>; latestReading: number | null; source: DataSourceMode; error?: string }> {
   const res = await apiFetch<Record<string, unknown>>(`/v1/enterprise/twins/machines/${encodeURIComponent(assetId)}`);
-  if (!res.ok) return { telemetry: {}, source: "OFFLINE", error: res.error };
+  if (!res.ok) return { telemetry: {}, latestReading:null, source: "OFFLINE", error: res.error };
   const grouped: Record<string, Array<{ t: string; value: number }>> = {};
   const rows = Array.isArray(res.data.telemetry) ? (res.data.telemetry as Array<Record<string, unknown>>) : [];
+  let latestReading = 0;
   for (const row of rows) {
+    if (typeof row.value !== "number" || (row.quality && row.quality !== "good")) continue;
     const sig = String(row.signal_name ?? row.signal ?? "signal");
     grouped[sig] = grouped[sig] ?? [];
     const ts = String(row.timestamp ?? row.recorded_at ?? "");
+    const timestamp = Date.parse(/(?:Z|[+-]\d\d:\d\d)$/i.test(ts) ? ts : `${ts}Z`);
+    if (Number.isFinite(timestamp)) latestReading = Math.max(latestReading, timestamp);
     grouped[sig].push({
-      t: ts.length >= 16 ? ts.slice(11, 16) : ts,
+      t: ts.length >= 19 ? ts.slice(11, 19) : ts,
       value: Number(row.value ?? 0),
     });
   }
-  return { telemetry: grouped, source: "LIVE" };
+  return { telemetry: grouped, latestReading:latestReading || null, source: "LIVE" };
 }
 
 export async function fetchKnowledgeGraph(): Promise<KnowledgeGraphData> {
@@ -904,19 +910,23 @@ export async function fetchBlastRadius(assetId: string): Promise<BlastRadiusRepo
 }
 
 export async function sendSimulatorControl(payload: {
-  action: "inject" | "clear" | "industry" | "start" | "stop";
+  action: "inject" | "clear" | "industry" | "start" | "stop" | "status";
   assetId?: string;
   fault?: FaultType;
   industry?: IndustryId;
-}): Promise<{ ok: boolean; source: DataSourceMode; message: string }> {
-  const res = await apiFetch<{ message?: string; status?: string }>("/v1/enterprise/simulator/control", {
+}): Promise<{ ok: boolean; source: DataSourceMode; message: string; streaming?: boolean }> {
+  const res = await apiFetch<{ live: boolean; message?: string; data?: { streaming?: boolean } }>("/v1/enterprise/simulator/control", {
     method: "POST",
-    body: JSON.stringify(payload),
+    body: JSON.stringify({
+      action: payload.action === "industry" ? "switch_industry" : payload.action,
+      asset_id: payload.assetId, fault_type: payload.fault, industry: payload.industry,
+    }),
   });
   if (!res.ok) {
     return { ok: false, source: "OFFLINE", message: res.error };
   }
-  return { ok: true, source: "LIVE", message: res.data.message ?? `Simulator ${payload.action} executed.` };
+  if (!res.data.live) return { ok:false, source:"OFFLINE", message:"Simulator is unavailable." };
+  return { ok:true, source:"LIVE", message:res.data.message ?? `Simulator ${payload.action} executed.`, streaming:res.data.data?.streaming };
 }
 
 export async function fetchExperience(): Promise<{ records: ExperienceRecord[]; source: DataSourceMode; error?: string }> {
@@ -946,6 +956,7 @@ export async function fetchExperience(): Promise<{ records: ExperienceRecord[]; 
     safetyWarnings: Array.isArray(d.safety_warnings) ? (d.safety_warnings as string[]) : [],
     spareParts: Array.isArray(d.spare_parts) ? (d.spare_parts as string[]) : [],
     citations: Array.isArray(d.citations) ? (d.citations as string[]) : [],
+    extractionProvider: (d.extracted as { provider?: string } | undefined)?.provider,
     translations: (d.translations ?? d.translations_json ?? undefined) as ExperienceRecord["translations"],
   }));
   return { records, source: "LIVE" };
@@ -971,17 +982,17 @@ export async function uploadExperienceFile(
   file: File,
   assetId: string | null,
   languageCode: string
-): Promise<{ ok: boolean; error?: string; id?: string }> {
+): Promise<{ ok: boolean; error?: string; id?: string; summary?: string; extracted?: { provider?: string; status?: string; pages?: { page: number; text: string }[] } }> {
   const fd = new FormData();
   fd.append("file", file);
   const qs = new URLSearchParams();
   if (assetId) qs.set("asset_id", assetId);
   qs.set("language_code", languageCode);
-  const res = await apiFetch<{ id?: string }>(`/v1/enterprise/twins/experience/upload?${qs.toString()}`, {
+  const res = await apiFetch<{ id?: string; summary?: string; extracted?: { provider?: string; status?: string; pages?: { page: number; text: string }[] } }>(`/v1/enterprise/twins/experience/upload?${qs.toString()}`, {
     method: "POST",
     body: fd,
   });
-  return res.ok ? { ok: true, id: res.data.id } : { ok: false, error: res.error };
+  return res.ok ? { ok: true, ...res.data } : { ok: false, error: res.error };
 }
 
 export async function reviewExperience(
@@ -1062,22 +1073,22 @@ export async function fetchProcessTwin(): Promise<ProcessTwinData> {
     source: "LIVE",
     shifts: rawShifts.map((s) => ({
       id: String(s.id ?? ""),
-      name: String(s.name ?? "Shift"),
+      name: String(s.name ?? s.shift_name ?? "Shift"),
       window: String(s.window ?? `${s.start_time ?? "06:00"} – ${s.end_time ?? "14:00"}`),
       site: String(s.site ?? s.site_id ?? ""),
-      supervisor: String(s.supervisor ?? s.lead ?? "Unassigned"),
+      supervisor: String(s.supervisor ?? s.lead ?? s.lead_name ?? "Unassigned"),
       language: String(s.language ?? s.language_code ?? "en-IN"),
       headcount: Number(s.headcount ?? 0),
-      active: Boolean(s.active),
+      active: Boolean(s.active ?? s.is_current),
       linkedWorkflowIds: Array.isArray(s.linked_workflow_ids) ? (s.linked_workflow_ids as string[]) : [],
     })),
     orders: rawOrders.map((o) => ({
       id: String(o.order_no ?? o.id ?? ""),
       sku: String(o.sku ?? o.product_code ?? ""),
-      product: String(o.product ?? o.name ?? o.order_no ?? "Order"),
+      product: String(o.product ?? o.product_name ?? o.name ?? o.order_no ?? "Order"),
       line: String(o.line ?? o.line_id ?? ""),
       assetIds: Array.isArray(o.asset_ids) ? (o.asset_ids as string[]) : o.asset_id ? [String(o.asset_id)] : [],
-      quantity: Number(o.quantity ?? 0),
+      quantity: Number(o.quantity ?? o.target_qty ?? 0),
       completed: Number(o.completed ?? o.completed_qty ?? 0),
       due: String(o.due_date ?? o.due ?? ""),
       priority: (String(o.priority ?? "standard") as ProductionOrder["priority"]),

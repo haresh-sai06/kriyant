@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { Play, RotateCcw, Square, Zap } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { RotateCcw, Zap } from "lucide-react";
 import { INDUSTRIES, sendSimulatorControl, type FaultType, type IndustryId } from "@/lib/twinApi";
 import styles from "./twins.module.css";
 
@@ -22,24 +22,39 @@ const FAULTS: Array<{ id: FaultType; label: string }> = [
 
 export default function SimulatorPanel({ assetId, onFaultApplied, onIndustrySwitch }: SimulatorPanelProps) {
   const [industry, setIndustry] = useState<IndustryId>("automotive");
-  const [streaming, setStreaming] = useState(true);
+  const [streaming, setStreaming] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
-  const [statusMsg, setStatusMsg] = useState("Simulator ready · Modbus TCP :5020");
+  const [applied,setApplied]=useState("");
+  const [statusMsg, setStatusMsg] = useState("Checking simulator…");
+
+  useEffect(() => {
+    let active = true;
+    setApplied("");
+    setStreaming(null);
+    void sendSimulatorControl({ action: "status", assetId }).then(result => {
+      if (!active) return;
+      setStreaming(result.streaming ?? null);
+      setStatusMsg(result.ok ? "" : result.message);
+    });
+    return () => { active = false; };
+  }, [assetId]);
 
   const handleStream = async (start: boolean) => {
     setBusy(true);
-    const res = await sendSimulatorControl({ action: start ? "start" : "stop" });
-    setStreaming(start);
-    setStatusMsg(`${res.source}: ${start ? "Streaming live protocol frames" : "Stream paused"}`);
+    const res = await sendSimulatorControl({ action: start ? "start" : "stop", assetId });
+    if (res.ok) setStreaming(res.streaming ?? start);
+    setStatusMsg(res.ok ? (start ? "Streaming simulated readings" : "Stream paused") : res.message);
     setBusy(false);
   };
 
   const handleIndustry = async (next: IndustryId) => {
-    setIndustry(next);
     setBusy(true);
-    const res = await sendSimulatorControl({ action: "industry", industry: next });
+    const res = await sendSimulatorControl({ action: "industry", industry: next, assetId });
     setStatusMsg(`${res.source}: ${res.message}`);
-    onIndustrySwitch?.(next);
+    if (res.ok) {
+      setIndustry(next);
+      onIndustrySwitch?.(next);
+    }
     setBusy(false);
   };
 
@@ -51,7 +66,8 @@ export default function SimulatorPanel({ assetId, onFaultApplied, onIndustrySwit
       fault,
     });
     setStatusMsg(`${res.source}: ${res.message}`);
-    onFaultApplied?.(fault, res.message);
+    setApplied(res.ok?fault:"");
+    if (res.ok) onFaultApplied?.(fault, res.message);
     setBusy(false);
   };
 
@@ -59,7 +75,7 @@ export default function SimulatorPanel({ assetId, onFaultApplied, onIndustrySwit
     <div className={styles.simBar}>
       <div className={styles.row}>
         <span className={styles.badge}>
-          <span className={styles.badgeDot} /> SIMULATOR · {streaming ? "RUNNING" : "PAUSED"}
+          <span className={styles.badgeDot} /> SIMULATOR · {streaming === null ? "STATUS UNKNOWN" : streaming ? "RUNNING" : "PAUSED"}
         </span>
         <select
           className={styles.select}
@@ -67,6 +83,7 @@ export default function SimulatorPanel({ assetId, onFaultApplied, onIndustrySwit
           value={industry}
           onChange={(e) => handleIndustry(e.target.value as IndustryId)}
           aria-label="Simulator industry template"
+          disabled={busy || streaming === null}
         >
           {INDUSTRIES.map((ind) => (
             <option key={ind.id} value={ind.id}>
@@ -74,9 +91,10 @@ export default function SimulatorPanel({ assetId, onFaultApplied, onIndustrySwit
             </option>
           ))}
         </select>
-        <button type="button" className={`${styles.btn} ${styles.btnSm}`} disabled={busy} onClick={() => handleStream(!streaming)}>
-          {streaming ? <Square size={11} /> : <Play size={11} />}
-          {streaming ? "Stop Stream" : "Start Stream"}
+        <button type="button" className={styles.twinSwitch} disabled={busy || streaming === null}
+          role="switch" aria-checked={!!streaming} aria-label="Selected machine stream"
+          onClick={() => handleStream(!streaming)}>
+          <span aria-hidden="true"/>Stream · {streaming ? "On" : "Off"}
         </button>
       </div>
 
@@ -86,9 +104,9 @@ export default function SimulatorPanel({ assetId, onFaultApplied, onIndustrySwit
         </span>
         {FAULTS.map((f) => (
           <button
-            key={f.id}
+            key={f.id} data-fault={f.id} data-applied={!busy && applied===f.id}
             type="button"
-            disabled={busy}
+            disabled={busy || streaming !== true}
             className={`${styles.btn} ${styles.btnSm} ${f.id === "bearing_drift" || f.id === "thermal_runaway" ? styles.btnAccent : ""}`}
             onClick={() => handleFault(f.id)}
           >

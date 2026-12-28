@@ -12,7 +12,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
+from app.assistant_plan import AssistantPlan, AssistantRequest, plan_workspace_action
+from app.config import get_settings
 from app.database import get_db
+from app.document_ai import parse_pdf
+from app.enterprise.live import Feed
+from app.enterprise.model_lookup import resolve_cnc_model
+from app.dependencies import get_sarvam_client
+from app.sarvam_client import SarvamClient
 from app.enterprise.auth import (
     SAFETY_INVARIANTS,
     SAFETY_INVARIANT_DESCRIPTIONS,
@@ -68,6 +75,27 @@ from app.enterprise.sap_client import (
 from app.enterprise.seed import seed_org_governance
 
 router = APIRouter(prefix="/v1/enterprise", tags=["enterprise"])
+
+
+@router.post("/assistant/plan", response_model=AssistantPlan)
+def assistant_plan(
+    body: AssistantRequest,
+    ctx: EnterpriseContext = Depends(get_enterprise_context),
+    sarvam: SarvamClient = Depends(get_sarvam_client),
+) -> AssistantPlan:
+    if ctx.org_id and not ctx.has_permission("twins:read"):
+        raise HTTPException(403, "Your role cannot use the assistant.")
+    if not sarvam.settings.has_live_sarvam_key:
+        raise HTTPException(503, "The workspace assistant needs a live Sarvam API configuration.")
+    try:
+        plan = plan_workspace_action(body, sarvam)
+    except ValueError:
+        raise HTTPException(502, "Sarvam could not prepare a workspace action. Separate commands with semicolons.") from None
+    except httpx.HTTPError:
+        raise HTTPException(502, "Sarvam is unavailable. Try the example commands or retry later.") from None
+    if plan.action == "draft_lesson" and not ctx.has_permission("experience:write"):
+        raise HTTPException(403, "Your workspace role cannot save lessons through the assistant.")
+    return plan
 
 AGENT_SERVICE_URL = lambda: os.environ.get("AGENT_SERVICE_URL", "http://127.0.0.1:8020").rstrip("/")
 SIMULATOR_URL = lambda: os.environ.get("SIMULATOR_URL", "http://127.0.0.1:8030").rstrip("/")
@@ -1580,14 +1608,34 @@ def control_simulator(
     ctx: EnterpriseContext = Depends(get_enterprise_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
+    if not ctx.org_id or not ctx.has_permission("twins:read"):
+        raise HTTPException(403, "Workspace access is required.")
+    if body.action != "status" and not ctx.has_permission("simulator:control"):
+        raise HTTPException(403, "Your role cannot control the simulator.")
+    asset_id = body.asset_id
+    node_query = select(KGNode).where(
+        KGNode.id == asset_id, KGNode.org_id == ctx.org_id, KGNode.node_type == "asset",
+    )
+    node = db.scalar(node_query if body.action == "status" else node_query.with_for_update()) if asset_id else None
+    if node and (node.properties_json or {}).get("synthesized"):
+        feed = db.get(Feed, node.id)
+        if feed is None or feed.source == "twin_sim":
+            return control_twin_simulator(body, db, ctx, node, feed)
+    if body.action in {"inject", "clear"}:
+        feed = db.scalar(select(Feed).where(
+            Feed.org_id == ctx.org_id, Feed.asset == asset_id, Feed.source == "sim",
+        ))
+        if feed is None:
+            raise HTTPException(404, "Connect this machine to the simulator first.")
+        asset_id = feed.external
     base = SIMULATOR_URL()
     endpoint_map = {
-        "inject": ("POST", "/faults/inject", {"asset_id": body.asset_id, "fault_type": body.fault_type, **body.payload}),
-        "clear": ("POST", "/faults/clear", {"asset_id": body.asset_id, **body.payload}),
+        "inject": ("POST", "/faults/inject", {**body.payload, "asset_id": asset_id, "fault_type": body.fault_type}),
+        "clear": ("POST", "/faults/clear", {**body.payload, "asset_id": asset_id}),
         "switch_industry": ("POST", "/industry/switch", {"industry": body.industry or "automotive", **body.payload}),
         "start": ("POST", "/stream/start", body.payload),
         "stop": ("POST", "/stream/stop", body.payload),
-        "status": ("GET", "/machines", None),
+        "status": ("GET", "/health", None),
     }
     if body.action not in endpoint_map:
         raise HTTPException(status_code=422, detail=f"Unknown simulator action '{body.action}'.")
@@ -1595,6 +1643,7 @@ def control_simulator(
     try:
         with httpx.Client(timeout=2.5) as client:
             resp = client.request(method, f"{base}{path}", json=payload if method == "POST" else None)
+            resp.raise_for_status()
             data = resp.json() if "application/json" in resp.headers.get("content-type", "") else {"raw": resp.text}
             return {"live": True, "action": body.action, "status_code": resp.status_code, "data": data}
     except Exception as exc:
@@ -1607,6 +1656,39 @@ def control_simulator(
             "message": f"Machine simulator offline at {base}; command noted for local preview.",
             "error": str(exc),
         }
+
+
+def control_twin_simulator(body, db, ctx, node, feed):
+    simulation = dict(node.properties_json.get("simulation") or {})
+    action = body.action
+    if action == "status":
+        return {"live": True, "data": {"streaming": bool(simulation.get("running"))}}
+    if action not in {"start", "stop", "inject", "clear"}:
+        raise HTTPException(422, "This generated twin uses its own simulator profile.")
+    if action in {"inject", "clear"} and not simulation.get("running"):
+        raise HTTPException(409, "Start the simulator first.")
+    if action == "inject" and body.fault_type not in {
+        "bearing_drift", "thermal_runaway", "brief_spike", "sustained_breach", "sensor_gap",
+    }:
+        raise HTTPException(422, "Choose a supported simulator fault.")
+    if feed is None and action == "start":
+        connector = UniversalConnector(
+            id=new_id("conn"), org_id=ctx.org_id, name="Twin simulator",
+            endpoint="registry://twin_sim", mode="simulated", protocol="simulator",
+            read_only=True, asset_bindings_json=[node.id], polling_ms=2000,
+        )
+        db.add(connector)
+        db.flush()
+        db.add(Feed(asset=node.id, org_id=ctx.org_id, source="twin_sim", connector=connector.id, external=node.id))
+    simulation.update(
+        running=action != "stop",
+        fault=body.fault_type if action == "inject" else None,
+        changed_at=utcnow().timestamp(),
+    )
+    node.properties_json = {**node.properties_json, "simulation": simulation}
+    record_audit(db, ctx, ctx.org_id, f"simulator.{action}", "asset", node.id)
+    db.commit()
+    return {"live": True, "data": {"streaming": simulation["running"]}}
 
 
 # =====================================================================
@@ -1674,6 +1756,27 @@ def create_experience(
     return _serialize_doc(doc)
 
 
+class AssistantLessonIn(BaseModel):
+    title: str = Field(min_length=1, max_length=120, pattern=r"\S")
+    content: str = Field(min_length=1, max_length=1800, pattern=r"\S")
+    language_code: str = Field(default="en-IN", max_length=20)
+
+
+@router.post("/assistant/lessons", status_code=201)
+def save_assistant_lesson(
+    body: AssistantLessonIn,
+    ctx: EnterpriseContext = Depends(require_permission("experience:write")),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    if not ctx.org_id:
+        raise HTTPException(409, "Select a workspace before saving a lesson.")
+    return create_experience(
+        ExperienceCreateIn(**body.model_dump(), consent_granted=False),
+        ctx,
+        db,
+    )
+
+
 @router.post("/twins/experience/upload", status_code=201)
 async def upload_experience(
     file: UploadFile = File(...),
@@ -1682,25 +1785,39 @@ async def upload_experience(
     ctx: EnterpriseContext = Depends(get_enterprise_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    raw_bytes = await file.read()
-    text_content = raw_bytes.decode("utf-8", errors="ignore").strip() or f"Uploaded manual: {file.filename}"
-    extracted: dict[str, Any] = {
-        "filename": file.filename,
-        "fault_codes": [],
-        "repair_steps": [line.strip() for line in text_content.splitlines() if line.strip()][:5],
-        "spare_parts": [],
-        "safety_warnings": ["Apply LOTO before mechanical inspection."],
-    }
-    try:
-        async with httpx.AsyncClient(timeout=3.0) as client:
-            r = await client.post(
-                f"{AGENT_SERVICE_URL()}/ai/documents/extract",
-                json={"text": text_content[:8000], "title": file.filename or "manual", "language_code": language_code},
-            )
-            if r.status_code == 200:
-                extracted = {**extracted, **r.json()}
-    except Exception:
-        pass
+    if not ctx.has_permission("experience:write"):
+        raise HTTPException(403, "You do not have permission to upload experience documents.")
+    limit = 10 * 1024 * 1024
+    raw_bytes = await file.read(limit + 1)
+    if not raw_bytes:
+        raise HTTPException(422, "Choose a non-empty document.")
+    if len(raw_bytes) > limit:
+        raise HTTPException(413, "Choose a document under 10 MB.")
+    filename = file.filename or "manual"
+    if filename.lower().endswith(".pdf") or raw_bytes.startswith(b"%PDF"):
+        if not get_settings().has_live_sarvam_key:
+            raise HTTPException(503, "PDF import requires live Sarvam Document AI. You can upload a text file instead.")
+        try:
+            extracted = await parse_pdf(filename, raw_bytes, language_code)
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            raise HTTPException(502, "Document AI could not return readable PDF pages. Try a short PDF or upload text.") from None
+        text_content = "\n\n".join(f"[Page {page['page']}]\n{page['text']}" for page in extracted["pages"])
+    else:
+        text_content = raw_bytes.decode("utf-8", errors="replace").strip()
+        if not text_content:
+            raise HTTPException(422, "The document has no readable text.")
+        extracted = {"provider": "text_upload"}
+    if extracted["provider"] == "text_upload":
+        try:
+            async with httpx.AsyncClient(timeout=8) as client:
+                result = await client.post(
+                    f"{AGENT_SERVICE_URL()}/ai/documents/extract",
+                    json={"text": text_content[:8000], "filename": filename, "language_code": language_code},
+                )
+                result.raise_for_status()
+                extracted.update(result.json())
+        except (httpx.HTTPError, ValueError):
+            pass
     doc = ExperienceDocument(
         id=new_id("exp"),
         org_id=ctx.org_id,
@@ -1753,28 +1870,22 @@ def translate_experience(
     doc = db.scalar(select(ExperienceDocument).where(ExperienceDocument.org_id == ctx.org_id, ExperienceDocument.id == doc_id))
     if doc is None:
         raise HTTPException(status_code=404, detail="Experience document not found.")
-    translated = (doc.translations_json or {}).get(body.target_language)
+    target = "od-IN" if body.target_language == "or-IN" else body.target_language
+    source = "od-IN" if doc.language_code == "or-IN" else doc.language_code
+    text = doc.summary or doc.content
+    if source == target:
+        return {"id": doc.id, "target_language": body.target_language, "translated_text": text, "provider": "source"}
+    if (doc.extracted_json or {}).get("provider") == "sarvam_document_ai_live" and doc.status != "approved":
+        raise HTTPException(409, "Approve the imported source before translating it.")
+    translated = (doc.translations_json or {}).get(target)
     provider = "cache"
-    if not translated:
-        try:
-            with httpx.Client(timeout=3.0) as client:
-                r = client.post(
-                    f"{AGENT_SERVICE_URL()}/ai/translate",
-                    json={"text": doc.summary or doc.content, "source_language": doc.language_code, "target_language": body.target_language},
-                )
-                if r.status_code == 200:
-                    data = r.json()
-                    translated = data.get("translated_text") or data.get("text")
-                    provider = data.get("provider", "agent_service")
-        except Exception:
-            pass
-    if not translated:
-        translated = f"[{body.target_language}] {doc.summary or doc.content}"
-        provider = "local_fallback"
-    translations = dict(doc.translations_json or {})
-    translations[body.target_language] = translated
-    doc.translations_json = translations
-    db.commit()
+    if not translated or translated == f"[{target}] {text}":
+        translated = SarvamClient().translate_lesson(text, source, target)
+        if not translated:
+            raise HTTPException(503, "Sarvam Translate is unavailable for this language pair.")
+        provider = "sarvam_translate_live"
+        doc.translations_json = {**(doc.translations_json or {}), target: translated}
+        db.commit()
     return {"id": doc.id, "target_language": body.target_language, "translated_text": translated, "provider": provider}
 
 
@@ -2541,6 +2652,20 @@ async def synthesize_twin(
         raise HTTPException(status_code=422, detail="Provide a text description and/or an image to synthesize a 3D twin.")
     if len(body.description)>4000 or len(body.image_base64 or "")>5600000:
         raise HTTPException(413, "Use a shorter description or a photo under 4 MB.")
+    try:
+        reference = await resolve_cnc_model(body.description, body.image_base64)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    except (httpx.HTTPError, KeyError, IndexError, TypeError):
+        raise HTTPException(502, "Nameplate lookup failed. Enter the manufacturer and model as text.") from None
+    if reference:
+        result = _fallback_synthesize(body.model_copy(update={"description": "Haas VF-2 CNC mill"}))
+        machine = result["machines"][0]
+        machine["name"] = reference["model"]
+        machine["connector_hint"] = {"protocol": "unbound", "read_only": True}
+        machine["geometry_spec"]["reference"] = reference
+        result["provider"] = "manufacturer_reference"
+        return result
     try:
         async with httpx.AsyncClient(timeout=62.0) as client:
             resp = await client.post(

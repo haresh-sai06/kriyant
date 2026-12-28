@@ -1,4 +1,5 @@
 import logging
+import os
 from asyncio import to_thread
 from collections import deque
 from contextlib import asynccontextmanager
@@ -25,6 +26,7 @@ from app.v1.routes_incidents import router as v1_incidents_router
 from app.enterprise import enterprise_router
 from app.enterprise.production import router as production_router
 from app.enterprise.walkthrough import router as walkthrough_router
+from app.enterprise.demo_scenario import advance_scenarios, router as demo_scenario_router
 from app.enterprise.live import router as live_router, run_live
 from app.enterprise.seed import seed_enterprise_data
 from app.enterprise.terminal import router as enterprise_terminal_router
@@ -46,10 +48,20 @@ def run_operations(stop: Event):
         stop.wait(2)
 
 
+def demo_scenario_enabled():
+    default = "1" if os.getenv("RENDER_EXTERNAL_HOSTNAME") == "kriyant-dev-api.onrender.com" else "0"
+    return os.getenv("KRIYANT_DEMO_SCENARIO", default) == "1"
+
+def run_demo_scenarios(stop: Event):
+    while not stop.wait(2):
+        try:
+            advance_scenarios()
+        except Exception:
+            logging.exception("Demo scenario tick failed")
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    import os
-
     init_db()
     init_v1()
     with SessionLocal() as db:
@@ -61,6 +73,8 @@ async def lifespan(_app: FastAPI):
             bootstrap_accounts(db)
     stop = Event()
     loops = [run_live]
+    if demo_scenario_enabled():
+        loops.append(run_demo_scenarios)
     if get_settings().embedded_worker:
         loops.append(run_worker_loop)
     if get_settings().embedded_worker and auth.INTEGRATED:
@@ -93,7 +107,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-live_ai_paths = frozenset({"/api/voice/transcribe-audio", "/api/voice/speak", "/api/rules/draft", "/api/agent/instructions", "/api/handovers"})
+live_ai_paths = frozenset({
+    "/api/voice/transcribe-audio", "/api/voice/speak", "/api/rules/draft",
+    "/api/agent/instructions", "/api/handovers", "/v1/enterprise/assistant/plan",
+})
 live_ai_requests: deque[float] = deque()
 live_ai_lock = Lock()
 
@@ -148,6 +165,10 @@ register_v1(app)
 app.include_router(enterprise_router)
 app.include_router(walkthrough_router)
 app.include_router(production_router)
+if demo_scenario_enabled():
+    from app.enterprise.remote import router as remote_router
+    app.include_router(remote_router)
+    app.include_router(demo_scenario_router)
 app.include_router(live_router)
 app.include_router(enterprise_terminal_router)
 if not auth.LOCAL_OPEN:
