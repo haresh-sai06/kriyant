@@ -236,6 +236,14 @@ class Account(Base):
     password_hash: Mapped[str] = mapped_column(Text)
 
 
+class SignupChallenge(Base):
+    __tablename__ = "signup_challenges"
+
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), index=True)
+    expires: Mapped[int] = mapped_column(Integer, index=True)
+
+
 class LoginSession(Base):
     __tablename__ = "login_sessions"
 

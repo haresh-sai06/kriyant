@@ -7,7 +7,7 @@ from threading import Event, Lock, Thread
 from time import monotonic
 
 from app import auth, public_demo
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -117,19 +117,6 @@ live_ai_lock = Lock()
 
 @app.middleware("http")
 async def limit_live_ai_requests(request: Request, call_next):
-    if auth.PUBLIC_DEMO and request.cookies.get(auth.COOKIE) == auth.DEMO_TOKEN:
-        if request.method not in {"GET", "HEAD", "OPTIONS"} and request.url.path not in {
-            "/api/auth/login", "/api/auth/logout"
-        }:
-            return JSONResponse({"detail": "The public demo is read-only."}, status_code=403)
-        if request.method in {"GET", "HEAD"}:
-            token = public_demo.active.set(True)
-            try:
-                response = await call_next(request)
-                response.headers["Cache-Control"] = "private, no-store"
-                return response
-            finally:
-                public_demo.active.reset(token)
     path = request.url.path.rstrip("/")
     live_request = path in live_ai_paths or (path.startswith("/api/twins/") and path.endswith("/translate"))
     if request.method == "POST" and ((settings.has_live_sarvam_key and live_request)
@@ -143,6 +130,40 @@ async def limit_live_ai_requests(request: Request, call_next):
             if len(live_ai_requests) >= 60:
                 return JSONResponse({"detail": "The shared demo has reached its hourly voice and AI limit."}, status_code=429)
             live_ai_requests.append(now)
+    cookie = request.cookies.get(auth.COOKIE, "")
+    if auth.PUBLIC_DEMO and cookie.startswith("preview-") and path != "/api/auth/login":
+        if path == "/api/auth/logout" and request.method == "POST":
+            try:
+                auth.check_origin(request)
+            except HTTPException as exc:
+                return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+            public_demo.end_session(cookie)
+            response = JSONResponse({"signed_out": True})
+            response.delete_cookie(auth.COOKIE, path="/")
+            return response
+        allowed = {
+            "/v1/enterprise/assistant/plan", "/v1/enterprise/assistant/listen",
+            "/v1/enterprise/assistant/speak", "/v1/enterprise/simulator/control",
+            "/v1/enterprise/twins/synthesize", "/v1/enterprise/twins/materialize",
+            "/v1/enterprise/twins/experience", "/v1/enterprise/assistant/lessons",
+        }
+        if request.method not in {"GET", "HEAD", "OPTIONS"} and (
+            request.method != "POST" or request.url.path not in allowed
+        ):
+            return JSONResponse({"detail": "This action is unavailable in the demo sandbox."}, status_code=403)
+        from starlette.concurrency import run_in_threadpool
+        resources = await run_in_threadpool(public_demo.session_stores, cookie)
+        if resources is None:
+            return JSONResponse({"detail": "Demo session expired. Open a new sandbox."}, status_code=401)
+        token = public_demo.active.set(True)
+        sandbox_token = public_demo.sandbox.set(resources)
+        try:
+            response = await call_next(request)
+            response.headers["Cache-Control"] = "private, no-store"
+            return response
+        finally:
+            public_demo.sandbox.reset(sandbox_token)
+            public_demo.active.reset(token)
     return await call_next(request)
 
 async def handle_v1_error(request: Request, exc: V1Error):
