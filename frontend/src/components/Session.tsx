@@ -27,6 +27,7 @@ export function SessionGate({children}:{children:ReactNode}) {
 
 function AuthenticatedSession({children}:{children:ReactNode}) {
   const [canRegister,setCanRegister]=useState(false);
+  const [canDemo,setCanDemo]=useState(false);
   const [register,setRegister]=useState(false);
   const [user,setUser]=useState<User|null>(null);
   const [loading,setLoading]=useState(true);
@@ -42,6 +43,8 @@ function AuthenticatedSession({children}:{children:ReactNode}) {
     window.addEventListener("session-ended",expire);
     apiRequest<{registration:boolean}>("/api/auth/options")
       .then(o=>{if(mounted)setCanRegister(o.registration)}).catch(()=>{});
+    apiRequest<{public_demo:boolean}>("/api/health")
+      .then(h=>{if(mounted)setCanDemo(h.public_demo)}).catch(()=>{});
     apiRequest<User>("/api/auth/me").then(u=>{if(mounted){bindAccountSubject(u.subject);setUser(u)}})
       .catch(e=>{if(mounted && e.message!=="Sign in to continue.")setError("Unable to connect to the API.")})
       .finally(()=>{if(mounted)setLoading(false)});
@@ -59,6 +62,18 @@ function AuthenticatedSession({children}:{children:ReactNode}) {
       setUser(signed);
     }
     catch(e){setError(e instanceof Error ? e.message : "Sign-in failed.")}
+    finally {setPending(false)}
+  }
+
+  async function openDemo(){
+    setPending(true); setError("");
+    try {
+      const signed=await apiRequest<User>("/api/auth/login", {
+        method:"POST", body:JSON.stringify({email:"demo@kriyant.test",password:"Explore-Kriyant"}),
+      });
+      window.localStorage.removeItem("kriyant-active-org-id");
+      bindAccountSubject(signed.subject); setUser(signed);
+    } catch(e){setError(e instanceof Error ? e.message : "Demo sign-in failed.")}
     finally {setPending(false)}
   }
 
@@ -80,6 +95,9 @@ function AuthenticatedSession({children}:{children:ReactNode}) {
       <button type="submit" disabled={pending} className="solid">{pending?"Please wait…":register?"Create account":"Sign in"} <ArrowRight size={16}/></button>
       {canRegister&&<button className="kr-switch" type="button" disabled={pending} onClick={()=>{setError("");setRegister(!register);}}>
         {register?"Back to sign in":"Create an account"}
+      </button>}
+      {!register&&canDemo&&<button className="kr-switch" type="button" disabled={pending} onClick={openDemo}>
+        Explore read-only demo <ArrowRight size={16}/>
       </button>}
     </form>
   </main>;
