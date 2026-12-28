@@ -1,5 +1,7 @@
 "use client";
 
+import { DemoScenario } from "@/components/twins/DemoScenario";
+
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Activity, Cpu, Link2, Sparkles } from "lucide-react";
@@ -132,6 +134,7 @@ export default function MachineTwinPage() {
           </button>
         </div>
       </header>
+      <DemoScenario onLoad={() => void loadMachines()} />
 
       {errorMsg && (
         <div className={`${styles.notice} ${styles.mbMd}`}>
@@ -173,7 +176,7 @@ export default function MachineTwinPage() {
       ) : selected ? (
         <>
           <div className={styles.mbMd}>
-            <SimulatorPanel assetId={selected.id} onFaultApplied={handleFaultApplied} />
+            {!selected.id.startsWith("demo-cnc-") && <SimulatorPanel assetId={selected.id} onFaultApplied={handleFaultApplied} />}
           </div>
 
           <div className={styles.splitSide}>
