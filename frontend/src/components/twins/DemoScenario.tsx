@@ -66,13 +66,13 @@ export function DemoScenario({ onLoad }: { onLoad: () => void }) {
         </div>}
     </div>
     {scenario.loaded && <div className={styles.panelBody}>
-      <p>Demo CNC Mill · {scenario.asset_id} · {connected ? "Connected � simulated readings" : scenario.running ? "Waiting for fresh readings" : "Simulation paused"}</p>
+      <p>Demo CNC Mill Â |  {scenario.asset_id} Â |  {connected ? "Connected  |  simulated readings" : scenario.running ? "Waiting for fresh readings" : "Simulation paused"}</p>
       <div className={styles.row}>
         <Link href="/machine-twin">Machine Twin</Link>
         <Link href="/experience-twin">Bearing inspection SOP</Link>
         <Link href="/process-twin">Demo shifts & order</Link>
       </div>
-      <p>Order DEMO-CNC-01 · {scenario.incident_id ? `At risk · Incident ${scenario.incident_id}` : "Awaiting simulated incident"}</p>
+      <p>Order DEMO-CNC-01 Â |  {scenario.incident_id ? `At risk Â |  Incident ${scenario.incident_id}` : "Awaiting simulated incident"}</p>
     </div>}
     {message && <p role="alert" className={styles.panelBody}>{message}</p>}
   </section>;
