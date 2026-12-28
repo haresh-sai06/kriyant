@@ -119,7 +119,8 @@ live_ai_lock = Lock()
 async def limit_live_ai_requests(request: Request, call_next):
     path = request.url.path.rstrip("/")
     live_request = path in live_ai_paths or (path.startswith("/api/twins/") and path.endswith("/translate"))
-    if request.method == "POST" and ((settings.has_live_sarvam_key and live_request)
+    is_demo = request.cookies.get(auth.COOKIE, "").startswith("preview-")
+    if is_demo and request.method == "POST" and ((settings.has_live_sarvam_key and live_request)
                                      or path in {"/v1/enterprise/assistant/plan", "/v1/enterprise/assistant/listen", "/v1/enterprise/assistant/speak"}
                                      or (path.startswith("/v1/enterprise/twins/experience/") and path.endswith("/translate"))
                                      or path.startswith("/v1/enterprise/walkthrough/")):
@@ -155,6 +156,9 @@ async def limit_live_ai_requests(request: Request, call_next):
         resources = await run_in_threadpool(public_demo.session_stores, cookie)
         if resources is None:
             return JSONResponse({"detail": "Demo session expired. Open a new sandbox."}, status_code=401)
+        if request.method == "POST" and path == "/v1/enterprise/assistant/plan":
+            if not public_demo.take_assistant_turn(cookie):
+                return JSONResponse({"detail": "You have used today's five demo assistant requests."}, status_code=429)
         token = public_demo.active.set(True)
         sandbox_token = public_demo.sandbox.set(resources)
         try:

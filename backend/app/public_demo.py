@@ -16,6 +16,20 @@ _lock = Lock()
 _stores = None
 sandbox = ContextVar("demo_sandbox", default=None)
 _sessions = {}
+_turns = {}
+
+
+def take_assistant_turn(token):
+    from datetime import datetime, timezone
+
+    day = datetime.now(timezone.utc).date()
+    with _lock:
+        count = _turns.get(token, (day, 0))
+        used = count[1] if count[0] == day else 0
+        if used >= 5:
+            return False
+        _turns[token] = (day, used + 1)
+        return True
 
 
 def new_session():
@@ -24,6 +38,7 @@ def new_session():
         for key, (expires, resources) in list(_sessions.items()):
             if expires <= now:
                 del _sessions[key]
+                _turns.pop(key, None)
         if len(_sessions) >= 32:
             return None
         token = "preview-" + token_urlsafe(32)
@@ -46,6 +61,7 @@ def session_stores(token):
 def end_session(token):
     with _lock:
         _sessions.pop(token, None)
+        _turns.pop(token, None)
 
 
 def stores():
