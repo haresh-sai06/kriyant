@@ -13,6 +13,7 @@ import { OpsClientError, getOpsContext, listOpsConnections, mutateOpsConnection,
 import { SCENARIO_OPTIONS, industryLabel, needsResume, setupHref } from "@/lib/ops/onboard";
 import { opsGeneration, trackAbort } from "@/lib/ops/scope";
 import type { OpsConnection, OpsContext } from "@/lib/ops/types";
+import { SpatialSurfaceGate } from "@/components/spatial/SpatialSurfaceGate";
 
 export default function ConnectionsPage() {
   const { persona } = usePersona();
@@ -55,7 +56,8 @@ export default function ConnectionsPage() {
   }
 
   return (
-    <OpsChrome title="Connections" lede="Demo sources for this site and line. Simulation is the only selectable transport.">
+    <SpatialSurfaceGate surface="ops-connections">
+    <OpsChrome title="Connections" lede="Demo sources for this site and line. Simulation stays available. Gateway adapters appear only when a local fixture registry is configured.">
       <div className={styles.stack}>
         <div className={styles.row}>
           <Link className={styles.primary} href="/ops/onboard">Connect another source</Link>
@@ -81,7 +83,7 @@ export default function ConnectionsPage() {
             empty={<p className={styles.note}>No connections in this page.</p>}
             rowKey={(row) => row.connectionId}
             columns={[
-              { key: "name", header: "Name", cell: (row) => row.name },
+              { key: "name", header: "Name", cell: (row) => <Link href={`/ops/connections/${row.connectionId}`}>{row.name}</Link> },
               { key: "code", header: "Code", cell: (row) => <span className={styles.time}>{row.codePrefix ?? "pending"}</span> },
               { key: "industry", header: "Industry hint", cell: (row) => industryLabel(row.industryHint) },
               {
@@ -158,5 +160,6 @@ export default function ConnectionsPage() {
         )}
       </div>
     </OpsChrome>
+    </SpatialSurfaceGate>
   );
 }

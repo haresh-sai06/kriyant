@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>Kriyant · Remote</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:640px;background:#101315;color:#f6f7fa;font:16px/1.5 system-ui;height:100dvh;display:flex;flex-direction:column;padding:20px}
+header,form{display:flex;gap:10px;align-items:center;justify-content:space-between}main{flex:1;overflow:auto}p{white-space:pre-wrap;overflow-wrap:anywhere;background:#20272b;border-radius:14px;padding:14px}.mine{margin-left:12%;background:#143c37}
+small,a{color:#83dfc4}input,button{font:inherit;padding:12px;border-radius:10px;border:0}input{flex:1;min-width:0;background:#252a31;color:white}button{background:#abf5de}
+</style>
+<header><b>Kriyant / Remote</b><button id="stop">Disconnect</button></header>
+<small id="state">Connecting…</small><main aria-live="polite"></main>
+<form><input aria-label="Message" required maxlength="2500" placeholder="Open Machine Twin" autocomplete="off"><button disabled>Send</button></form>
+<script>
+const code=location.hash.slice(1);
+history.replaceState(null,"",location.pathname);
+const state=document.querySelector("small"),button=document.querySelector("form button"),input=document.querySelector("input"),thread=document.querySelector("main");
+function add(text,mine,href){
+ const row=document.createElement("p");row.textContent=text;
+ if(mine)row.className="mine";
+ if(href && new URL(href,location.origin).origin===location.origin){
+ const link=document.createElement("a");link.href=href;link.target="_blank";link.rel="noopener";link.textContent="View in Kriyant ↗";row.append(document.createElement("br"),link)}
+ thread.append(row);thread.scrollTop=thread.scrollHeight;
+}
+const ws=new WebSocket("wss://kriyant-api.onrender.com/v1/enterprise/remote/ws");
+ws.onopen=()=>ws.send(JSON.stringify({code}));
+ws.onmessage=e=>{const result=JSON.parse(e.data);
+ if(result.connected){state.textContent="Connected · Keep the desktop assistant open";button.disabled=false;add("Try “Open Process Twin” or “Turn on machine simulator”. Approvals appear on the desktop.");}
+ else add(result.text,false,result.href)};
+ws.onclose=()=>{state.textContent="Disconnected · Scan a new QR code on desktop";button.disabled=true};
+document.querySelector("#stop").onclick=()=>ws.close();
+document.querySelector("form").onsubmit=e=>{e.preventDefault();if(!input.value.trim()||ws.readyState!==1)return;ws.send(input.value);add(input.value,true);input.value=""};
+</script></html>

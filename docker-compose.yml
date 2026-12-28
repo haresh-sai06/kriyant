@@ -9,12 +9,15 @@ x-sarvam: &sarvam
   SARVAM_API_KEY: ${SARVAM_API_KEY:-your_sarvam_api_key_here}
 
 services:
+  # Default PostgreSQL 16 (vanilla compatible; TimescaleDB + pgvector optional via profile/image)
   postgres:
-    image: postgres:16-alpine
+    image: ${POSTGRES_IMAGE:-timescale/timescaledb-ha:pg16}
     environment:
       POSTGRES_USER: kriyant
       POSTGRES_PASSWORD: kriyant_dev_password
       POSTGRES_DB: kriyant
+    ports:
+      - "5433:5432"
     volumes:
       - kriyant_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -23,55 +26,58 @@ services:
       timeout: 5s
       retries: 10
 
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-kriyant}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-kriyant_minio_dev}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - kriyant_minio:/data
+
   api:
     <<: *backend
-    command: uvicorn app.services:gateway --host 0.0.0.0 --port 8000
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
     ports:
       - "8000:8000"
     environment:
       <<: [*database, *sarvam]
+      EXPERIENCE_LIVE_TRANSLATION: ${EXPERIENCE_LIVE_TRANSLATION:-false}
+      WALKTHROUGH_LIVE_AI: ${WALKTHROUGH_LIVE_AI:-false}
       CORS_ORIGINS: http://localhost:3000
-      AGENT_SERVICE_URL: http://agent:8000
-      MACHINE_SERVICE_URL: http://machine:8000
-      EXPERIENCE_SERVICE_URL: http://experience:8000
-      PROCESS_SERVICE_URL: http://process:8000
+      KRIYANT_WORKSTATION: "1"
+      KRIYANT_DEMO_SCENARIO: ${KRIYANT_DEMO_SCENARIO:-0}
+      MOCK_ERP_URL: http://mock-erp:8010
+      AGENT_SERVICE_URL: http://agent-service:8020
+      SIMULATOR_URL: http://machine-simulator:8030
+      EDGE_GATEWAY_URL: http://edge-gateway:8040
+      REDIS_URL: redis://redis:6379/0
+      MINIO_ENDPOINT: http://minio:9000
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
       interval: 5s
       timeout: 5s
       retries: 10
-
-  agent:
-    <<: *backend
-    command: uvicorn app.services:agent_service --host 0.0.0.0 --port 8000
-    environment:
-      <<: [*database, *sarvam]
-
-  machine:
-    <<: *backend
-    command: uvicorn app.services:machine_service --host 0.0.0.0 --port 8000
-
-  experience:
-    <<: *backend
-    command: uvicorn app.services:experience_service --host 0.0.0.0 --port 8000
-    environment:
-      <<: [*database, *sarvam]
-
-  process:
-    <<: *backend
-    command: uvicorn app.services:process_service --host 0.0.0.0 --port 8000
-    environment:
-      <<: [*database, *sarvam]
-
-  worker:
-    <<: *backend
-    command: python -m app.worker
-    depends_on:
-      api:
-        condition: service_healthy
 
   mock-erp:
     build:
@@ -85,6 +91,70 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  agent-service:
+    build:
+      context: ./agent_service
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8020:8020"
+    environment:
+      <<: *sarvam
+      CORE_API_URL: http://api:8000
+      REDIS_URL: redis://redis:6379/0
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8020/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  machine-simulator:
+    build:
+      context: .
+      dockerfile: machine_simulator/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8030:8030"
+      - "5020:5020"
+    environment:
+      MODBUS_HOST: 0.0.0.0
+      MODBUS_PORT: "5020"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8030/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  edge-gateway:
+    build:
+      context: .
+      dockerfile: edge_gateway/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "8040:8040"
+    environment:
+      CORE_API_URL: http://api:8000
+      SIMULATOR_URL: http://machine-simulator:8030
+      MODBUS_SIM_HOST: machine-simulator
+      MODBUS_SIM_PORT: "5020"
+    depends_on:
+      api:
+        condition: service_healthy
+      machine-simulator:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8040/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  worker:
+    <<: *backend
+    command: python -m app.worker
+    depends_on:
+      api:
+        condition: service_healthy
 
   runtime-worker:
     build:
@@ -111,14 +181,19 @@ services:
       start_period: 10s
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        INTERNAL_API_URL: http://api:8000
     ports:
       - "3000:3000"
     environment:
       NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
+      INTERNAL_API_URL: http://api:8000
     depends_on:
       api:
         condition: service_healthy
 
 volumes:
   kriyant_pgdata:
+  kriyant_minio:

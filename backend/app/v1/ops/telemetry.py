@@ -331,17 +331,20 @@ def series(
     for signal in signals:
         raw = _points(db, signal, start, end)
         shown = _bucket(raw, start, end, max(1, limit // max(1, len(signals))))
+        extensions = _extensions(db, principal.site_id, [point.id for point in shown])
         points = []
         previous: datetime | None = None
         for point in shown:
             observed = as_utc(point.observed_at)
             gap = previous is not None and (observed - previous).total_seconds() > signal.stale_after_s
+            extension = extensions.get(point.id)
             points.append(
                 {
                     "observedAt": _iso(observed),
                     "value": _decimal(point.value),
                     "quality": point.quality,
                     "gapBefore": gap,
+                    "mode": None if extension is None else extension.mode,
                 }
             )
             previous = observed

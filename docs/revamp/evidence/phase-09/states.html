@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Inspection fixture, IT host, empty signals, unknown shape</title>
+<style>
+  body { margin: 0; background: #F5F7F6; color: #10272A; font: 16px/1.45 "Noto Sans", system-ui, sans-serif; }
+  main { padding: 16px 24px 24px; display: grid; gap: 16px; max-width: 720px; }
+  section { display: grid; gap: 8px; padding: 8px; background: #fff; border: 1px solid #CCD0CE; }
+  h1, h2, p { margin: 0; }
+  h1 { font-size: 1.25rem; }
+  h2 { font-size: 1rem; }
+  .banner { color: #006E65; }
+  .muted { color: #535E65; }
+  .num { font-variant-numeric: tabular-nums; }
+  button:disabled { opacity: 0.55; }
+</style>
+</head>
+<body>
+<main>
+  <p class="banner">Fixture. Not the signed-in app. No request was sent. Writes: none.</p>
+  <h1>Illustration. This is a visualization, not a measured machine or a camera view.</h1>
+
+  <section aria-label="IT host">
+    <h2>Environment · Cluster · Host</h2>
+    <p>Industry on the session is IT. The asset name was not used.</p>
+    <p>Host Edge host. No rack position is stored.</p>
+    <p class="num">Processor: 12.5% · 2026-06-15T12:00:00.000Z</p>
+    <p class="muted">No rack or host group is in the metadata. Nothing is placed in a rack.</p>
+    <p><button type="button" disabled>Exploded</button> Exploded is not used for a host.</p>
+  </section>
+
+  <section aria-label="Empty signals">
+    <h2>Equipment</h2>
+    <p role="status">No signals are on this record.</p>
+    <p class="muted">Industry is not on this session. The asset name is not used.</p>
+  </section>
+
+  <section aria-label="Unknown geometry and WebGL">
+    <h2>WebGL unavailable</h2>
+    <p>WebGL is unavailable. The signal list stays in use.</p>
+    <p class="muted">A stored shape matches the schema only when it validates. An unconfirmed generated shape is not installed. No generated shape has been returned.</p>
+    <p class="muted">Image upload stays idle until a person continues. Opening this page did not choose a file.</p>
+  </section>
+</main>
+</body>
+</html>

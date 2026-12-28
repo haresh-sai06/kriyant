@@ -1,0 +1,4 @@
+# Isolated edge package. No third-party wheels.
+# Protocol fixtures use the Python standard library.
+# Gateway secret hashes are checked in the API process (argon2-cffi already installed there).
+# paho-mqtt, asyncua, and pymodbus are not dependencies of this package.

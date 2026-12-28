@@ -1,0 +1,116 @@
+{
+  "label": "Phase 09 fixture. Not a signed-in workspace. No request was sent.",
+  "visualization": "Illustration. This is a visualization, not a measured machine or a camera view.",
+  "poses": {
+    "step0": [
+      {
+        "id": "frame",
+        "local": [
+          0,
+          0,
+          0
+        ],
+        "world": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "id": "ram",
+        "local": [
+          0,
+          1.2,
+          0
+        ],
+        "world": [
+          0,
+          1.2,
+          0
+        ]
+      }
+    ],
+    "step10": [
+      {
+        "id": "frame",
+        "local": [
+          0,
+          0.4,
+          0
+        ],
+        "world": [
+          0,
+          0.4,
+          0
+        ]
+      },
+      {
+        "id": "ram",
+        "local": [
+          0,
+          2,
+          0
+        ],
+        "world": [
+          0,
+          2.4,
+          0
+        ]
+      }
+    ]
+  },
+  "flat": {
+    "stage": "flat",
+    "exploded": true,
+    "reason": "WebGL is unavailable. The signal list stays in use."
+  },
+  "it": {
+    "industry": "it",
+    "equipment": "Host",
+    "reading": "Utilization",
+    "stage": "list",
+    "exploded": false,
+    "hostPosition": null,
+    "copyClean": true,
+    "assetNameIgnored": true
+  },
+  "emptySignals": "No signals are on this record.",
+  "enterpriseIndustry": {
+    "industry": "manufacturing",
+    "source": "client-default"
+  },
+  "telemetry": [
+    {
+      "id": "cpu_percent",
+      "unit": null,
+      "observedAt": null,
+      "points": 0
+    }
+  ],
+  "gestures": {
+    "before": {
+      "synthesize": 0,
+      "upload": 0
+    },
+    "refused": false,
+    "after": {
+      "synthesize": 0,
+      "upload": 0
+    },
+    "uploadFromMount": "idle"
+  },
+  "candidate": {
+    "replaced": false,
+    "reason": "The returned shape does not match the schema. primitives is not a list. sensor_pins is not a list. bounding_box is not three finite numbers."
+  },
+  "writes": [],
+  "paths": {
+    "classicTwin": false,
+    "previewTwin": true,
+    "previewMachine": true,
+    "previewOpsList": false,
+    "previewOpsDetail": true,
+    "previewFactory": false,
+    "opsListSurface": null
+  }
+}

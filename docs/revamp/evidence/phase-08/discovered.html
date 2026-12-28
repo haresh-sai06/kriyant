@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Discovered equipment fixture</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0A1719; color: #F1F8F7; font: 16px/1.45 "Noto Sans", system-ui, sans-serif; }
+  main { padding: 24px; display: grid; gap: 8px; }
+  h1 { font-size: 1.5rem; margin: 8px 0; }
+  p, h2 { margin: 0; }
+  .banner { color: #63D7C6; font-size: 0.875rem; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: baseline; }
+  .kicker { letter-spacing: 0.04em; text-transform: uppercase; font-size: 0.75rem; color: #63D7C6; }
+  .yard { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .card { display: grid; gap: 8px; min-height: 140px; padding: 8px; border: 1px solid #24564f; background: #112528; }
+  svg { width: 100%; height: 72px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  caption { text-align: left; font-weight: 650; padding: 8px 0; }
+  th, td { text-align: left; vertical-align: top; padding: 8px; border-bottom: 1px solid #24564f; }
+  .toggle { display: none; }
+  @media (max-width: 767px) {
+    .yard { display: none; }
+    .toggle { display: inline-block; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <p class="banner">Fixture. Not the signed-in app. No request was sent.</p>
+  
+  <div class="bar"><p class="kicker">Enterprise live</p><p>North mill</p><p>Manufacturing</p></div>
+  <h1>Inspect what was found</h1>
+  <p>Check the source, sample time, tag, and unit. Then select equipment.</p>
+  <p class="toggle">Show shapes</p>
+  <ul class="yard">
+    <li class="card"><svg viewBox="0 0 120 72" aria-hidden="true"><path d="M20 28 60 12l40 16v28L60 68 20 52Z" fill="none" stroke="currentColor" stroke-width="2"/></svg><strong>Feeder</strong><span>Generic equipment. Illustrative geometry, not a surveyed machine.</span></li><li class="card"><svg viewBox="0 0 120 72" aria-hidden="true"><path d="M20 28 60 12l40 16v28L60 68 20 52Z" fill="none" stroke="currentColor" stroke-width="2"/></svg><strong>Conveyor</strong><span>Generic equipment. Illustrative geometry, not a surveyed machine.</span></li>
+  </ul>
+  <p>Unknown equipment uses a generic placeholder. A shape is not a running motor.</p>
+  <table><caption>Equipment</caption><thead><tr>
+    <th>Equipment</th><th>Source</th><th>Sample time</th><th>Tag</th><th>Unit</th><th>Reading</th><th>Configuration</th><th>Status</th>
+  </tr></thead><tbody><tr>
+    <td>Feeder</td>
+    <td>Mill feed</td>
+    <td>Sample time is not on this record.</td>
+    <td>rate</td>
+    <td>m/min</td>
+    <td>3 m/min</td>
+    <td>Sample time is not on this record.</td>
+    <td>Ready to connect</td>
+  </tr><tr>
+    <td>Conveyor</td>
+    <td>Mill feed</td>
+    <td>Sample time is not on this record.</td>
+    <td>speed</td>
+    <td>m/s</td>
+    <td>1.2 m/s</td>
+    <td>Sample time is not on this record.</td>
+    <td>Ready to connect</td>
+  </tr></tbody></table>
+  <h2>Supported phrases on other records</h2>
+  <table><caption>Equipment</caption><thead><tr>
+    <th>Equipment</th><th>Source</th><th>Sample time</th><th>Tag</th><th>Unit</th><th>Reading</th><th>Configuration</th><th>Status</th>
+  </tr></thead><tbody><tr>
+    <td>Unassigned</td>
+    <td>Mill feed</td>
+    <td>2026-06-15T12:00:00.000Z</td>
+    <td>vibration</td>
+    <td>mm/s</td>
+    <td>6.5 mm/s</td>
+    <td>Line is not on this record.</td>
+    <td>Needs mapping</td>
+  </tr><tr>
+    <td>Quiet feeder</td>
+    <td>Mill feed</td>
+    <td>2026-06-15T12:00:00.000Z</td>
+    <td>vibration</td>
+    <td>mm/s</td>
+    <td>6.5 mm/s</td>
+    <td>Nothing missing on this record.</td>
+    <td>No recent data</td>
+  </tr><tr>
+    <td>Hydraulic press</td>
+    <td>Mill feed</td>
+    <td>Sample time is not on this record.</td>
+    <td>vibration</td>
+    <td>mm/s</td>
+    <td>6.5 mm/s</td>
+    <td>Sample time is not on this record.</td>
+    <td>Ready to connect</td>
+  </tr></tbody></table>
+  <p>Connect bodies match: yes. A second submit of the same body posts: no.</p>
+
+</main>
+</body>
+</html>

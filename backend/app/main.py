@@ -1,4 +1,5 @@
 import logging
+import os
 from asyncio import to_thread
 from collections import deque
 from contextlib import asynccontextmanager
@@ -22,6 +23,13 @@ from app.v1.errors import V1Error, v1_error_response
 from app.v1.routes_access_shifts import router as v1_access_shifts_router
 from app.v1.routes_handovers import router as v1_handovers_router
 from app.v1.routes_incidents import router as v1_incidents_router
+from app.enterprise import enterprise_router
+from app.enterprise.production import router as production_router
+from app.enterprise.walkthrough import router as walkthrough_router
+from app.enterprise.demo_scenario import advance_scenarios, router as demo_scenario_router
+from app.enterprise.live import router as live_router, run_live
+from app.enterprise.seed import seed_enterprise_data
+from app.enterprise.terminal import router as enterprise_terminal_router
 from app.v1.store import init_v1
 from app.worker import run_worker_loop
 
@@ -40,20 +48,36 @@ def run_operations(stop: Event):
         stop.wait(2)
 
 
+def demo_scenario_enabled():
+    default = "1" if os.getenv("RENDER_EXTERNAL_HOSTNAME") == "kriyant-dev-api.onrender.com" else "0"
+    return os.getenv("KRIYANT_DEMO_SCENARIO", default) == "1"
+
+def run_demo_scenarios(stop: Event):
+    while not stop.wait(2):
+        try:
+            advance_scenarios()
+        except Exception:
+            logging.exception("Demo scenario tick failed")
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
     init_v1()
-    if not auth.LOCAL_OPEN:
-        with SessionLocal() as db:
-            seed_demo_data(db)
+    with SessionLocal() as db:
+        if os.environ.get("KRIYANT_SEED_DEMO") == "1":
+            seed_enterprise_data(db)
+        if not auth.LOCAL_OPEN:
+            if os.getenv('KRIYANT_WORKSTATION') != '1':
+                seed_demo_data(db)
             bootstrap_accounts(db)
-    if not get_settings().embedded_worker:
-        yield
-        return
     stop = Event()
-    loops = [run_worker_loop]
-    if auth.INTEGRATED:
+    loops = [run_live]
+    if demo_scenario_enabled():
+        loops.append(run_demo_scenarios)
+    if get_settings().embedded_worker:
+        loops.append(run_worker_loop)
+    if get_settings().embedded_worker and auth.INTEGRATED:
         from worker.excursion import _apply_sample
         from worker.outbox import process_available
         loops.append(run_operations)
@@ -83,7 +107,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-live_ai_paths = frozenset({"/api/voice/transcribe-audio", "/api/voice/speak", "/api/rules/draft", "/api/agent/instructions", "/api/handovers"})
+live_ai_paths = frozenset({
+    "/api/voice/transcribe-audio", "/api/voice/speak", "/api/rules/draft",
+    "/api/agent/instructions", "/api/handovers", "/v1/enterprise/assistant/plan",
+})
 live_ai_requests: deque[float] = deque()
 live_ai_lock = Lock()
 
@@ -105,7 +132,10 @@ async def limit_live_ai_requests(request: Request, call_next):
                 public_demo.active.reset(token)
     path = request.url.path.rstrip("/")
     live_request = path in live_ai_paths or (path.startswith("/api/twins/") and path.endswith("/translate"))
-    if settings.has_live_sarvam_key and request.method == "POST" and live_request:
+    if request.method == "POST" and ((settings.has_live_sarvam_key and live_request)
+                                     or path in {"/v1/enterprise/assistant/plan", "/v1/enterprise/assistant/listen", "/v1/enterprise/assistant/speak"}
+                                     or (path.startswith("/v1/enterprise/twins/experience/") and path.endswith("/translate"))
+                                     or path.startswith("/v1/enterprise/walkthrough/")):
         now = monotonic()
         with live_ai_lock:
             while live_ai_requests and now - live_ai_requests[0] >= 3600:
@@ -120,7 +150,7 @@ async def handle_v1_error(request: Request, exc: V1Error):
 
 
 async def handle_validation_error(request: Request, exc: RequestValidationError):
-    if request.url.path.startswith("/v1"):
+    if request.url.path.startswith("/v1") and not request.url.path.startswith("/v1/enterprise"):
         return v1_error_response(request, V1Error(422, "invalid", "Invalid fields."))
     return await request_validation_exception_handler(request, exc)
 
@@ -134,6 +164,15 @@ def register_v1(target: FastAPI):
 
 
 register_v1(app)
+app.include_router(enterprise_router)
+app.include_router(walkthrough_router)
+app.include_router(production_router)
+if demo_scenario_enabled():
+    from app.enterprise.remote import router as remote_router
+    app.include_router(remote_router)
+    app.include_router(demo_scenario_router)
+app.include_router(live_router)
+app.include_router(enterprise_terminal_router)
 if not auth.LOCAL_OPEN:
     app.include_router(auth.router)
 app.include_router(workspace.router)

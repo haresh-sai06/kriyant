@@ -226,6 +226,9 @@ def _write_heartbeat(path: str) -> None:
 
 
 def run_once(db: Session, worker_id: str = "ops-worker", **kwargs) -> int:
+    from app.v1.ops.diagnostics import record_heartbeat
+
+    record_heartbeat(db, worker_id=worker_id, kind="ops", now=utcnow())
     _write_heartbeat(os.environ.get(HEARTBEAT_ENV, "").strip())
     return process_available(db, worker_id, **kwargs)
 
@@ -279,7 +282,14 @@ def _load_simulator_handlers() -> None:
     register_handlers()
 
 
+def _load_advisory_handlers() -> None:
+    import worker.advisory as advisory
+
+    advisory.register_handlers()
+
+
 _load_simulator_handlers()
+_load_advisory_handlers()
 
 
 if __name__ == "__main__":

@@ -1,0 +1,31 @@
+{
+  "incidentId": "inc-fiction-0001",
+  "assetId": "cccccccc-cccc-4ccc-8ccc-cccccccc0001",
+  "assetCode": "M12",
+  "lineId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbb0001",
+  "signalId": "dddddddd-dddd-4ddd-8ddd-dddddddd0001",
+  "signalCode": "S12_VIB",
+  "metric": "vibration",
+  "unit": "mm/s",
+  "state": "open",
+  "openedAt": "2026-04-01T09:00:00Z",
+  "closedAt": null,
+  "ownerId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaa0003",
+  "ownerRole": "supervisor",
+  "sourceIds": {
+    "versionId": "14141414-1414-4141-8141-141414140001",
+    "queueId": "ffffffff-ffff-4fff-8fff-ffffffff0001"
+  },
+  "observed": [
+    {
+      "sampleId": "sample-fiction-1",
+      "observedAt": "2026-04-01T09:00:10Z",
+      "value": "8.1",
+      "quality": "good"
+    }
+  ],
+  "ticketStatus": "pending",
+  "omitted": ["findings", "lessonBody", "voiceRecording", "contact"],
+  "published": false,
+  "liveStudioBridgeConnected": false
+}

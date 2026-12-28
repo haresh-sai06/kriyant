@@ -5,7 +5,10 @@ import { AlertPlayback } from "./AlertPlayback";
 import { LANGUAGE_LABELS as languages } from "@/lib/languages";
 import { useAccount } from "./Session";
 import Link from "next/link";
-import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEnterprise } from "@/components/chrome/EnterpriseProvider";
+import { InspectionRegion } from "@/components/spatial/InspectionSlot";
+import { studioSignals } from "@/lib/spatial/inspect";
 import { apiRequest, ExperienceRecord, MonitoringRule, SensorReading, WorkspacePayload } from "@/lib/api";
 
 export type View = "overview" | "machine" | "experience" | "process" | "agent";
@@ -54,6 +57,7 @@ function LessonTranslation({ record, twinPath }: { record: ExperienceRecord; twi
 }
 
 export default function KriyantWorkspace({ view = "overview", factory=false }: { factory?:boolean; view?: View }) {
+  const { language: shellLanguage } = useEnterprise();
   const [data, setData] = useState<WorkspacePayload | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -120,6 +124,41 @@ export default function KriyantWorkspace({ view = "overview", factory=false }: {
   useEffect(()=>{setAudio("");setSpoken("")},[currentRule?.id,language,transcript]);
   const activeRule = data?.rules.find((item) => item.status === "active");
   const asset=assets.find(a=>a.id===data?.machine.id);
+  const studioPack = useMemo(() => studioSignals({
+    readings: data?.readings ?? [],
+    limits: data?.machine.approved_limits ?? {},
+  }), [data]);
+  const recordedIndustry = (asset?.industry ?? "").trim();
+  const studioInspectionInput = useMemo(() => {
+    if (!data || view !== "machine" || factory) return null;
+    return {
+      surface: "studio-machine" as const,
+      industry: recordedIndustry || null,
+      industrySource: recordedIndustry ? "asset-record" as const : "absent" as const,
+      assetName: data.machine.name,
+      language: shellLanguage,
+      labels: studioPack.labels,
+      lineId: data.machine.line || data.machine.id,
+      lineLabel: data.machine.line,
+      equipmentId: data.machine.id,
+      equipmentName: data.machine.name,
+      equipmentCode: data.machine.id,
+      signals: studioPack.signals,
+      bindings: [],
+      assembly: null,
+      geometry: null,
+      geometryReviewed: false,
+      archetype: null,
+      archetypeTrusted: false,
+      webgl: false,
+      groups: null,
+      window: null,
+      canUpload: false,
+      canSynthesize: false,
+      fetchMode: "LIVE" as const,
+      candidate: null,
+    };
+  }, [data, view, factory, recordedIndustry, shellLanguage, studioPack]);
   const signalKey=activeRule?.metric??Object.keys(data?.machine.approved_limits??{})[0];
   const signal=data?.machine.approved_limits[signalKey];
   const latest = data?.readings.filter((item) => item.metric === signalKey).at(-1);
@@ -261,7 +300,7 @@ export default function KriyantWorkspace({ view = "overview", factory=false }: {
 
         {factory && <><Fleet assets={assets}/><Factory data={data}/></>}
         {view === "machine" && !factory && <div className="split">
-          <section id="signal" tabIndex={-1} className="panel"><div className="panel-head"><div><h2>{data.machine.name}</h2><p>{data.machine.line} · {asset?.source}</p></div><span className="badge">{status}</span></div><div className="reading">{metric}<p className="muted">{latest ? `Last signal ${date(latest.recorded_at)} · ${stale ? "Stale" : "Fresh"} · ${latest.source}` : "Signal unavailable"}</p></div><Press high={!stale && !!latest && latest.value > limit}/>{data && <History data={data}/>}</section>
+          <section id="signal" tabIndex={-1} className="panel"><div className="panel-head"><div><h2>{data.machine.name}</h2><p>{data.machine.line} · {asset?.source}</p></div><span className="badge">{status}</span></div><div className="reading">{metric}<p className="muted">{latest ? `Last signal ${date(latest.recorded_at)} · ${stale ? "Stale" : "Fresh"} · ${latest.source}` : "Signal unavailable"}</p></div><InspectionRegion input={studioInspectionInput}><Press high={!stale && !!latest && latest.value > limit}/></InspectionRegion>{data && <History data={data}/>}</section>
           {asset?.source==="gateway" ? <section className="panel"><h2>Equipment feed</h2>
             <p>{asset.industry} · {asset.site} / {asset.line}</p>
             <p>ERP equipment ID · {asset.equipment_ref || "Unmapped"}</p>
