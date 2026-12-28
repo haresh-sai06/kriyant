@@ -30,8 +30,11 @@ function parseOne(text:string):Step[]|undefined {
   if(m)return [{action:m[1].toLowerCase(),target:m[2],value:m[3]}];
   m=match(/^(click|wait for) (.+)$/i);
   if(m)return [{action:m[1].toLowerCase()==="click"?"click":"wait",target:m[2]}];
-  m=match(/^browser (click|fill|wait for) (.+?)(?: with (.+))?$/i);
-  if(m)return [{action:"browser",target:m[1].toLowerCase()+"|"+m[2],value:m[3]}];
+  m=match(/^(?:list|show|inspect) (?:the )?(?:current )?(machines|orders|shifts|lessons|sops|incidents)$/i);
+  if(m){
+    const records:Record<string,string>={machines:"machine",orders:"process",shifts:"process",lessons:"experience",sops:"experience",incidents:"incidents"};
+    return [{action:"inspect",target:records[m[1].toLowerCase()]}];
+  }
   const target=text.toLowerCase().replace(/^(open|show|go to) (the )?(3d )?/,"").replace(/ twin$/,"");
   if(Object.hasOwn(routes,target))return [{action:"navigate",target}];
 }
@@ -54,12 +57,11 @@ export function validate(steps:Step[],phone:boolean){
       : action==="inspect"? ["machine","process","experience","incidents"].includes(target)
       : action==="simulate"? ["machine","process","experience"].includes(target)&&["on","off"].includes(value)
       : action==="stream"? ["on","off"].includes(value)
-      : action==="browser"? !phone && target.includes("|")
       : action==="generate"? value.trim()
       : ["click","wait"].includes(action)?target.trim()
       : ["fill","select"].includes(action)?target.trim()&&value.trim()
       : ["drift","forecast"].includes(action);
-    if(!ok)throw Error("Check step "+(i+1)+" ("+action+"). Onboarding and other browser tabs require desktop.");
+    if(!ok)throw Error("Check step "+(i+1)+" ("+action+"). Create workspaces from the desktop assistant.");
   }
 }
 

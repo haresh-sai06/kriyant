@@ -10,7 +10,6 @@ import { useEnterprise } from "./EnterpriseProvider";
 import {PhonePair} from "./PhonePair";
 import {onboard, pause, type Confirm} from "./visibleActions";
 import {routes, parseCommands, validate, perform, example, label, type Step} from "./workflow";
-import {browserAction} from "./browserAction";
 import styles from "./WorkspaceAssistant.module.css";
 
 type Plan = {
@@ -115,7 +114,7 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
     },{check});
     try {
       const direct=parseCommands(text);
-      if(!direct && /\bbrowser (click|fill|wait for)\b/i.test(text))throw Error("Use explicit browser steps separated by semicolons.");
+      if(!direct && /\bbrowser (click|fill|wait for)\b/i.test(text))throw Error("I can only control this Kriyant workspace.");
       const planRequest=()=>enterpriseFetch<Plan>("/v1/enterprise/assistant/plan",{
           orgId,method:"POST",signal:AbortSignal.any([AbortSignal.timeout(32000),controller.signal]),
           body:JSON.stringify({message:text,language})
@@ -167,9 +166,6 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
             await confirm("Read "+task.target+" records",false);
             const rows=await inspect(task.target as Plan["target"]);
             results.push(...(rows.length?rows:["No records found."]));
-          }else if(task.action==="browser"){
-            if(!direct||send)throw Error("Use an explicit desktop browser command.");
-            results.push(await browserAction(task,confirm));
           }else results.push(await perform(task,confirm,router.push,driftTimes));
           check();
           setIndex(i+1);
@@ -223,13 +219,9 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
       </select></label>
       <p>{mode==="every"?"Confirm each control and record lookup.":mode==="changes"?"Navigate and read automatically. Confirm changes and button clicks.":"Desktop and paired phone can act within your role without confirmation. No terminal access."}</p>
       {orgId&&<PhonePair key={orgId} orgId={orgId} run={run}/>}
-      <details><summary>Control another tab</summary>
-        <p>Unzip the <a href="/kriyant-browser.zip" download>dev extension</a>. In Chrome extensions enable Developer mode, choose Load unpacked and select its folder. Click its toolbar icon on a trusted HTTPS tab to connect for 10 minutes. Click again to disconnect.</p>
-        <p>Use “Browser fill Search with CNC; browser click Search; browser wait for Results”. Stay on the same site. Desktop only.</p>
-      </details>
       {!history.length && <div>
-        <p>Try “Click Add Lesson / SOP” or “Fill Title with Bearing check”. Never send passwords or keys.</p>
-        {(orgId?["Start all three simulators; open factory","Open the 3D factory","Turn on machine simulator","List the machines"]:[example,"Onboard Acme | Site A | Line 1","Onboard IT: Acme | Production | Cluster A"]).map(example =>
+        <p>Describe your goal in one message. I’ll show each step as I work. Never send passwords or keys.</p>
+        {(orgId?["Start all three simulators; open factory","List machines; list orders; list lessons","Turn on machine simulator","List the machines"]:[example,"Onboard Acme | Site A | Line 1","Onboard IT: Acme | Production | Cluster A"]).map(example =>
           <button className={styles.example} type="button" key={example} onClick={() => setMessage(example)}>{example}</button>
         )}
       </div>}
