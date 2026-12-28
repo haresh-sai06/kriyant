@@ -813,7 +813,7 @@
   background:radial-gradient(ellipse at 60% 70%,#124657,transparent 53%),linear-gradient(120deg,#081b2a,#0c2534);
   color:#f4ffff; padding:26px 28px; border:1px solid #244d5a; border-radius:16px; min-height:158px;
 }
-.page[data-studio] .kicker{color:#86e9da;font-size:11px;gap:12px}
+.page[data-studio] .header .kicker{color:#86e9da;font-size:11px;gap:12px}
 .page[data-studio] .header .subtitle{color:#bfd2de;max-width:400px;font-size:14px}
 .page[data-studio] .header .title{font-size:clamp(26px,2.6vw,38px);letter-spacing:-.04em}
 .page[data-studio] .header .badgeLive{color:#89f2db;background:#103b3e;border-color:#2f6968}
@@ -833,3 +833,18 @@
 .orderProgress{display:block;height:5px;width:100%;margin-top:6px;accent-color:#15998b}
 @media(max-width:1250px){.twinMark{display:none}}
 @media(max-width:700px){.page[data-studio]{padding:12px}.page[data-studio] .header{padding:18px}.browse{max-height:36vh}}
+
+.reviewBar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:12px 14px;border-bottom:1px solid var(--t-rule)}
+.reviewBar .input{flex:1 1 240px;max-width:410px}
+.reviewBar .select,.page[data-studio] .panelHead .select{width:auto;max-width:100%;border-radius:8px}
+.reviewBar small{font:12px var(--t-mono);color:var(--t-muted)}
+.commandEntry{display:flex;gap:12px;margin-top:14px}
+.commandEntry textarea{min-width:0;border-radius:9px}
+.page[data-studio] .header .segBar{border-radius:8px;background:var(--t-tile);color:var(--t-ink)}
+.page[data-studio] .header .segBtn{white-space:normal}
+.page[data-studio] .panelHead .row{min-width:0;flex-wrap:wrap}
+@media(max-width:740px){
+  .commandEntry{flex-direction:column}
+  .page[data-studio] .headerActions,.page[data-studio] .segBar{max-width:100%;flex-wrap:wrap}
+  .page[data-studio] .panelHead select{max-width:100%}
+}

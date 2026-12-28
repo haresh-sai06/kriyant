@@ -27,8 +27,10 @@ export default function ExperienceTwinPage() {
   const [statusFilter,setStatusFilter]=useState("");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState("");
+  const [page,setPage]=useState({id:"",index:0});
+  const [retry,setRetry]=useState(0);
   const [targetLang, setTargetLang] = useState("ta-IN");
-  const [translated, setTranslated] = useState<{ title?: string; summary?: string; steps?: string[]; provider?: string; error?: string } | null>(null);
+  const [translated, setTranslated] = useState<{ sections?:number; sourceText?:string; title?: string; summary?: string; steps?: string[]; provider?: string; error?: string } | null>(null);
   const [translating, setTranslating] = useState(false);
 
   const [showAdd, setShowAdd] = useState(false);
@@ -85,6 +87,7 @@ export default function ExperienceTwinPage() {
     () => filtered.find((r) => r.id === selectedId) ?? filtered[0] ?? null,
     [records, filtered, selectedId]
   );
+  const section=page.id===selected?.id?page.index:0;
   const awaitingSourceReview = selected?.extractionProvider === "sarvam_document_ai_live" && selected.status !== "approved";
 
   useEffect(() => {
@@ -94,14 +97,15 @@ export default function ExperienceTwinPage() {
       return;
     }
     let active = true;
+    setTranslated(null);
     setTranslating(true);
-    void translateExperience(selected.id, targetLang).then((out) => {
+    const timer=setTimeout(()=>void translateExperience(selected.id, targetLang, section).then((out) => {
       if (!active) return;
       setTranslated(out.ok ? out : { error: out.error });
       setTranslating(false);
-    });
-    return () => { active = false; };
-  }, [selected, targetLang, awaitingSourceReview]);
+    }),260);
+    return () => { active = false;clearTimeout(timer); };
+  }, [selected, targetLang, awaitingSourceReview,section,retry]);
 
   const handleUpload = async (file?: File) => {
     if (!file) return;
@@ -354,14 +358,19 @@ export default function ExperienceTwinPage() {
                     <Languages size={14} color="var(--t-accent)" />
                     <strong style={{ fontSize: 12 }}>Sarvam Translate Side-by-Side</strong>
                   </div>
-                  <select className={styles.select} style={{ width: 190, height: 30, padding: "0 8px" }} id="translate" value={targetLang} onChange={(e) => setTargetLang(e.target.value)}>
+                  <select className={styles.select} style={{ width: 190, height: 30, padding: "0 8px" }} id="translate" aria-label="Translation language" value={targetLang} onChange={(e) => setTargetLang(e.target.value)}>
                     {SUPPORTED_LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
                   </select>
                 </div>
                 <div className={styles.grid2}>
                   <div style={{ border: "1px solid var(--t-rule)", padding: 14, background: "var(--t-subtle)" }}>
+                    {(translated?.sections||1)>1&&<div className={styles.row}>
+                      <button className={styles.btn} disabled={!section} onClick={()=>setPage({id:selected.id,index:section-1})}>Previous</button>
+                      <span>{section+1} / {translated?.sections}</span>
+                      <button className={styles.btn} disabled={section+1>=(translated?.sections||1)} onClick={()=>setPage({id:selected.id,index:section+1})}>Next</button>
+                    </div>}
                     <div className={styles.label}>Source ({selected.language})</div>
-                    <p style={{ fontSize: 13, lineHeight: 1.5, margin: "0 0 8px", whiteSpace: "pre-wrap" }}>{selected.content || selected.summary}</p>
+                    <p style={{ fontSize: 13, lineHeight: 1.5, margin: "0 0 8px", whiteSpace: "pre-wrap" }}>{translated?.sourceText || selected.content || selected.summary}</p>
                   </div>
                   <div style={{ border: "1px solid var(--t-ink)", padding: 14, background: "var(--t-tile)" }}>
                     <div className={styles.label}>Translated ({targetLang})</div>
@@ -370,9 +379,10 @@ export default function ExperienceTwinPage() {
                     ) : translating ? (
                       <div className={styles.muted}>Translating…</div>
                     ) : translated?.error ? (
-                      <div className={styles.muted}>Translation unavailable: {translated.error}</div>
+                      <div className={styles.muted}>{translated.error} <button className={styles.btn} onClick={()=>setRetry(v=>v+1)}>Retry translation</button></div>
                     ) : (
                       <>
+                        <div className={styles.muted}>{translated?.provider==="source"?"Original language":translated?.provider==="cache"?"Saved translation":translated?.provider==="sarvam_translate_live"?"Sarvam · Live translation":""}</div>
                         {translated?.title && <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>{translated.title}</div>}
                         <p style={{ fontSize: 13, lineHeight: 1.55, margin: 0 }}>{translated?.summary || "—"}</p>
                       </>

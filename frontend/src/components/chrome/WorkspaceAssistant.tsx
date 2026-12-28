@@ -22,7 +22,7 @@ type Plan = {
   title: string;
   content: string;
 };
-type Entry = { message: string; reply: string; rows?: string[]; href?: string };
+type Entry = { phone?:boolean; message: string; reply: string; rows?: string[]; href?: string };
 
 async function inspect(target: Plan["target"]): Promise<string[]> {
   switch (target) {
@@ -67,12 +67,13 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
   const key="kriyant.assistant.v1."+scope;
   const voice=useAssistantVoice(scope,orgId,language);
   const [show,setShow]=useState(false);
+  const [remember,setRemember]=useState(true);
   const [memory,setMemory]=useState<{key:string;entries:Entry[]}>({key:"",entries:[]});
   const history=memory.key===key?memory.entries:[];
   const latest=history.at(-1);
   const [storageError,setStorageError]=useState(false);
   useEffect(()=>{
-    setShow(false);setMessage("");setStorageError(false);
+    setShow(false);setRemember(true);setMessage("");setStorageError(false);
     let entries:Entry[]=[];
     try{
       const saved=session?.user_id?JSON.parse(localStorage.getItem(key)||"[]"):[];
@@ -134,7 +135,7 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
     setBusy(true);
     setError("");
     if(!send)setMessage("");
-    const item:Entry={message:(send?"Phone · ":"")+text,reply:""};
+    const item:Entry={phone:!!send,message:(send?"Phone · ":"")+text,reply:""};
 
     const confirm:Confirm=Object.assign(async(label:string,change:boolean)=>{
       check();
@@ -153,7 +154,9 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
       if(!direct && /\bbrowser (click|fill|wait for)\b/i.test(text))throw Error("I can only control this Kriyant workspace.");
       const planRequest=()=>enterpriseFetch<Plan>("/v1/enterprise/assistant/plan",{
           orgId,method:"POST",signal:AbortSignal.any([AbortSignal.timeout(32000),controller.signal]),
-          body:JSON.stringify({message:text,language})
+          body:JSON.stringify({message:text,language,history:remember&&!send?
+            history.filter(e=>e.message&&e.reply&&!e.phone&&!e.message.startsWith("Phone · ")).slice(-6)
+              .map(e=>({question:e.message.slice(0,500),answer:narration(e).slice(0,1000)})):[]})
         });
       const plan:Plan=direct?{action:"workflow",steps:direct,target:"home",reply:"",title:"",content:""}:
         await planRequest().catch(error=>{
@@ -266,6 +269,8 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
         {voice.notice&&<small role="alert">{voice.notice}</small>}
       </div>
       <details className={styles.controls}><summary>Controls & pairing</summary>
+      <label><input type="checkbox" checked={remember} disabled={busy} onChange={e=>setRemember(e.target.checked)}/> Use recent conversation</label>
+      <p>Share the last six desktop exchanges with Sarvam for follow-ups. Clear history to forget them.</p>
       <label>Control mode <select disabled={busy||!!draft} value={mode} onChange={e=>setMode(e.target.value)}>
         <option value="every">Ask every time</option><option value="changes">Ask for approval</option><option value="full">Full access</option>
       </select></label>

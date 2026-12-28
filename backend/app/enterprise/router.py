@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import hashlib
 from datetime import datetime, timezone
 from typing import Any
 
@@ -242,7 +243,19 @@ class ExperienceReviewIn(BaseModel):
 
 
 class TranslateIn(BaseModel):
-    target_language: str = "ta-IN"
+    target_language: str = Field("ta-IN", pattern=r"^[a-z]{2}-IN$")
+    section: int | None = Field(None, ge=0)
+
+
+def translation_sections(text: str) -> list[str]:
+    sections = []
+    start = 0
+    while len(text) - start > 900:
+        cut = max(text.rfind(sep, start + 450, start + 900) for sep in (" ", "\n"))
+        end = cut + 1 if cut >= 0 else start + 900
+        sections.append(text[start:end])
+        start = end
+    return sections + [text[start:]]
 
 
 class ProcessCreateIn(BaseModel):
@@ -1882,21 +1895,34 @@ def translate_experience(
         raise HTTPException(status_code=404, detail="Experience document not found.")
     target = "od-IN" if body.target_language == "or-IN" else body.target_language
     source = "od-IN" if doc.language_code == "or-IN" else doc.language_code
-    text = doc.summary or doc.content
+    if not ctx.has_permission("experience:read"):
+        raise HTTPException(403, "Experience access required.")
+    sections = translation_sections(doc.content or doc.summary) if body.section is not None else [doc.summary or doc.content]
+    index = body.section or 0
+    if index >= len(sections):
+        raise HTTPException(422, "No such source section.")
+    text = sections[index]
+    result = {"id": doc.id, "target_language": body.target_language,
+              "source_text": text, "sections": len(sections)}
     if source == target:
-        return {"id": doc.id, "target_language": body.target_language, "translated_text": text, "provider": "source"}
+        return {**result, "translated_text": text, "provider": "source"}
     if (doc.extracted_json or {}).get("provider") == "sarvam_document_ai_live" and doc.status != "approved":
         raise HTTPException(409, "Approve the imported source before translating it.")
-    translated = (doc.translations_json or {}).get(target)
+    cache_key = target if body.section is None else "section:" + target + ":" + hashlib.sha256(
+        (source + text).encode()).hexdigest()
+    translated = (doc.translations_json or {}).get(cache_key)
     provider = "cache"
     if not translated or translated == f"[{target}] {text}":
-        translated = SarvamClient().translate_lesson(text, source, target)
+        settings = get_settings()
+        if not settings.has_live_sarvam_key and os.getenv("EXPERIENCE_LIVE_TRANSLATION", "").lower() in {"true", "1"}:
+            settings = settings.model_copy(update={"demo_mock_ai": False})
+        translated = SarvamClient(settings).translate_lesson(text, source, target)
         if not translated:
             raise HTTPException(503, "Sarvam Translate is unavailable for this language pair.")
         provider = "sarvam_translate_live"
-        doc.translations_json = {**(doc.translations_json or {}), target: translated}
+        doc.translations_json = {**(doc.translations_json or {}), cache_key: translated}
         db.commit()
-    return {"id": doc.id, "target_language": body.target_language, "translated_text": translated, "provider": provider}
+    return {**result, "translated_text": translated, "provider": provider}
 
 
 def _serialize_doc(d: ExperienceDocument) -> dict[str, Any]:
@@ -1909,7 +1935,7 @@ def _serialize_doc(d: ExperienceDocument) -> dict[str, Any]:
         "content": d.content,
         "summary": d.summary,
         "language_code": d.language_code,
-        "translations": d.translations_json,
+        "translations": {k:v for k,v in (d.translations_json or {}).items() if not k.startswith("section:")},
         "extracted": d.extracted_json,
         "tags": d.tags_json,
         "status": d.status,

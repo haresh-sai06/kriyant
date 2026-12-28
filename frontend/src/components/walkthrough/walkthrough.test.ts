@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {workspacePlant} from "./plant.ts";
 import {summarize} from "./monitor.js";
-import {answer} from "./voice.js";
+import {answer,operationFor} from "./voice.js";
 
 test("catalog match, separate lines, shared targets and no inferred edges",()=>{
  const nodes=["a","b","c","d"].map((id,i)=>({id,node_type:"asset",label:id,line_id:i<2?"x":"y",
@@ -68,4 +68,12 @@ test("only saved chains create transfer belts, independent of industry",()=>{
  assert.ok(plant.assets[0].x>plant.assets[3].x);
  edges[1].source="1";
  assert.equal(workspacePlant({nodes,edges}).straight,false);
+});
+
+test("follow-up preserves supply direction while explicit questions override it",()=>{
+ const previous=operationFor({operation:"inputs"},"Which machines does pump 8 supply?",null);
+ assert.equal(previous,"outputs");
+ assert.equal(operationFor({operation:"inputs"},"What about pump 11?",previous),"outputs");
+ assert.equal(operationFor({operation:"outputs"},"Who feeds pump 11?",previous),"inputs");
+ assert.equal(operationFor({operation:"forecast"},"What about the forecast for 11?",previous),"forecast");
 });

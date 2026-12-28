@@ -17,6 +17,7 @@ import {
 } from "@/lib/twinApi";
 import { IncidentSlot } from "@/components/spatial/IncidentSlot";
 import type { UnifiedIncidentRecord } from "@/lib/spatial/incidents";
+import {TwinMark} from "@/components/twins/TwinMark";
 import styles from "@/components/twins/twins.module.css";
 
 export default function OperationsPage() {
@@ -90,6 +91,10 @@ export default function OperationsPage() {
     setBriefBusy(false);
   };
 
+  const [search,setSearch]=useState("");
+  const [status,setStatus]=useState("");
+  const matches=incidents.filter(i=>(!status||i.status===status)&&
+    [i.id,i.assetId,i.title,i.triggerReason,i.sapNotificationId].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
   const openCount = incidents.filter((i) => i.status === "open").length;
   const ackCount = incidents.filter((i) => i.status === "acknowledged").length;
 
@@ -141,18 +146,17 @@ export default function OperationsPage() {
       scopeLabel={`Enterprise (${source})`}
       sourceHeading="Enterprise Incidents (/v1/enterprise/incidents)"
     >
-    <div className={styles.page}>
+    <div className={styles.page} data-studio="operations">
       <header className={styles.header}>
         <div>
           <div className={styles.kicker}>
             <span>INCIDENTS & SHIFT CONTINUITY</span>
             <span className={`${styles.badge} ${source === "LIVE" ? styles.badgeLive : styles.badgeCritical}`}>{source}</span>
           </div>
-          <h1 className={styles.title}>Operations Command & Shift Handover</h1>
-          <p className={styles.subtitle}>
-            Real incidents linked to SAP S/4HANA notifications and persisted multilingual shift handover briefs.
-          </p>
+          <h1 className={styles.title}>Incidents & handovers</h1>
+          <p className={styles.subtitle}>Triage incidents, check SAP notifications and brief the next shift.</p>
         </div>
+        <TwinMark surface="operations"/>
       </header>
 
       {notice && <div className={styles.notice} style={{ marginBottom: 14 }}><span>{notice}</span></div>}
@@ -169,9 +173,17 @@ export default function OperationsPage() {
           <h2 className={styles.panelTitle}><AlertTriangle size={13} /> Incident Command Center</h2>
           <span className={styles.badge}>SAP S/4HANA</span>
         </div>
+        <div className={styles.reviewBar}>
+          <input type="search" className={styles.input} value={search} onChange={e=>setSearch(e.target.value)} placeholder="Find incident, asset or SAP number" aria-label="Find incident, asset or SAP number"/>
+          <select className={styles.select} value={status} onChange={e=>setStatus(e.target.value)} aria-label="Filter by status">
+            <option value="">All statuses</option><option value="open">Open</option><option value="acknowledged">Acknowledged</option><option value="resolved">Resolved</option>
+          </select>
+          <small role="status">{matches.length} of {incidents.length}</small>
+          {(status||search)&&<button className={styles.btn} onClick={()=>{setSearch("");setStatus("")}}>Reset filters</button>}
+        </div>
         {!loading && incidents.length === 0 ? (
           <div className={styles.panelBody} style={{ padding: "28px 18px" }}>
-            <div className={styles.muted}>0 open incidents — plant operating cleanly with no active alerts.</div>
+            <div className={styles.muted}>No incidents recorded in this workspace.</div>
           </div>
         ) : (
           <div className={styles.tableWrap}>
@@ -180,7 +192,8 @@ export default function OperationsPage() {
                 <tr><th>Incident</th><th>Asset & Trigger</th><th>SAP Notification</th><th>Status</th><th>Lifecycle</th></tr>
               </thead>
               <tbody>
-                {incidents.map((inc) => (
+                {!matches.length&&!loading&&<tr><td colSpan={5}>No matching incidents.</td></tr>}
+                {matches.map((inc) => (
                   <tr key={inc.id}>
                     <td>
                       <strong className={styles.num}>{inc.id}</strong>

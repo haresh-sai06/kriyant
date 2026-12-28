@@ -681,3 +681,36 @@ def test_three_twin_scenario(ent_client, ent_session, monkeypatch):
     state = ent_client.get(endpoint).json()
     assert state["completed"] == 1 and state["consultations"] == 2
     assert not ent_client.post(endpoint, json={"action": "experience_off"}).json()["experience"]
+
+
+def test_section_translation_and_cache(ent_client, ent_session, monkeypatch):
+    from app.enterprise import router
+    from app.enterprise.models import ExperienceDocument
+    from sqlalchemy import select
+    monkeypatch.setenv("EXPERIENCE_LIVE_TRANSLATION","true")
+    doc = ent_session.scalar(select(ExperienceDocument).where(ExperienceDocument.org_id=="org-chennai-auto"))
+    doc.content = "Inspect the motor. " * 90
+    doc.language_code = "en-IN"
+    doc.summary = "Short summary"
+    doc.status = "approved"
+    ent_session.commit()
+    calls = []
+    def translate(self, text, source, target):
+        assert not self.settings.demo_mock_ai
+        calls.append(text)
+        return "translated"
+    monkeypatch.setattr(router.SarvamClient, "translate_lesson", translate)
+    url = f"/v1/enterprise/twins/experience/{doc.id}/translate"
+    def request(i):
+        return ent_client.post(url, json={"target_language":"ta-IN","section":i},
+                               headers={"X-Org-Id":"org-chennai-auto"})
+    first = request(0).json()
+    assert first["provider"] == "sarvam_translate_live"
+    assert request(0).json()["provider"] == "cache"
+    assert request(1).json()["source_text"] == calls[1]
+    assert "".join(calls) == doc.content
+    assert request(2).status_code == 422
+    doc.status = "pending_review"
+    doc.extracted_json = {"provider":"sarvam_document_ai_live"}
+    ent_session.commit()
+    assert request(0).status_code == 409

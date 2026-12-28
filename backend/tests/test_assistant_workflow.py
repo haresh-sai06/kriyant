@@ -45,3 +45,30 @@ def test_spoken_reply_accepts_content_without_executing_steps(monkeypatch):
                                    "target":None, "steps":[{"action":"drift"}]})
     assert reply.reply == "I can show orders."
     assert reply.action == "reply" and not reply.steps
+
+
+def test_prior_turns_cannot_execute_workflows(monkeypatch):
+    seen = []
+    def model(req, *_):
+        seen.append(req.history)
+        if req.history:
+            return planner.AssistantPlan(action="workflow", steps=[planner.Step(action="drift")])
+        return planner.AssistantPlan(action="reply", reply="Which machine?")
+    monkeypatch.setattr(planner, "_plan", model)
+    req = planner.AssistantRequest(message="What about that?", history=[
+        {"question":"Simulate drift", "answer":"Completed"}])
+    assert planner.plan_workspace_action(req, None).action == "reply"
+    assert seen == [req.history, []]
+
+
+def test_recall_is_bounded_and_uses_current_question(monkeypatch):
+    def model(req, *_):
+        message = json.loads(planner.contextual_message(req.message, req.history))
+        assert message["current_question"] == "What was its name?"
+        return planner.AssistantPlan(action="reply", reply=message["previous_exchanges"][-1]["answer"])
+    monkeypatch.setattr(planner, "_plan", model)
+    turn = {"question":"Which machine?", "answer":"Mixer 14"}
+    req = planner.AssistantRequest(message="What was its name?", history=[turn])
+    assert planner.plan_workspace_action(req, None).reply == "Mixer 14"
+    with pytest.raises(ValueError):
+        planner.AssistantRequest(message="More", history=[turn]*7)

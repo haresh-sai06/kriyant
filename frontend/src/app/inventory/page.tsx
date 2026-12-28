@@ -12,6 +12,7 @@ import {
   type DataSourceMode,
   type SparePartRecord,
 } from "@/lib/twinApi";
+import {TwinMark} from "@/components/twins/TwinMark";
 import styles from "@/components/twins/twins.module.css";
 import { WorkspaceSurfaceSlot } from "@/components/spatial/WorkspaceSurfaceSlot";
 import { normalizeInventoryOverview } from "@/lib/spatial/workspaceSurfaces";
@@ -88,6 +89,10 @@ export default function InventoryPage() {
     setBusyId(null);
   };
 
+  const [search,setSearch]=useState("");
+  const [status,setStatus]=useState("");
+  const matches=parts.filter(p=>(!status||(status==="short"?(p.status==="low"||p.status==="critical"):p.status===status))&&
+    [p.sku,p.name,p.category,p.sapMaterialId,...p.linkedAssetIds].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
   const lowCount = parts.filter((p) => p.status === "low" || p.status === "critical").length;
   const stockValue = parts.reduce((sum, p) => sum + p.inStock * p.unitCostInr, 0);
 
@@ -108,7 +113,7 @@ export default function InventoryPage() {
   );
 
   return (
-    <div className={styles.page}>
+    <div className={styles.page} data-studio="inventory">
       <WorkspaceSurfaceSlot
         surface="inventory"
         title="Spare Parts Inventory & Procurement"
@@ -121,16 +126,15 @@ export default function InventoryPage() {
             <span>SPARES & SAP S/4HANA STOCK</span>
             <span className={`${styles.badge} ${source === "LIVE" ? styles.badgeLive : styles.badgeCritical}`}>{source}</span>
           </div>
-          <h1 className={styles.title}>Spare Parts Inventory & Procurement</h1>
-          <p className={styles.subtitle}>
-            Track real warehouse spare parts linked to assets and check SAP S/4HANA stock via OData.
-          </p>
+          <h1 className={styles.title}>Spare parts</h1>
+          <p className={styles.subtitle}>Check stock against minimums and find parts linked to equipment.</p>
         </div>
         <div className={styles.headerActions}>
           <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => setShowAdd((v) => !v)}>
             <Plus size={13} /> Add Spare Part
           </button>
         </div>
+        <TwinMark surface="inventory"/>
       </header>
 
       {notice && (
@@ -173,6 +177,14 @@ export default function InventoryPage() {
           <h2 className={styles.panelTitle}>Spare Parts Matrix</h2>
           <span className={styles.badge}>SAP S/4HANA</span>
         </div>
+        <div className={styles.reviewBar}>
+          <input type="search" className={styles.input} value={search} onChange={e=>setSearch(e.target.value)} placeholder="Find part, SKU or machine" aria-label="Find part, SKU or machine"/>
+          <select className={styles.select} value={status} onChange={e=>setStatus(e.target.value)} aria-label="Filter by status">
+            <option value="">All statuses</option><option value="short">Low or critical</option><option value="critical">Critical</option><option value="low">Low</option>
+          </select>
+          <small role="status">{matches.length} of {parts.length}</small>
+          {(status||search)&&<button className={styles.btn} onClick={()=>{setSearch("");setStatus("")}}>Reset filters</button>}
+        </div>
         {!loading && parts.length === 0 ? (
           <div className={styles.panelBody} style={{ padding: "36px 18px", textAlign: "center" }}>
             <div className={styles.muted}>No spare parts registered yet. Click <strong>Add Spare Part</strong> to track warehouse inventory.</div>
@@ -184,7 +196,8 @@ export default function InventoryPage() {
                 <tr><th>SKU / Material</th><th>Category</th><th>Stock / Min</th><th>Linked Assets</th><th>Status</th><th>Actions</th></tr>
               </thead>
               <tbody>
-                {parts.map((p) => (
+                {!matches.length&&!loading&&<tr><td colSpan={6}>No matching parts.</td></tr>}
+                {matches.map((p) => (
                   <tr key={p.id}>
                     <td>
                       <div style={{ fontWeight: 600 }}>{p.name}</div>

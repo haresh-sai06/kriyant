@@ -20,6 +20,7 @@ import {
 } from "@/lib/twinApi";
 import { AutomationSlot } from "@/components/spatial/AutomationSlot";
 import { classifyExecutionEvidence, type AutomationRecord, type MonitoringState } from "@/lib/spatial/automation";
+import {TwinMark} from "@/components/twins/TwinMark";
 import styles from "@/components/twins/twins.module.css";
 
 export default function AgentStudioPage() {
@@ -149,17 +150,15 @@ export default function AgentStudioPage() {
       sourceHeading="Enterprise Workflows & Live Monitors"
       onOpenClassicGraph={(id) => setActiveId(id)}
     >
-    <div className={styles.page}>
+    <div className={styles.page} data-studio="agent-studio">
       <header className={styles.header}>
         <div>
           <div className={styles.kicker}>
-            <span>MULTILINGUAL AGENTIC AUTOMATION</span>
+            <span>WORKFLOW DESIGN</span>
             <span className={`${styles.badge} ${source === "LIVE" ? styles.badgeLive : styles.badgeCritical}`}>{source}</span>
           </div>
-          <h1 className={styles.title}>Agent Studio & Visual Workflow Designer</h1>
-          <p className={styles.subtitle}>
-            Compile natural-language instructions in 10 Indian languages + English into typed multi-agent DAGs, persist them to PostgreSQL/SQLite, replay in an isolated sandbox, and inspect live execution traces.
-          </p>
+          <h1 className={styles.title}>Automation studio</h1>
+          <p className={styles.subtitle}>Describe a workflow, review its steps and test it before activation.</p>
         </div>
         <div className={styles.headerActions}>
           <div className={styles.segBar}>
@@ -167,17 +166,18 @@ export default function AgentStudioPage() {
               <Workflow size={12} /> Workflow Designer
             </button>
             <button type="button" className={`${styles.segBtn} ${tab === "traces" ? styles.segBtnActive : ""}`} onClick={() => setTab("traces")}>
-              15-Agent Registry & Traces
+              Agents & traces
             </button>
           </div>
         </div>
+        <TwinMark surface="agent-studio"/>
       </header>
 
       {errorMsg && <div className={styles.notice} style={{ marginBottom: 14 }}><span>{errorMsg}</span></div>}
 
       <section className={styles.panel} style={{ marginBottom: 14 }}>
         <div className={styles.panelHead}>
-          <h2 className={styles.panelTitle}><Sparkles size={13} /> Voice / Text Command Studio (Saaras + Sarvam 105B)</h2>
+          <h2 className={styles.panelTitle}><Sparkles size={13} /> Describe the automation</h2>
           <div className={styles.row}>
             <select className={styles.select} style={{ width: 190, height: 28, padding: "0 8px" }} value={language} onChange={(e) => setLanguage(e.target.value)} aria-label="Voice command language">
               {SUPPORTED_LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
@@ -190,11 +190,18 @@ export default function AgentStudioPage() {
           </div>
         </div>
         <div className={styles.panelBody}>
-          <div className={styles.row} style={{ alignItems: "stretch", flexWrap: "nowrap" }}>
+          <div className={styles.reviewBar}>
+            <small>Start with an example</small>
+            {[["Maintenance","When vibration exceeds the approved limit for five minutes, check spare stock and draft a maintenance request."],
+              ["Shift briefing","Prepare a shift handover with open incidents and unresolved maintenance requests."],
+              ["Stock review","List spare parts below minimum stock and draft a replenishment request for review."]].map(([name,text])=>
+              <button type="button" key={name} className={styles.btn} disabled={compiling} onClick={()=>setPrompt(old=>old.trim()?old+"\n"+text:text)}>{name}</button>)}
+          </div>
+          <div className={styles.commandEntry}>
             <textarea
               className={styles.textarea}
               style={{ minHeight: 54, flex: 1 }}
-              value={prompt}
+              aria-label="Automation instruction" value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               placeholder='Describe an automation in Tamil, Tanglish, Hindi, or English (e.g. "If Press vibration stays above limit for 5 minutes, check spare stock and draft a SAP notification")'
             />

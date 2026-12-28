@@ -1,3 +1,16 @@
+// A short comparison inherits the last resolved operation, never a cached value.
+export function operationFor(plan,question,previous){
+ const q=question.toLowerCase().trim()
+ let op=plan.operation
+ if(/what (if|happens)|downstream|impact|affected/.test(q))op='impact'
+ else if(/(feeds|supplies|feed) (machine |pump |unit )?\d|receives? from|upstream|inputs?/.test(q))op='inputs'
+ else if(/outputs?|suppl(y|ies)|feeds?\??$/.test(q))op='outputs'
+ else if(/^(?:(?:what|how) about|and|same for) (?:the )?(?:[a-z-]+ ){0,3}#?\d+[?.!]*$/.test(q)
+   && !/signal|forecast|prediction|reading|line |inspect|summary/.test(q)
+   && ['inputs','outputs','impact','signals','forecast','summary'].includes(previous))op=previous
+ return op
+}
+
 // Sarvam chooses a read-only query. Only the current graph and selected feed supply facts.
 export function answer(plan,question,world){
  const {by,selected,assets,show,label,feed}=world
@@ -6,10 +19,7 @@ export function answer(plan,question,world){
  if(scenario&&(/explain|happen|failure|failed|stopped|why|impact|what.s wrong/.test(q)||['summary','warning'].includes(plan.operation)))return scenario
  if(/^(please )?(stop|start|reset|turn|switch|disable|enable|shut|open valve|close valve)\b/.test(q))
   return 'This viewer cannot control equipment.'
- let op=plan.operation
- if(/what (if|happens)|downstream|impact|affected/.test(q))op='impact'
- else if(/(feeds|supplies|feed) (machine |pump |unit )?\d|receives? from|upstream|inputs?/.test(q))op='inputs'
- else if(/outputs?|suppl(y|ies)|feeds?\??$/.test(q))op='outputs'
+ const op=operationFor(plan,question)
  const numbers=q.match(/\b\d+\b/g)||[]
  if(numbers.length>1)return 'Choose one machine index at a time.'
  const id=op==='line'?null:numbers.length?Number(numbers[0]):plan.number
@@ -45,6 +55,7 @@ export function answer(plan,question,world){
 }
 export function assistant(world){
  const {$,api,signal,selected,historyKey}=world
+ const inventory=world.assets.map(m=>m.assetId||m.id).join("|")
  let turns=[]
  try{
   const saved=historyKey&&JSON.parse(localStorage.getItem(historyKey)||'[]')
@@ -54,8 +65,8 @@ export function assistant(world){
   $('reply').textContent=turns.map(t=>t.question+'\n'+t.answer).join('\n\n')||'No conversations yet.'
   $('reply').scrollTop=$('reply').scrollHeight
  }
- function remember(question,answer){
-  turns=[...turns,{question,answer}].slice(-40)
+ function remember(question,answer,operation){
+  turns=[...turns,{question,answer,inventory,operation}].slice(-40)
   try{if(historyKey)localStorage.setItem(historyKey,JSON.stringify(turns))}catch{}
   render()
  }
@@ -114,12 +125,15 @@ export function assistant(world){
    }
    if(turn!==generation)return
    const text=kind==='brief'?'Give me the selected machine handover summary':$('question').value.trim()
-   const plan=await post('intent',{text})
+   const plan=await post('intent',{text,history:turns.filter(t=>(!t.inventory||t.inventory===inventory)&&t.question!=='Failure simulation').slice(-6)
+    .map(t=>({question:t.question.slice(0,500),answer:t.answer.slice(0,1000)}))})
    if(turn!==generation)return
    if(signal.aborted||selected()!==start)throw Error('Selection changed. Ask again.')
    if(kind==='brief')Object.assign(plan,{operation:'summary',number:null})
+   const prior=turns.at(-1)
+   plan.operation=operationFor(plan,text,prior?.inventory===inventory?prior.operation:null)
    last=answer(plan,text,world)
-   remember(text,last)
+   remember(text,last,plan.operation)
    $('question').value=''
    busy=false
    return await run('speak')

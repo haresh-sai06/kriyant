@@ -557,7 +557,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<ApiResult<
 
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), path.endsWith("/synthesize") ? 68000 : 8000);
+    const timer = setTimeout(() => controller.abort(), path.endsWith("/synthesize") ? 68000 : path.endsWith("/translate") ? 32000 : 8000);
     const res = await fetch(path, {
       ...init,
       headers,
@@ -1038,18 +1038,21 @@ export async function extractDocumentPreview(fileName: string, text: string): Pr
 
 export async function translateExperience(
   docId: string,
-  targetLanguage: string
-): Promise<{ ok: boolean; title?: string; summary?: string; steps?: string[]; provider?: string; error?: string }> {
+  targetLanguage: string,
+  section = 0
+): Promise<{ ok: boolean; sourceText?: string; sections?: number; title?: string; summary?: string; steps?: string[]; provider?: string; error?: string }> {
   const res = await apiFetch<Record<string, unknown>>(
     `/v1/enterprise/twins/experience/${encodeURIComponent(docId)}/translate`,
     {
       method: "POST",
-      body: JSON.stringify({ target_language: targetLanguage }),
+      body: JSON.stringify({ target_language: targetLanguage, section }),
     }
   );
   if (!res.ok) return { ok: false, error: res.error };
   return {
     ok: true,
+    sourceText: String(res.data.source_text ?? ""),
+    sections: Number(res.data.sections ?? 1),
     title: res.data.translated_title ? String(res.data.translated_title) : undefined,
     summary: String(res.data.translated_text ?? res.data.translation ?? ""),
     steps: Array.isArray(res.data.translated_steps) ? (res.data.translated_steps as string[]) : undefined,

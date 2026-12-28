@@ -18,12 +18,14 @@ import {
   type MachineAsset,
   type PredictionRecord,
 } from "@/lib/twinApi";
+import {TwinMark} from "@/components/twins/TwinMark";
 import styles from "@/components/twins/twins.module.css";
 import { ForecastSlot } from "@/components/spatial/ForecastSlot";
 import { buildEnterpriseForecastItem, groupForecastBoard } from "@/lib/spatial/forecast";
 
 export default function IntelligencePage() {
   const [machines, setMachines] = useState<MachineAsset[]>([]);
+  const [rank,setRank]=useState("default");
   const [predictions, setPredictions] = useState<PredictionRecord[]>([]);
   const [source, setSource] = useState<DataSourceMode>("LIVE");
   const [loading, setLoading] = useState(true);
@@ -65,6 +67,8 @@ export default function IntelligencePage() {
     return () => { active = false; };
   }, [selectedAssetId]);
 
+  const ranked=useMemo(()=>rank==="default"?predictions:[...predictions].sort((a,b)=>
+    rank==="drift"?b.driftScore-a.driftScore:rank==="health"?a.healthScore-b.healthScore:a.rulHours-b.rulHours),[rank,predictions]);
   const selectedPred = useMemo(
     () => predictions.find((p) => p.assetId === selectedAssetId) ?? predictions[0] ?? null,
     [predictions, selectedAssetId]
@@ -102,18 +106,17 @@ export default function IntelligencePage() {
   };
 
   return (
-    <div className={styles.page}>
+    <div className={styles.page} data-studio="intelligence">
       <header className={styles.header}>
         <div>
           <div className={styles.kicker}>
             <span>PREDICTIVE INTELLIGENCE & IMPACT</span>
             <span className={`${styles.badge} ${source === "LIVE" ? styles.badgeLive : styles.badgeCritical}`}>{source}</span>
           </div>
-          <h1 className={styles.title}>Intelligence, RUL & What-If Simulator</h1>
-          <p className={styles.subtitle}>
-            Real predictive RUL rankings, Knowledge Graph blast-radius simulation, and live Industry Adaptation Agent proposals.
-          </p>
+          <h1 className={styles.title}>Predictive maintenance</h1>
+          <p className={styles.subtitle}>Compare forecasts and trace the impact of a machine stopping.</p>
         </div>
+        <TwinMark surface="intelligence"/>
       </header>
 
       {!loading && machines.length === 0 ? (
@@ -131,7 +134,7 @@ export default function IntelligencePage() {
         <>
           <section className={styles.panel} style={{ marginBottom: 14, borderColor: "var(--t-ink)" }}>
             <div className={styles.panelHead}>
-              <h2 id="blast-radius" className={styles.panelTitle}><Radar size={13} /> Interactive What-If Failure Blast-Radius Simulator</h2>
+              <h2 id="blast-radius" className={styles.panelTitle}><Radar size={13} /> Simulate a machine stop</h2>
               <div className={styles.row}>
                 <select className={styles.select} style={{ width: 250, height: 28, padding: "0 8px" }} value={selectedAssetId} onChange={(e) => setSelectedAssetId(e.target.value)} aria-label="Select machine for blast-radius simulation">
                   {machines.map((m) => <option key={m.id} value={m.id}>{m.id} · {m.name}</option>)}
@@ -177,7 +180,11 @@ export default function IntelligencePage() {
           <div className={styles.splitMain} style={{ marginBottom: 14 }}>
             <div className={styles.panel}>
               <div className={styles.panelHead}>
-                <h2 id="drift" className={styles.panelTitle}><TrendingDown size={13} /> Predictive Maintenance RUL Rankings</h2>
+                <h2 id="drift" className={styles.panelTitle}><TrendingDown size={13} /> Maintenance forecasts</h2>
+                <select className={styles.select} value={rank} onChange={e=>setRank(e.target.value)} aria-label="Sort forecasts">
+                  <option value="default">Default order</option><option value="life">Shortest life first</option>
+                  <option value="health">Lowest health first</option><option value="drift">Highest drift first</option>
+                </select>
                 <span className={styles.badge}>{predictions.length} FORECASTS</span>
               </div>
               {predictions.length === 0 ? (
@@ -187,11 +194,11 @@ export default function IntelligencePage() {
                   <table className={styles.table}>
                     <thead><tr><th>Asset</th><th>Signal</th><th>Health</th><th>RUL (CI)</th><th>Drift</th><th>SAP Draft</th></tr></thead>
                     <tbody>
-                      {predictions.map((p, idx) => (
+                      {ranked.map((p, idx) => (
                         <tr key={`${p.assetId}-${p.primarySignal}-${idx}`} onClick={() => setSelectedAssetId(p.assetId)} style={{ cursor: "pointer" }} className={p.assetId === selectedAssetId ? styles.rowSelected : undefined}>
                           <td><strong className={styles.num}>{p.assetId}</strong></td>
                           <td className={styles.num}>{p.primarySignal}</td>
-                          <td className={styles.num}>{p.healthScore}%</td>
+                          <td className={styles.num}>{p.healthScore}%<progress className={styles.orderProgress} aria-label="Machine health" max={100} value={p.healthScore}/></td>
                           <td className={styles.num}>{p.rulHours}h <span className={styles.muted}>[{p.rulLowHours}–{p.rulHighHours}]</span></td>
                           <td className={styles.num}>{p.driftScore.toFixed(2)}</td>
                           <td>{p.sapDraftId ? <span className={`${styles.badge} ${styles.badgeAccent}`}>{p.sapDraftId}</span> : "—"}</td>

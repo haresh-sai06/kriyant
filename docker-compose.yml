@@ -57,6 +57,7 @@ services:
       - "8000:8000"
     environment:
       <<: [*database, *sarvam]
+      EXPERIENCE_LIVE_TRANSLATION: ${EXPERIENCE_LIVE_TRANSLATION:-false}
       WALKTHROUGH_LIVE_AI: ${WALKTHROUGH_LIVE_AI:-false}
       CORS_ORIGINS: http://localhost:3000
       KRIYANT_WORKSTATION: "1"
