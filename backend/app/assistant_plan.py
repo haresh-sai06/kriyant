@@ -94,6 +94,9 @@ def _plan(request: AssistantRequest, sarvam: SarvamClient, prompt: str) -> Assis
         if not isinstance(content, str):
             raise TypeError("Expected a text response")
         payload = _extract_json_object(content)
+        if isinstance(payload, dict) and payload.get("action") == "reply":
+            # Conversational replies cannot carry actions, targets or executable steps.
+            payload = {"action": "reply", "reply": payload.get("reply") or payload.get("content") or ""}
         if payload and payload.get("action") == "workflow":
             # A workflow has no top-level destination. Sarvam may emit null placeholders.
             payload = {"action": "workflow", "steps": [

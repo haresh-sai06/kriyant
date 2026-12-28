@@ -41,7 +41,7 @@ nav{padding:8px 18px}nav button,nav select{font-size:13px}
 .tag[data-state=failed],#badge[data-state=failed]{background:#561e24;border:1px solid #fa6655;color:#ffd5c9}
 .tag[data-state=blocked],#badge[data-state=blocked]{background:#452e15;border:1px solid #f9b553;color:#ffdda3}
 .tag[data-state=risk],#badge[data-state=risk]{background:#372951;color:#eedcff}
-#reply{scrollbar-width:thin}
+#reply{scrollbar-width:thin}#history summary{cursor:pointer;color:#87ede0;padding:6px 0}
 @media(max-width:1060px){nav{gap:4px}nav button,nav select{padding:6px;font-size:12px}}
 </style><link rel="icon" href="data:,">
 <header><small id="source">Factory walkthrough</small><button id="routing" hidden>Hide example route</button><form class="row"><input id="find" placeholder="Machine 1–100" type="number" min="1" max="100" required><button>Locate</button></form></header>
@@ -49,8 +49,8 @@ nav{padding:8px 18px}nav button,nav select{font-size:13px}
 <main><div id="view"><canvas></canvas><div id="scenario" hidden role="status"></div><section id="inspect" hidden><canvas id="object"></canvas><canvas id="bloom"></canvas>
 <div id="hud"><div><small id="meta"></small><h2 id="title"></h2><span id="condition"></span></div><button id="leave">← Return to plant　 Esc</button></div>
 <div id="tools"><small id="phase"></small><button id="surface">Surface</button><input type="range" min="0" max="100" id="sweep" aria-label="Hologram reveal"><button id="xray">Hologram</button><button id="replay">↻ Replay scan</button></div></section><div id="badge"></div><div id="legend">◆ Amber · selection or warning　 /　 Cyan · downstream path　 /　 Dashed · transfer</div></div>
-<aside><div id="information"><div id="impact" hidden></div><div id="identity"></div><section id="readings"></section><div id="detail">Preparing scene…</div></div><div id="agent"><small>Sarvam　 /　 Voice assistant</small><p id="reply">Ask about the selection, a line or a transfer.</p>
+<aside><div id="information"><div id="impact" hidden></div><div id="identity"></div><section id="readings"></section><div id="detail">Preparing scene…</div></div><div id="agent"><small>Sarvam　 /　 Voice assistant</small><details id="history"><summary>History</summary><p id="reply"></p><button id="forget">Clear history</button></details>
 <form class="row" id="ask"><button type="button" id="mic" aria-label="Start or stop voice input" title="Click to start or stop recording"><span></span></button><input id="question" maxlength="250" placeholder="What feeds this machine?" required><button>Ask</button></form>
-<div class="row"><select id="lang" aria-label="Language"><option value="en-IN">English</option><option value="ta-IN">தமிழ்</option><option value="hi-IN">हिन्दी</option></select><button id="speak">Read aloud</button><button id="brief">Handover</button></div><p id="status" role="status"></p></div></aside></main>
+<div class="row"><select id="lang" aria-label="Language"><option value="en-IN">English</option><option value="ta-IN">தமிழ்</option><option value="hi-IN">हिन्दी</option></select><button id="speak">Replay</button><button id="brief">Handover</button></div><p id="status" role="status"></p></div></aside></main>
 <footer><span id="guide"></span><span></span></footer>
 <script></script></html>

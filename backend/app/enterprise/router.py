@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
+from app.enterprise.walkthrough import listen, speak, voice_client
 from app.assistant_plan import AssistantPlan, AssistantRequest, plan_workspace_action
 from app.config import get_settings
 from app.database import get_db
@@ -77,16 +78,25 @@ from app.enterprise.seed import seed_org_governance
 router = APIRouter(prefix="/v1/enterprise", tags=["enterprise"])
 
 
+def assistant_access(ctx: EnterpriseContext = Depends(get_enterprise_context)):
+    if ctx.org_id and not ctx.has_permission("twins:read"):
+        raise HTTPException(403, "Your role cannot use the assistant.")
+    return ctx
+
+
+# Speech also works during authenticated onboarding before a workspace exists.
+router.add_api_route("/assistant/listen", listen, methods=["POST"], dependencies=[Depends(assistant_access)])
+router.add_api_route("/assistant/speak", speak, methods=["POST"], dependencies=[Depends(assistant_access)])
+
+
 @router.post("/assistant/plan", response_model=AssistantPlan)
 def assistant_plan(
     body: AssistantRequest,
-    ctx: EnterpriseContext = Depends(get_enterprise_context),
+    ctx: EnterpriseContext = Depends(assistant_access),
     sarvam: SarvamClient = Depends(get_sarvam_client),
 ) -> AssistantPlan:
-    if ctx.org_id and not ctx.has_permission("twins:read"):
-        raise HTTPException(403, "Your role cannot use the assistant.")
     if not sarvam.settings.has_live_sarvam_key:
-        raise HTTPException(503, "The workspace assistant needs a live Sarvam API configuration.")
+        sarvam = voice_client()
     try:
         plan = plan_workspace_action(body, sarvam)
     except ValueError:

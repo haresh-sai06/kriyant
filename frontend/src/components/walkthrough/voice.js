@@ -44,8 +44,29 @@ export function answer(plan,question,world){
  return prefix+(visited.size-1)+' downstream machines. '+(other.length?'Other inputs at '+list(other)+'. ':'')+'Connectivity alone cannot confirm a shutdown.'
 }
 export function assistant(world){
- const {$,api,signal,selected}=world
+ const {$,api,signal,selected,historyKey}=world
+ let turns=[]
+ try{
+  const saved=historyKey&&JSON.parse(localStorage.getItem(historyKey)||'[]')
+  if(Array.isArray(saved))turns=saved.filter(t=>typeof t?.question==='string'&&typeof t.answer==='string').slice(-40)
+ }catch{}
+ function render(){
+  $('reply').textContent=turns.map(t=>t.question+'\n'+t.answer).join('\n\n')||'No conversations yet.'
+  $('reply').scrollTop=$('reply').scrollHeight
+ }
+ function remember(question,answer){
+  turns=[...turns,{question,answer}].slice(-40)
+  try{if(historyKey)localStorage.setItem(historyKey,JSON.stringify(turns))}catch{}
+  render()
+ }
+ render()
+ $('history').ontoggle=render
+ $('forget').onclick=()=>{
+  turns=[];last=null;player?.pause();glow(false);render()
+  try{if(historyKey)localStorage.removeItem(historyKey)}catch{}
+ }
  let generation=0,busy=false,rec,timer,player,last,stream,frame,audioContext
+ last=turns.at(-1)?.answer
  function stopMeter(){
   cancelAnimationFrame(frame)
   audioContext?.close().catch(()=>{});audioContext=null
@@ -77,7 +98,7 @@ export function assistant(world){
  async function run(kind,clip){
   if(busy||signal.aborted)return
   const turn=generation,start=selected(),lang=$('lang').value
-  busy=true;glow(true);status('Contacting Sarvam…')
+  player?.pause();busy=true;glow(true);status('Contacting Sarvam…')
   try{
    if(kind==='speak'){
     if(!last)throw Error('Ask a question first.')
@@ -98,7 +119,10 @@ export function assistant(world){
    if(signal.aborted||selected()!==start)throw Error('Selection changed. Ask again.')
    if(kind==='brief')Object.assign(plan,{operation:'summary',number:null})
    last=answer(plan,text,world)
-   $('reply').textContent=last;status('Sarvam 105B · Read-only')
+   remember(text,last)
+   $('question').value=''
+   busy=false
+   return await run('speak')
   }catch(e){if(turn===generation)status(e.message||'Sarvam unavailable. Try again.')}
   finally{if(turn===generation){busy=false;glow(!!player&&!player.paused)}}
  }
@@ -129,12 +153,12 @@ export function assistant(world){
   if(rec?.state==='recording'){
    clearTimeout(timer);rec.onstop=null;rec.stop();stopMeter();stream.getTracks().forEach(t=>t.stop())
   }
-  $('reply').textContent='Ask about the selection, a line or a transfer.'
+
   status('')
  }
  return {clearScenario,explain(text){
   clearScenario()
-  $('reply').textContent=last=text
+  last=text;remember('Failure simulation',text)
   run('speak')
  }}
 }

@@ -397,8 +397,8 @@ export interface SynthesizedMachine {
 }
 
 // ── Core Request Helper ──────────────────────────────────────────────────────
-function getAuthHeaders(orgId?: string, role?: string): HeadersInit {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+function getAuthHeaders(orgId?: string, role?: string, multipart = false): HeadersInit {
+  const headers: Record<string, string> = multipart ? {} : { "Content-Type": "application/json" };
   if (typeof window !== "undefined") {
     const resolvedOrg = orgId !== undefined ? orgId : getStoredOrgId();
     const resolvedRole = role || getStoredRole();
@@ -420,7 +420,7 @@ export async function enterpriseFetch<T>(
       ...rest,
       credentials: "include",
       headers: {
-        ...getAuthHeaders(orgId, role),
+        ...getAuthHeaders(orgId, role, rest.body instanceof FormData),
         ...(rest.headers || {}),
       },
       cache: "no-store",

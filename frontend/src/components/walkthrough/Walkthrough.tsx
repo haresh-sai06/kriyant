@@ -82,6 +82,7 @@ function Viewer({initial,pick,close,advanced}:{initial:string|null;pick:(id:stri
     const feeds=new Map<string,string>((live?.assets||[]).map((row:{id:string;mode:string;name:string})=>[row.id,row.name+(row.mode==='simulated'?' · Simulated':'')]));
     for(const m of plant.assets)m.source=feeds.get(m.assetId)||'Source not verified';
    }
+   if(session?.user_id)plant.historyKey='kriyant.floor.voice.'+JSON.stringify([orgId,session.user_id,session.role,devRole,demo]);
    const {mount}=await import("./scene");
    if(signal.aborted)return;
    await mount(doc!,plant,api,signal,id=>{
@@ -90,7 +91,7 @@ function Viewer({initial,pick,close,advanced}:{initial:string|null;pick:(id:stri
   }
   start().catch(e=>{if(!signal.aborted)setError(e.message||"Unable to start 3D. Return to the factory view.")});
   return ()=>controller.abort();
- },[doc,orgId,devRole,demo,attempt]);
+ },[doc,orgId,devRole,demo,attempt,session?.user_id,session?.role]);
  function reload(simulation:boolean){setDoc(null);setError("");setDemo(simulation);retry(n=>n+1)}
  const body=<>
   <div className={styles.head}>

@@ -6,8 +6,8 @@ import pytest
 from app import assistant_plan as planner
 
 
-def plan(monkeypatch, steps):
-    payload = {"action": "workflow", "target": None, "steps": steps}
+def plan(monkeypatch, steps, payload=None):
+    payload = payload or {"action": "workflow", "target": None, "steps": steps}
     response = SimpleNamespace(
         raise_for_status=lambda: None,
         json=lambda: {"choices": [{"message": {"content": json.dumps(payload)}}]},
@@ -39,3 +39,9 @@ def test_order_and_null_placeholders(monkeypatch):
 def test_invalid_plans_are_rejected(monkeypatch, steps):
     with pytest.raises(ValueError):
         plan(monkeypatch, steps)
+
+def test_spoken_reply_accepts_content_without_executing_steps(monkeypatch):
+    reply = plan(monkeypatch, [], {"action":"reply", "content":"I can show orders.",
+                                   "target":None, "steps":[{"action":"drift"}]})
+    assert reply.reply == "I can show orders."
+    assert reply.action == "reply" and not reply.steps

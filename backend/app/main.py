@@ -133,6 +133,7 @@ async def limit_live_ai_requests(request: Request, call_next):
     path = request.url.path.rstrip("/")
     live_request = path in live_ai_paths or (path.startswith("/api/twins/") and path.endswith("/translate"))
     if request.method == "POST" and ((settings.has_live_sarvam_key and live_request)
+                                     or path in {"/v1/enterprise/assistant/plan", "/v1/enterprise/assistant/listen", "/v1/enterprise/assistant/speak"}
                                      or path.startswith("/v1/enterprise/walkthrough/")):
         now = monotonic()
         with live_ai_lock:

@@ -1,9 +1,11 @@
 "use client";
 
+import VoiceOrb from "../spatial/VoiceOrb";
+import {useAssistantVoice} from "./useAssistantVoice";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useId, useState } from "react";
-import { ArrowUp, Sparkles, X } from "lucide-react";
+import { ArrowUp, Sparkles, X, History, Mic, Square, RotateCcw } from "lucide-react";
 import { enterpriseFetch } from "@/lib/enterpriseApi";
 import { fetchExperience, fetchIncidents, fetchMachines, fetchProcessTwin } from "@/lib/twinApi";
 import { useEnterprise } from "./EnterpriseProvider";
@@ -52,12 +54,45 @@ async function inspect(target: Plan["target"]): Promise<string[]> {
   }
 }
 
+function narration(entry:Entry){
+  return [entry.reply,...(entry.rows||[])].filter(Boolean).join("\n");
+}
+
 export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
-  const { orgId, language, activeOrg,loadingSession } = useEnterprise();
+  const { orgId, language, activeOrg,loadingSession,session,devRole } = useEnterprise();
   const router = useRouter();
   const heading = useId();
   const [message, setMessage] = useState("");
-  const [history, setHistory] = useState<Entry[]>([]);
+  const scope=JSON.stringify([session?.user_id,orgId,session?.role,devRole]);
+  const key="kriyant.assistant.v1."+scope;
+  const voice=useAssistantVoice(scope,orgId,language);
+  const [show,setShow]=useState(false);
+  const [memory,setMemory]=useState<{key:string;entries:Entry[]}>({key:"",entries:[]});
+  const history=memory.key===key?memory.entries:[];
+  const latest=history.at(-1);
+  const [storageError,setStorageError]=useState(false);
+  useEffect(()=>{
+    setShow(false);setMessage("");setStorageError(false);
+    let entries:Entry[]=[];
+    try{
+      const saved=session?.user_id?JSON.parse(localStorage.getItem(key)||"[]"):[];
+      if(Array.isArray(saved))entries=saved.filter(e=>typeof e?.message==="string"&&typeof e.reply==="string"&&
+        (!e.rows||(Array.isArray(e.rows)&&e.rows.every((v:unknown)=>typeof v==="string")))).slice(-40);
+    }catch{setStorageError(true)}
+    setMemory({key,entries});
+  },[key,session?.user_id]);
+  useEffect(()=>{
+    if(memory.key!==key||!session?.user_id)return;
+    try{
+      if(memory.entries.length)localStorage.setItem(key,JSON.stringify(memory.entries));
+      else localStorage.removeItem(key);
+    }catch{setStorageError(true)}
+  },[key,memory,session?.user_id]);
+  const complete=useRef((entry:Entry)=>{});
+  complete.current=entry=>{
+    setMemory(old=>({key,entries:[...(old.key===key?old.entries:[]),entry].slice(-40)}));
+    void voice.say(narration(entry));
+  };
   const [draft, setDraft] = useState<{ title: string; content: string; language: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -72,7 +107,7 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
   useEffect(()=>{
     if(orgId!==expected.current){
       cancel.current.abort();
-      setHistory([]);setDraft(null);setMode("changes");setQueue([]);
+      setDraft(null);setMode("changes");setQueue([]);
       approval?.(false);setApproval(null);
       expected.current=orgId;
     }
@@ -84,11 +119,12 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
   const alive=useRef(true);
   const thread=useRef<HTMLDivElement>(null);
   useEffect(()=>{alive.current=true;return ()=>{alive.current=false;cancel.current.abort();};},[]);
-  useEffect(()=>{if(thread.current)thread.current.scrollTop=thread.current.scrollHeight;},[history,step,error,draft,approval,index]);
+  useEffect(()=>{if(thread.current)thread.current.scrollTop=thread.current.scrollHeight;},[history,show,step,error,draft,approval,index]);
 
   async function run(raw:string,send?:(text:string,href?:string)=>void){
     const text=raw.trim();
     if (!text || locked.current || busy || draft) {send?.("Finish the current task on desktop first.");return;}
+    voice.stop();
     locked.current=true;
     const controller=cancel.current=new AbortController();
     const check=()=>{
@@ -99,7 +135,7 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
     setError("");
     if(!send)setMessage("");
     const item:Entry={message:(send?"Phone · ":"")+text,reply:""};
-    setHistory(h=>[...h,{...item}]);
+
     const confirm:Confirm=Object.assign(async(label:string,change:boolean)=>{
       check();
       if(!alive.current)throw new Error("Session closed.");
@@ -181,7 +217,7 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
       item.reply=failure instanceof Error?failure.message:"Task failed.";
       send?.(item.reply);
     }finally{
-      if(alive.current)setHistory(h=>h.length?[...h.slice(0,-1),{...item}]:h);
+      if(alive.current&&current.current.orgId===expected.current&&!controller.signal.aborted)complete.current(item);
       setQueue([]);
       setBusy(false);setStep("");locked.current=false;
     }
@@ -196,9 +232,9 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
         orgId, method: "POST",
         body: JSON.stringify({ title: draft.title, content: draft.content, language_code: draft.language }),
       });
-      setHistory(previous => [...previous, {
+      complete.current({
         message: "", reply: "Lesson saved as pending review.", href: routes.experience,
-      }]);
+      });
       setDraft(null);
       router.push(routes.experience);
     } catch (failure) {
@@ -214,23 +250,44 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
       <button type="button" onClick={()=>{approval?.(false);onClose();}} aria-label="Close assistant"><X size={19}/></button>
     </header>
     <div ref={thread} className={styles.thread} aria-live="polite">
+      <div className={styles.voice}>
+        <button type="button" className={styles.orb} disabled={busy||!!draft||voice.waiting}
+          aria-label={voice.stream?"Finish recording":"Start voice input"} onClick={()=>void voice.listen(text=>void run(text))}>
+          <VoiceOrb stream={voice.stream} playing={voice.phase==="Speaking"} large/>
+          {voice.stream?<Square size={18}/>:<Mic size={19}/>}
+        </button>
+        <strong>{approval?"Awaiting approval":busy?"Working…":voice.phase}</strong>
+        <small>{voice.stream?"Pause or tap again to send":"Tap the orb or type below · Voice replies"}</small>
+        <div>
+          <button type="button" aria-expanded={show} onClick={()=>setShow(!show)}><History size={15}/> History</button>
+          {voice.phase!=="Ready"?<button type="button" onClick={voice.stop}><Square size={14}/> Stop</button>:
+            <button type="button" disabled={!latest||busy} onClick={()=>latest&&void voice.say(narration(latest))}><RotateCcw size={14}/> Replay</button>}
+        </div>
+        {voice.notice&&<small role="alert">{voice.notice}</small>}
+      </div>
+      <details className={styles.controls}><summary>Controls & pairing</summary>
       <label>Control mode <select disabled={busy||!!draft} value={mode} onChange={e=>setMode(e.target.value)}>
         <option value="every">Ask every time</option><option value="changes">Ask for approval</option><option value="full">Full access</option>
       </select></label>
       <p>{mode==="every"?"Confirm each control and record lookup.":mode==="changes"?"Navigate and read automatically. Confirm changes and button clicks.":"Desktop and paired phone can act within your role without confirmation. No terminal access."}</p>
       {orgId&&<PhonePair key={orgId} orgId={orgId} run={run}/>}
-      {!history.length && <div>
+      <div>
         <p>Describe your goal in one message. I’ll show each step as I work. Never send passwords or keys.</p>
         {(orgId?["Start all three simulators; open factory","List machines; list orders; list lessons","Turn on machine simulator","List the machines"]:[example,"Onboard Acme | Site A | Line 1","Onboard IT: Acme | Production | Cluster A"]).map(example =>
           <button className={styles.example} type="button" key={example} onClick={() => setMessage(example)}>{example}</button>
         )}
-      </div>}
+      </div></details>
+      {show&&<>
+      <div className={styles.memory}><small>{storageError?"Session only":"Last 40 turns · This browser"}</small>
+      <button type="button" disabled={!history.length||busy} onClick={()=>setMemory({key,entries:[]})}>Clear history</button></div>
+      {!history.length&&<p>No conversations yet.</p>}
       {history.map((entry, index) => <section key={index}>
         {entry.message && <p className={styles.prompt}>{entry.message}</p>}
         <p>{entry.reply}</p>
         {entry.rows && (entry.rows.length ? <ul>{entry.rows.map((row, i) => <li key={i}>{row}</li>)}</ul> : <p>No records found.</p>)}
-        {entry.href && <Link href={entry.href}>Open workspace view</Link>}
+        {entry.href?.startsWith("/") && !entry.href.startsWith("//") && <Link href={entry.href}>Open workspace view</Link>}
       </section>)}
+      </>}
       {draft && <section className={styles.draft}>
         <strong>Review lesson before saving</strong>
         <label>Title<input value={draft.title} maxLength={120} onChange={event => setDraft({...draft, title:event.target.value})}/></label>
@@ -247,10 +304,10 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
       {approval&&<div><button onClick={()=>approval(true)}>Approve</button> <button onClick={()=>approval(false)}>Cancel</button></div>}
       {error && <p role="alert">{error}</p>}
     </div>
-    <form className={styles.composer} onSubmit={e=>{e.preventDefault();void run(message);}}>
+    <form className={styles.composer} onSubmit={e=>{e.preventDefault();if(!voice.stream&&!voice.waiting)void run(message);}}>
       <textarea aria-label="Ask the workspace assistant" placeholder="Ask about this workspace" rows={2}
-        value={message} maxLength={2500} onChange={event => setMessage(event.target.value)}/>
-      <button type="submit" aria-label="Send message" disabled={busy || !!draft || !message.trim()}><ArrowUp size={18}/></button>
+        onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit()}}} value={message} maxLength={2500} onChange={event => setMessage(event.target.value)}/>
+      <button type="submit" aria-label="Send message" disabled={busy || !!draft || !!voice.stream || voice.waiting || !message.trim()}><ArrowUp size={18}/></button>
     </form>
   </aside>;
 }

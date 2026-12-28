@@ -1,6 +1,5 @@
 "use client";
 
-import {useEnterprise} from "@/components/chrome/EnterpriseProvider";
 import { DemoScenario } from "@/components/twins/DemoScenario";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";

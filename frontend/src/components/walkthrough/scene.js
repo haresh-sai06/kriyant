@@ -259,7 +259,7 @@ const limit=Math.max(42,...assets.map(m=>Math.max(Math.abs(m.x),Math.abs(m.z))+6
  }
  if(links.length&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches)tick(0)
  signal.addEventListener('abort',()=>window.cancelAnimationFrame(raf),{once:true})
- voice=assistant({$,api,signal,assets,by,label,feed,scenario:()=>failure?describeStop(failure,by,label,false):null,selected:()=>active,show:(id,inspect)=>{
+ voice=assistant({historyKey:PLANT.historyKey,$,api,signal,assets,by,label,feed,scenario:()=>failure?describeStop(failure,by,label,false):null,selected:()=>active,show:(id,inspect)=>{
   trace=true;select(id)
   if(inspect||viewer.visible())viewer.open(active)
   else $('fit').click()

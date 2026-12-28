@@ -43,3 +43,18 @@
 .progress li {overflow-wrap:anywhere}
 .progress li[aria-current=step] {font-weight:650;color:var(--ink)}
 .progress li[data-done=true] {opacity:.75}
+
+.voice{display:grid;justify-items:center;gap:10px;padding:24px 10px 20px;background:radial-gradient(ellipse at 50% 30%,#114450,#091725 70%);color:#effffa;border-radius:16px;margin-bottom:14px}
+.voice strong{font-size:21px;letter-spacing:-.4px}
+.voice small{color:#c8e8e8;text-align:center}
+.voice div,.voice button,.memory{display:flex;align-items:center;gap:7px}
+.voice div{margin-top:8px}
+.voice button{background:#122b39;border-color:#385361}
+.voice button:hover,.voice button[aria-expanded=true]{border-color:#56e2cf;color:#79efdf}
+.voice .orb{position:relative;padding:0;border-radius:50%;background:transparent;border:1px solid #50dbd236;box-shadow:0 0 36px #37eae921}
+.orb svg{position:absolute;bottom:2px;left:50%;transform:translateX(-50%);background:#6ce7d4;color:#061725;border-radius:50%;padding:7px;box-sizing:content-box}
+.controls{margin:14px 0;border-bottom:1px solid var(--rule);padding-bottom:12px}
+.controls summary{cursor:pointer;font-weight:600}
+.controls[open] summary{margin-bottom:12px}
+.memory{justify-content:space-between;margin:12px 0}
+.panel .composer button{background:#58e0ca;color:#0b2630}
