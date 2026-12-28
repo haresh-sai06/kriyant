@@ -143,6 +143,7 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
         validate(steps,!!send);
         if(!orgId&&steps[0].action!=="onboard")throw Error("Start with Onboard Acme | Site A | Line 1");
         setQueue(steps);
+        const driftTimes=new Map<string,number>();
         const results:string[]=[];
         item.rows=results;
         for(const [i,task] of steps.entries()){
@@ -169,7 +170,7 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
           }else if(task.action==="browser"){
             if(!direct||send)throw Error("Use an explicit desktop browser command.");
             results.push(await browserAction(task,confirm));
-          }else results.push(await perform(task,confirm,router.push));
+          }else results.push(await perform(task,confirm,router.push,driftTimes));
           check();
           setIndex(i+1);
           item.href=task.action==="inspect"?routes[task.target as Plan["target"]]:location.pathname+location.search;

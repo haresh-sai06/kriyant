@@ -78,7 +78,7 @@ async function wait<T>(confirm:Confirm,read:()=>T|null|undefined|false,reason:st
   throw Error(reason);
 }
 
-export async function perform(step:Step,confirm:Confirm,push:(href:string)=>void){
+export async function perform(step:Step,confirm:Confirm,push:(href:string)=>void,driftTimes:Map<string,number>){
   const {action,target="",value=""}=step;
   const find=(selector:string)=>document.querySelector<HTMLElement>("main "+selector);
   const button=(selector:string)=>wait(confirm,()=>find(selector+":not(:disabled)"),"Control unavailable. Check the selected machine and permissions.");
@@ -118,10 +118,18 @@ export async function perform(step:Step,confirm:Confirm,push:(href:string)=>void
       if(!same())throw Error("Select the machine again.");
       await clickNamed("Bearing Drift",confirm);
       await wait(confirm,()=>same()&&find('[data-fault="bearing_drift"]')?.dataset.applied==="true","Drift was not confirmed.");
+      driftTimes.set(id,Date.now());
       return "Applied simulated bearing drift";
     }
-    await confirm("Wait for remaining useful life forecast",false);
-    const hours=await wait(confirm,()=>same()&&find("[data-rul]")?.dataset.rul,"No forecast yet. Check live readings.",60000);
+    const drift=driftTimes.get(id);
+    await confirm(drift?"Wait for fresh readings after drift and a new forecast":"Wait for remaining useful life forecast",false);
+    const hours=await wait(confirm,()=>{
+      const row=find("[data-rul]")?.dataset;
+      if(!same()||!row?.rul)return false;
+      // At 2 s per sample allow eight new simulated readings before quoting the estimate.
+      if(drift && (Number(row.sample)<drift+16000 || feed()?.feed!=="Connected"))return false;
+      return row.rul;
+    },"No fresh forecast yet. Check live readings.",60000);
     return "Estimated remaining life · "+hours+" h";
   }
   if(action==="click"){await clickNamed(target,confirm);return "Clicked "+target;}

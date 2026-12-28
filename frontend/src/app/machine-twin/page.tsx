@@ -32,6 +32,7 @@ export default function MachineTwinPage() {
   const [liveTelemetry, setLiveTelemetry] = useState<Record<string, Array<{ t: string; value: number }>>>({});
   const [synthOpen, setSynthOpen] = useState(false);
   const [banner, setBanner] = useState<string | null>(null);
+  const [forecastSample,setForecastSample]=useState(0);
   const [feedStatus, setFeedStatus] = useState("Awaiting readings");
 
   const loadMachines = useCallback(async (preferred?:string) => {
@@ -58,6 +59,7 @@ export default function MachineTwinPage() {
 
   useEffect(() => {
     setLiveTelemetry({});
+    setForecastSample(0);
     setFeedStatus("Awaiting readings");
     if (!selectedId) {
       return;
@@ -72,7 +74,10 @@ export default function MachineTwinPage() {
         Date.now() - res.latestReading < 20000 ? "Connected" : "Readings stale");
       if (!res.error) {
         const fleet = await fetchMachines();
-        if (active && !fleet.error) setMachines(fleet.machines);
+        if (active && !fleet.error) {
+          setMachines(fleet.machines);
+          setForecastSample(res.latestReading ?? 0);
+        }
       }
       timer = setTimeout(refresh, 3000);
     }
@@ -249,7 +254,7 @@ export default function MachineTwinPage() {
                     </div>
                     <div className={styles.kpiCell}>
                       <div className={styles.kpiLabel}>RUL Forecast</div>
-                      <div data-rul={selected.rulHours ?? ""} className={styles.kpiValue}>{selected.rulHours !== null ? `${selected.rulHours}h` : "—"}</div>
+                      <div data-sample={forecastSample} data-rul={selected.rulHours ?? ""} className={styles.kpiValue}>{selected.rulHours !== null ? `${selected.rulHours}h` : "—"}</div>
                       <div className={styles.kpiSub}>
                         {selected.rulLowHours !== null && selected.rulHighHours !== null
                           ? `CI [${selected.rulLowHours}h – ${selected.rulHighHours}h]`
