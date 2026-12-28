@@ -159,7 +159,7 @@ class Registration(Login):
 def options(request: Request):
     from app.enterprise.auth import is_local_request
     local = is_local_request(request.client.host if request.client else None, request.url.hostname)
-    hosted_signup = HOSTED and environ.get("KRIYANT_SELF_SIGNUP") == "1"
+    hosted_signup = HOSTED and environ.get("KRIYANT_SELF_SIGNUP", "1" if environ.get("RENDER_EXTERNAL_HOSTNAME") == "kriyant-dev-api.onrender.com" else "0") == "1"
     return {"registration": hosted_signup or (local and not INTEGRATED and environ.get("KRIYANT_WORKSTATION") == "1")}
 
 
