@@ -1,5 +1,7 @@
 "use client";
 
+import { DemoScenario } from "@/components/twins/DemoScenario";
+
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Archive, BookOpen, CheckCircle2, FileUp, Languages, Plus, Search } from "lucide-react";
 import {
@@ -176,6 +178,7 @@ export default function ExperienceTwinPage() {
           }} />
         </div>
       </header>
+      <DemoScenario onLoad={() => void loadData()} />
 
       {notice && <div className={styles.notice} style={{ marginBottom: 14 }}><span>{notice}</span></div>}
 

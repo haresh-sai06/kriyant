@@ -599,3 +599,48 @@ def test_clean_zero_seed_real_onboarding_journey(monkeypatch):
             assert unknown_machines == []
         finally:
             app.dependency_overrides.clear()
+
+def test_three_twin_scenario(ent_client, ent_session, monkeypatch):
+    from contextlib import contextmanager
+    from sqlalchemy import select
+    from app.enterprise import demo_scenario as demo
+    from app.enterprise.models import EnterpriseIncident, EnterpriseTelemetry, ExperienceDocument, ProductionOrder, ShiftSchedule
+
+    @contextmanager
+    def transaction():
+        yield ent_session
+        ent_session.commit()
+
+    class FixtureSessions:
+        def __call__(self):
+            return transaction()
+        def begin(self):
+            return transaction()
+
+    monkeypatch.setattr(demo, "SessionLocal", FixtureSessions())
+    endpoint = "/v1/enterprise/demo-scenario"
+    response = ent_client.post(endpoint, json={"action": "load"})
+    assert response.status_code == 200, response.text
+    asset = response.json()["asset_id"]
+    assert ent_client.post(endpoint, json={"action": "load"}).json()["asset_id"] == asset
+    assert ent_client.post(endpoint, headers={"X-Dev-Role": "operator"}, json={"action": "start"}).status_code == 403
+    assert ent_client.post(endpoint, json={"action": "start"}).json()["running"]
+    demo.advance_scenarios()
+    assert ent_session.scalars(select(EnterpriseIncident).where(EnterpriseIncident.asset_id == asset)).first() is None
+    assert ent_client.post(endpoint, json={"action": "drift"}).status_code == 200
+    for _ in range(10):
+        demo.advance_scenarios()
+    state = ent_client.get(endpoint).json()
+    incident = ent_session.get(EnterpriseIncident, state["incident_id"])
+    sop = ent_session.get(ExperienceDocument, state["sop_id"])
+    order = ent_session.get(ProductionOrder, state["order_id"])
+    assert incident.asset_id == sop.asset_id == asset == order.asset_ids_json[0]
+    assert incident.evidence_json[0]["sop_id"] == sop.id
+    assert sop.extracted_json["demo_incident_id"] == incident.id
+    assert order.status == "at_risk"
+    assert ent_session.scalars(select(ShiftSchedule).where(ShiftSchedule.id.like("demo-shift-%"))).all()
+    assert ent_client.post(endpoint, json={"action": "stop"}).json()["running"] is False
+    query = select(EnterpriseTelemetry.id).where(EnterpriseTelemetry.asset_id == asset)
+    before = len(ent_session.scalars(query).all())
+    demo.advance_scenarios()
+    assert len(ent_session.scalars(query).all()) == before

@@ -25,6 +25,8 @@ services:
         value: https://kriyant-dev.vercel.app
       - key: KRIYANT_SELF_SIGNUP
         value: "1"
+      - key: KRIYANT_DEMO_SCENARIO
+        value: "1"
       - key: INITIAL_ACCOUNTS
         sync: false
       - key: DEMO_MOCK_AI
