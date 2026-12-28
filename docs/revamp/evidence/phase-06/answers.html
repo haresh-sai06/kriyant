@@ -1,0 +1,154 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Phase 06 evidence fixture</title><style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0A1719; color: #F1F8F7; font: 16px/1.45 "Noto Sans", "Noto Sans Tamil", sans-serif; }
+  header, main { padding: 24px; }
+  header { padding-bottom: 0; }
+  h1 { font-size: 1rem; font-weight: 650; margin: 0 0 8px; }
+  main { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(280px, 0.8fr); gap: 8px; max-width: 1440px; }
+  article { background: #112528; padding: 16px; border: 1px solid #2a4548; min-width: 0; }
+  .answer { font-size: 1.5rem; font-weight: 650; line-height: 1.35; margin: 8px 0; }
+  .kicker { font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase; margin: 12px 0 4px; font-weight: 650; }
+  .note, p, li { margin: 0 0 8px; overflow-wrap: anywhere; }
+  .note { color: #c5ddd9; font-size: 0.8125rem; }
+  a { color: #63D7C6; }
+  .live { width: fit-content; padding: 4px 8px; border: 1px solid #F0C36A; font-weight: 650; }
+  .stack { display: grid; gap: 8px; }
+  @media (max-width: 767px) {
+    header, main { padding: 16px; }
+    main { grid-template-columns: 1fr; }
+    .answer { font-size: 1.25rem; }
+    .stack article:not(:first-child) .answer { font-size: 1rem; font-weight: 500; }
+  }
+</style></head><body>
+<header>
+  <h1>Phase 06 fixture. Not the signed-in factory page.</h1>
+  <p class="note">Answers come from the voice composer. No microphone was opened. No clip was uploaded. No ribbon was measured. A fixture limit is not a factory approved limit.</p>
+  <p class="live">Recording. This is one clip, not a continuous listener. Cancel discards it.</p>
+</header>
+<main>
+  <div class="stack">
+    <article>
+    <p class="kicker">Fixture answer</p>
+    <p class="note">Caller supplied a sample time, a matching unit, and a freshness window. This sentence is not used for a live factory machine.</p>
+    <p class="answer">M-12 is at 6.5 mm/s, below its 7.5 mm/s limit. Sample time 2026-06-15T12:00:00.000Z. An open incident is on file. This does not name a failing part.</p>
+    
+    <p class="kicker">Caption</p>
+    <p>M-12 is at 6.5 mm/s, below its 7.5 mm/s limit. Sample time 2026-06-15T12:00:00.000Z. An open incident is on file. This does not name a failing part.</p>
+    <p class="note">English (India) is a native Bulbul voice in the registry. This dock does not call Bulbul. Play uses browser speech with en-IN when the browser has it. The caption is shown either way.</p>
+    <p><a href="/machine-twin">Open the machine twin</a></p>
+    <p class="note">Writes 0. Effect focus. Intent show_signal.</p>
+    
+  </article>
+    <article>
+    <p class="kicker">Factory client</p>
+    <p class="note">voiceWorldFromFactory drops sample time, approved limit, and history. lastSeen Synced is not copied.</p>
+    <p class="answer">M-12 has 6.5 mm/s on record. No sample time is on this record, so this is not a current claim. No approved limit is on this record. An open incident is on file. This does not name a failing part.</p>
+    
+    <p class="kicker">Caption</p>
+    <p>M-12 has 6.5 mm/s on record. No sample time is on this record, so this is not a current claim. No approved limit is on this record. An open incident is on file. This does not name a failing part.</p>
+    <p class="note">English (India) is a native Bulbul voice in the registry. This dock does not call Bulbul. Play uses browser speech with en-IN when the browser has it. The caption is shown either way.</p>
+    <p><a href="/machine-twin">Open the machine twin</a></p>
+    <p class="note">Writes 0. Effect focus. Intent show_signal.</p>
+    
+  </article>
+    <article>
+    <p class="kicker">Tamil playback plan</p>
+    <p class="note">Native registry voice. Bulbul was not called. The caption stays English.</p>
+    <p class="answer">M-12 is at 6.5 mm/s, below its 7.5 mm/s limit. Sample time 2026-06-15T12:00:00.000Z. An open incident is on file. This does not name a failing part.</p>
+    
+    <p class="kicker">Caption</p>
+    <p>M-12 is at 6.5 mm/s, below its 7.5 mm/s limit. Sample time 2026-06-15T12:00:00.000Z. An open incident is on file. This does not name a failing part.</p>
+    <p class="note">Tamil is a native Bulbul voice in the registry. This dock does not call Bulbul. Play uses browser speech with ta-IN when the browser has it. The caption is shown either way.</p>
+    <p><a href="/machine-twin">Open the machine twin</a></p>
+    <p class="note">Writes 0. Effect focus. Intent show_signal.</p>
+    <p class="note">Tamil is a native Bulbul voice in the registry. This dock does not call Bulbul. Play uses browser speech with ta-IN when the browser has it. The caption is shown either way.</p>
+  </article>
+  </div>
+  <div class="stack">
+    <article>
+    <p class="kicker">Ambiguous press</p>
+    <p class="note">Two loaded names contain the word press. The camera does not move.</p>
+    <p class="answer">More than one loaded machine matches “press”. Choose one: M-12 · Hydraulic press, PRS-2 · Press 2.</p>
+    <p class="kicker">Choices</p><ul><li>Priority: M-12 · Hydraulic press</li><li>Alternative: PRS-2 · Press 2</li></ul>
+    <p class="kicker">Caption</p>
+    <p>More than one loaded machine matches “press”. Choose one: M-12 · Hydraulic press, PRS-2 · Press 2.</p>
+    <p class="note">English (India) is a native Bulbul voice in the registry. This dock does not call Bulbul. Play uses browser speech with en-IN when the browser has it. The caption is shown either way.</p>
+    <p>No further record</p>
+    <p class="note">Writes 0. Effect none. Intent clarify.</p>
+    
+  </article>
+    <article>
+    <p class="kicker">Code switching</p>
+    <p class="note">Fixed phrase. Not a conversation.</p>
+    <p class="answer">This is the only machine with an open incident. M-12 is at 6.5 mm/s, below its 7.5 mm/s limit. Sample time 2026-06-15T12:00:00.000Z. An open incident is on file. This does not name a failing part.</p>
+    
+    <p class="kicker">Caption</p>
+    <p>This is the only machine with an open incident. M-12 is at 6.5 mm/s, below its 7.5 mm/s limit. Sample time 2026-06-15T12:00:00.000Z. An open incident is on file. This does not name a failing part.</p>
+    <p class="note">English (India) is a native Bulbul voice in the registry. This dock does not call Bulbul. Play uses browser speech with en-IN when the browser has it. The caption is shown either way.</p>
+    <p><a href="/machine-twin">Open the machine twin</a></p>
+    <p class="note">Writes 0. Effect focus. Intent list_attention.</p>
+    
+  </article>
+    <article>
+    <p class="kicker">Dependencies</p>
+    <p class="note">Loaded feeds edge only. Not a scored impact.</p>
+    <p class="answer">CNV-1 (feeds) depends on M-12 in the factory graph already loaded. This is not a scored impact, and it does not show severity or hours.</p>
+    
+    <p class="kicker">Caption</p>
+    <p>CNV-1 (feeds) depends on M-12 in the factory graph already loaded. This is not a scored impact, and it does not show severity or hours.</p>
+    <p class="note">English (India) is a native Bulbul voice in the registry. This dock does not call Bulbul. Play uses browser speech with en-IN when the browser has it. The caption is shown either way.</p>
+    <p><a href="/machine-twin">Open the machine twin</a></p>
+    <p class="note">Writes 0. Effect focus. Intent trace_dependencies.</p>
+    
+  </article>
+    <article>
+    <p class="kicker">Unauthorized</p>
+    <p class="note">Create a rule is refused. The draft link is a different phrase.</p>
+    <p class="answer">Saving a workflow, rule, account, or ticket is not available from this dock. Nothing was written.</p>
+    
+    <p class="kicker">Caption</p>
+    <p>Saving a workflow, rule, account, or ticket is not available from this dock. Nothing was written.</p>
+    <p class="note">English (India) is a native Bulbul voice in the registry. This dock does not call Bulbul. Play uses browser speech with en-IN when the browser has it. The caption is shown either way.</p>
+    <p>No further record</p>
+    <p class="note">Writes 0. Effect none. Intent refuse.</p>
+    
+  </article>
+    <article>
+    <p class="kicker">Assamese fallback</p>
+    <p class="note">Registry fallback is bn-IN. Studio translate was not called.</p>
+    <p class="answer">M-12 is at 6.5 mm/s, below its 7.5 mm/s limit. Sample time 2026-06-15T12:00:00.000Z. An open incident is on file. This does not name a failing part.</p>
+    
+    <p class="kicker">Caption</p>
+    <p>M-12 is at 6.5 mm/s, below its 7.5 mm/s limit. Sample time 2026-06-15T12:00:00.000Z. An open incident is on file. This does not name a failing part.</p>
+    <p class="note">Assamese has no native Bulbul voice. The registry fallback is bn-IN. This dock does not call Studio translate or Bulbul. The English caption is shown, and Play would ask the browser for bn-IN.</p>
+    <p><a href="/machine-twin">Open the machine twin</a></p>
+    <p class="note">Writes 0. Effect focus. Intent show_signal.</p>
+    <p class="note">Assamese has no native Bulbul voice. The registry fallback is bn-IN. This dock does not call Studio translate or Bulbul. The English caption is shown, and Play would ask the browser for bn-IN.</p>
+  </article>
+    <article>
+    <p class="kicker">Go back</p>
+    <p class="note">Selection clears in this view.</p>
+    <p class="answer">Back on the line. Nothing is selected.</p>
+    
+    <p class="kicker">Caption</p>
+    <p>Back on the line. Nothing is selected.</p>
+    <p class="note">English (India) is a native Bulbul voice in the registry. This dock does not call Bulbul. Play uses browser speech with en-IN when the browser has it. The caption is shown either way.</p>
+    <p>No further record</p>
+    <p class="note">Writes 0. Effect clear-selection. Intent return_to_line.</p>
+    
+  </article>
+    <article>
+    <p class="kicker">Unsupported</p>
+    <p class="note">The matcher says what it is.</p>
+    <p class="answer">This dock matches a fixed list of factory commands. It is not a general conversation. Try “Which machine needs me?” or open Supported commands.</p>
+    
+    <p class="kicker">Caption</p>
+    <p>This dock matches a fixed list of factory commands. It is not a general conversation. Try “Which machine needs me?” or open Supported commands.</p>
+    <p class="note">English (India) is a native Bulbul voice in the registry. This dock does not call Bulbul. Play uses browser speech with en-IN when the browser has it. The caption is shown either way.</p>
+    <p>No further record</p>
+    <p class="note">Writes 0. Effect none. Intent unsupported.</p>
+    
+  </article>
+  </div>
+</main>
+</body></html>

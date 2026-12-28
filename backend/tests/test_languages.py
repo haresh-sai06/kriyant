@@ -124,8 +124,12 @@ def test_resolve_tts_language_and_bulbul_payload(monkeypatch):
 
 
 @pytest.mark.skipif(os.getenv("LIVE_SARVAM_TEST") != "1", reason="Uses paid Sarvam APIs")
-@pytest.mark.parametrize("code", LANGUAGES)
-def test_live_voice_to_replay(client, code):
+@pytest.mark.parametrize("code", [code for code in LANGUAGES if code in BULBUL_TTS_CODES])
+def test_live_voice_to_replay(client, code, monkeypatch):
+    from collections import deque
+    from app import main
+
+    monkeypatch.setattr(main, "live_ai_requests", deque())
     service = SarvamClient()
     app.dependency_overrides[get_sarvam_client] = lambda: service
     audio = client.post("/api/voice/speak", json={

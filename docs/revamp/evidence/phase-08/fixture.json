@@ -1,0 +1,139 @@
+{
+  "label": "Isolated fixture from the home decision module. Not a signed-in workspace. No HTTP request was sent.",
+  "empty": {
+    "identity": {
+      "name": "North mill",
+      "industryLabel": "Manufacturing"
+    },
+    "task": {
+      "id": "choose-line",
+      "title": "Choose an authorized line",
+      "detail": "Pick one line this workspace already returned.",
+      "writes": []
+    },
+    "cardCount": 0,
+    "cards": [],
+    "writes": []
+  },
+  "failedRead": "Workspace is missing lines, sources, or assets.",
+  "discovery": {
+    "task": {
+      "id": "select",
+      "title": "Inspect what was found",
+      "detail": "Check the source, sample time, tag, and unit. Then select equipment.",
+      "writes": []
+    },
+    "cards": [
+      {
+        "key": "FDR-1",
+        "label": "Feeder",
+        "sourceName": "Mill feed",
+        "sampleTime": "Sample time is not on this record.",
+        "tag": "rate",
+        "unit": "m/min",
+        "reading": "3 m/min",
+        "missing": [
+          "Sample time is not on this record."
+        ],
+        "phrase": "Ready to connect",
+        "silhouette": "generic",
+        "silhouetteLabel": "Generic equipment",
+        "illustrative": true,
+        "connected": false
+      },
+      {
+        "key": "CNV-1",
+        "label": "Conveyor",
+        "sourceName": "Mill feed",
+        "sampleTime": "Sample time is not on this record.",
+        "tag": "speed",
+        "unit": "m/s",
+        "reading": "1.2 m/s",
+        "missing": [
+          "Sample time is not on this record."
+        ],
+        "phrase": "Ready to connect",
+        "silhouette": "generic",
+        "silhouetteLabel": "Generic equipment",
+        "illustrative": true,
+        "connected": false
+      }
+    ],
+    "previewConnect": "{\"source\":\"src-mill\",\"line\":\"line-a\",\"keys\":[\"FDR-1\",\"CNV-1\"]}",
+    "classicConnect": "{\"source\":\"src-mill\",\"line\":\"line-a\",\"keys\":[\"FDR-1\",\"CNV-1\"]}",
+    "bodiesMatch": true,
+    "setupBody": {
+      "organisation": {
+        "name": "North mill",
+        "industry": "manufacturing",
+        "default_language": "en-IN"
+      },
+      "factory": {
+        "name": "Site 1",
+        "lines": [
+          "Line A"
+        ]
+      }
+    },
+    "duplicateSecondPost": false,
+    "remountPosts": false,
+    "retry": {
+      "post": false,
+      "reload": true
+    },
+    "unresolvedLandId": null,
+    "unresolvedExplain": "FDR-1 is not in this workspace read. The connection returned asset-missing. This workspace read does not list that id for this source, so it was not opened.",
+    "unresolvedCardCount": 0
+  },
+  "phrases": [
+    {
+      "key": "MAP-1",
+      "label": "Unassigned",
+      "sourceName": "Mill feed",
+      "sampleTime": "2026-06-15T12:00:00.000Z",
+      "tag": "vibration",
+      "unit": "mm/s",
+      "reading": "6.5 mm/s",
+      "missing": [
+        "Line is not on this record."
+      ],
+      "phrase": "Needs mapping",
+      "silhouette": "generic",
+      "silhouetteLabel": "Generic equipment",
+      "illustrative": true,
+      "connected": true
+    },
+    {
+      "key": "OLD-1",
+      "label": "Quiet feeder",
+      "sourceName": "Mill feed",
+      "sampleTime": "2026-06-15T12:00:00.000Z",
+      "tag": "vibration",
+      "unit": "mm/s",
+      "reading": "6.5 mm/s",
+      "missing": [],
+      "phrase": "No recent data",
+      "silhouette": "generic",
+      "silhouetteLabel": "Generic equipment",
+      "illustrative": true,
+      "connected": true
+    },
+    {
+      "key": "NEW-1",
+      "label": "Hydraulic press",
+      "sourceName": "Mill feed",
+      "sampleTime": "Sample time is not on this record.",
+      "tag": "vibration",
+      "unit": "mm/s",
+      "reading": "6.5 mm/s",
+      "missing": [
+        "Sample time is not on this record."
+      ],
+      "phrase": "Ready to connect",
+      "silhouette": "generic",
+      "silhouetteLabel": "Generic equipment",
+      "illustrative": true,
+      "connected": false
+    }
+  ]
+}

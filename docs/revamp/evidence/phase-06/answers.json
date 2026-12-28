@@ -1,0 +1,18 @@
+{
+  "fixture": "M-12 is at 6.5 mm/s, below its 7.5 mm/s limit. Sample time 2026-06-15T12:00:00.000Z. An open incident is on file. This does not name a failing part.",
+  "factory": "M-12 has 6.5 mm/s on record. No sample time is on this record, so this is not a current claim. No approved limit is on this record. An open incident is on file. This does not name a failing part.",
+  "press": "More than one loaded machine matches “press”. Choose one: M-12 · Hydraulic press, PRS-2 · Press 2.",
+  "refused": {
+    "text": "Saving a workflow, rule, account, or ticket is not available from this dock. Nothing was written.",
+    "writes": 0,
+    "href": null
+  },
+  "depend": "CNV-1 (feeds) depends on M-12 in the factory graph already loaded. This is not a scored impact, and it does not show severity or hours.",
+  "back": {
+    "text": "Back on the line. Nothing is selected.",
+    "effect": "clear-selection"
+  },
+  "tamilSpoken": "ta-IN",
+  "assameseSpoken": "bn-IN",
+  "codeSwitch": "list_attention"
+}

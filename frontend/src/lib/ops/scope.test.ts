@@ -6,9 +6,11 @@ import { discardOpsScope, opsGeneration, trackAbort } from "./scope.ts";
 
 test("nav reveals only routes that exist", () => {
   const labels = readyNav().flatMap((group) => group.items.map((item) => item.label));
-  assert.deepEqual(labels, ["Overview", "Plant", "Machines", "Connections", "Incidents", "Handover"]);
+  assert.deepEqual(labels, ["Overview", "Plant", "Machines", "Predictions", "Connections", "Pipelines", "Incidents", "Handover"]);
   assert.equal(crumbFor("/ops/plant").at(-1)?.href, "/ops/plant");
   assert.equal(crumbFor("/ops/machines").at(-1)?.href, "/ops/machines");
+  assert.equal(crumbFor("/ops/machines/asset-1").at(-1)?.label, "asset-1");
+  assert.equal(crumbFor("/ops/predictions").at(-1)?.href, "/ops/predictions");
 });
 
 test("breadcrumbs stay deep-linkable", () => {
@@ -18,6 +20,9 @@ test("breadcrumbs stay deep-linkable", () => {
   assert.equal(crumbFor("/handover").at(-1)?.href, "/handover");
   assert.equal(crumbFor("/ops/connections").at(-1)?.href, "/ops/connections");
   assert.equal(crumbFor("/ops/onboard/draft-1").at(-1)?.label, "Connect source");
+  assert.equal(crumbFor("/ops/pipelines").at(-1)?.href, "/ops/pipelines");
+  assert.equal(crumbFor("/ops/pipelines/pipe-1").at(-1)?.label, "Editor");
+  assert.equal(crumbFor("/ops/pipelines/pipe-1")[1]?.href, "/ops/pipelines");
   assert.equal(crumbFor("/ops/onboard/draft-1")[1]?.href, "/ops/connections");
 });
 

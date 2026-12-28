@@ -164,7 +164,7 @@ Postgres was not executed in this sandbox. The SQL is the Postgres form. SQLite 
 
 `004_ops_simulator.sql` adds connection lifecycle columns plus `sim_emitters` and `sim_preview_points`. Preview rows are labelled demo and are not `samples`. They cannot create incidents. Confirmed bindings are required before any later phase writes live samples.
 
-Until a later gateway phase, `POST /v1/ops/connections/{id}/test` accepts only `kind=simulator`. Any other kind returns `422` with `Unsupported transport. Only Simulation is selectable until a later phase.` The handler does not open a socket.
+`POST /v1/ops/connections/{id}/test` for `kind=simulator` stays in-process and does not open a socket. For `kind=external_gateway` the same route checks the trusted local adapter registry and stored mapping errors, sets `socketOpened` false, and does not dial a browser-supplied endpoint. See `docs/ops/GATEWAY.md`.
 
 | Method | Path | Who | Result |
 | --- | --- | --- | --- |

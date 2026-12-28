@@ -54,7 +54,7 @@ FEATURE_FLAGS = {
     "ops.discovery": True,
     "ops.jobs": True,
     "ops.ingest": True,
-    "ops.pipelines": False,
+    "ops.pipelines": True,
     "ops.forecasts": False,
 }
 
@@ -165,7 +165,7 @@ def _page_filter(model, cursor: str | None):
     )
 
 
-def connection_view(row: Connection, client_key: str | None, *, extra: dict | None = None) -> dict:
+def connection_view(row: Connection, client_key: str | None, *, extra: dict | None = None, db: Session | None = None) -> dict:
     identity = "simulator" if row.kind == "simulator" else "external_gateway"
     payload = {
         "connectionId": row.id,
@@ -192,6 +192,10 @@ def connection_view(row: Connection, client_key: str | None, *, extra: dict | No
     }
     if extra:
         payload.update(extra)
+    if db is not None and row.kind == "external_gateway":
+        from app.v1.ops.gateway import attach_gateway_fields
+
+        attach_gateway_fields(db, row, payload)
     return payload
 
 
@@ -300,6 +304,19 @@ def create_connection(db: Session, principal: Principal, actor: Actor, body: Con
         from app.v1.ops.simulator import code_prefix
 
         row.code_prefix = code_prefix(row.id, industry)
+        if body.adapterId or body.sourceRef:
+            raise V1Error(422, "validation", "A simulator connection does not take an adapter.")
+    else:
+        from app.v1.ops.gateway import registry_entry
+
+        if body.adapterId:
+            entry = registry_entry(body.adapterId.strip())
+            if entry is None:
+                raise V1Error(422, "validation", "Adapter is not in the local test registry.")
+            if body.sourceRef and body.sourceRef.strip() != entry["sourceRef"]:
+                raise V1Error(422, "validation", "Source reference must match the trusted registry.")
+            row.code_prefix = "gw-" + row.id[:8]
+            row.setup_json = {"adapterId": entry["id"], "sourceRef": entry["sourceRef"], "mappingErrors": []}
     db.add(row)
     client_key = None
     if body.machineClient is not None:
@@ -322,7 +339,7 @@ def create_connection(db: Session, principal: Principal, actor: Actor, body: Con
         result="ok",
         trace_id=actor.trace_id,
     )
-    return connection_view(row, client_key)
+    return connection_view(row, client_key, db=db)
 
 
 def list_connections(db: Session, actor: Actor, cursor: str | None, limit: int, site_ref: str | None) -> dict:
@@ -337,7 +354,7 @@ def list_connections(db: Session, actor: Actor, cursor: str | None, limit: int, 
     rows = list(db.scalars(stmt))
     kept, next_cursor = _next_cursor(rows, limit)
     return {
-        "items": [connection_view(row, _client_key(db, row)) for row in kept],
+        "items": [connection_view(row, _client_key(db, row), db=db) for row in kept],
         "nextCursor": next_cursor,
         "limit": limit,
         "provenance": provenance("v1.connections"),
@@ -360,6 +377,7 @@ def get_connection(db: Session, actor: Actor, connection_id: str) -> dict:
     return connection_view(
         row,
         _client_key(db, row),
+        db=db,
         extra={
             "preview": preview_summary(db, row),
             "progress": job_progress(db, row),
@@ -376,16 +394,30 @@ def _owned_connection(db: Session, actor: Actor, connection_id: str) -> Connecti
 
 
 def test_connection(db: Session, principal: Principal, actor: Actor, connection_id: str) -> dict:
-    """Exercise the in-process simulator. Does not open a socket or scan a network."""
+    """Exercise the in-process simulator, or validate a trusted gateway registry entry.
+
+    Neither path opens a socket or scans a network.
+    """
     row = _owned_connection(db, actor, connection_id)
-    from app.v1.ops.simulator import UNSUPPORTED_TRANSPORT, ensure_emitter, require_simulation
+    if row.kind == "external_gateway":
+        from app.v1.ops.gateway import test_gateway
+
+        require_capability(db, principal, actor, GATEWAY_ROLES, "ops.connection.denied")
+        payload = test_gateway(db, row)
+        record_audit(
+            db,
+            site_id=actor.site_id,
+            actor_id=actor.user_id,
+            action="ops.connection.test",
+            resource_id=row.id,
+            result="ok" if not payload["validationErrors"] else "error",
+            trace_id=actor.trace_id,
+        )
+        payload["provenance"] = provenance("v1.connections")
+        return payload
+    from app.v1.ops.simulator import ensure_emitter, require_simulation
 
     require_capability(db, principal, actor, SIMULATOR_ROLES, "ops.connection.denied")
-    if row.kind != "simulator":
-        row.last_error = UNSUPPORTED_TRANSPORT
-        row.transport_state = "offline"
-        _flush(db)
-        raise V1Error(422, "validation", UNSUPPORTED_TRANSPORT)
     require_simulation(row)
     emitter, created = ensure_emitter(db, row)
     row.transport_state = "reachable"

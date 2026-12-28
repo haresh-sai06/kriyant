@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Inspection fixture, exploded</title>
+<style>
+  body { margin: 0; background: #F5F7F6; color: #10272A; font: 16px/1.45 "Noto Sans", system-ui, sans-serif; }
+  main { padding: 16px 24px 24px; display: grid; gap: 8px; }
+  h1, p { margin: 0; }
+  .banner { color: #006E65; font-size: 0.875rem; }
+  .muted { color: #535E65; }
+  .grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; }
+  .model { grid-column: 1; display: grid; gap: 8px; }
+  .evidence { grid-column: 2; display: grid; gap: 8px; }
+  button { border: 1px solid #CCD0CE; background: #fff; color: inherit; font: inherit; padding: 8px; }
+  button[aria-checked="true"] { outline: 2px solid #006E65; outline-offset: 2px; }
+  .stage { position: relative; min-height: 320px; background: #fff; border: 1px solid #CCD0CE; }
+  .part { position: absolute; padding: 8px; border: 1px solid #CCD0CE; background: #fff; }
+  .part[data-selected="true"] { outline: 2px solid #006E65; }
+  .num { font-variant-numeric: tabular-nums; }
+  @media (max-width: 1099px) {
+    .grid { grid-template-columns: minmax(0, 1fr); }
+    .evidence { grid-column: 1; grid-row: 1; }
+    .model { grid-column: 1; grid-row: 2; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <p class="banner">Fixture. Illustration only. Reset returns step 0, the same rest pose. Parent local pose is not rewritten by the child.</p>
+  <h1>Illustration. This is a visualization, not a measured machine or a camera view.</h1>
+  <div class="grid">
+    <section class="evidence">
+      <p class="num">Body vibration: 6.5 mm/s</p>
+      <p class="muted">Selected signal stays on Ram. The time window is unchanged.</p>
+    </section>
+    <section class="model">
+      <div>
+        <button type="button" role="radio" aria-checked="false">Assembled</button>
+        <button type="button" role="radio" aria-checked="false">Transparent</button>
+        <button type="button" role="radio" aria-checked="true">Exploded</button>
+      </div>
+      <label>Separation <input type="range" min="0" max="10" step="1" value="10" /></label>
+      <p class="num">10 of 10</p>
+      <button type="button">Reset pose</button>
+      <div class="stage">
+        <span class="part" style="left: calc(50% + 0px); bottom: calc(16% + 19.2px);">Frame</span>
+        <span class="part" data-selected="true" style="left: calc(50% + 0px); bottom: calc(16% + 115.2px);">Ram</span>
+      </div>
+      <p class="muted">Step 10. Frame world y 0.4. Ram local y 2. Ram world y 2.4. Step 0 restores Ram world y 1.2.</p>
+    </section>
+  </div>
+</main>
+</body>
+</html>

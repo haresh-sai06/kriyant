@@ -58,9 +58,10 @@ export function OpsChrome({
 }) {
   const { persona, select, signedIn } = usePersona();
   const origin = useOrigin();
+  const account=useAccount();
   return (
     <OpsShell persona={persona} onPersona={select} origin={origin}>
-      <p className={styles.kicker}>{persona.site} · {persona.label} · {persona.role}</p>
+      <p className={styles.kicker}>{signedIn ? persona.site+" · "+persona.label+" · "+persona.role : account.name+" · "+title}</p>
       <h1>{title}</h1>
       <p className={styles.lede}>{lede}</p>
       {children}

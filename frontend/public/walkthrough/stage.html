@@ -1,0 +1,56 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Kriyant · Flow lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#071322;color:#e8f4ff;font:14px "Segoe UI",sans-serif;--a:#50f0d3;--b:#253c50}
+header,nav,footer,.row{display:flex;align-items:center;gap:9px}header,nav,footer{padding:12px 22px;border-bottom:1px solid var(--b)}
+strong{font-size:22px;letter-spacing:-1px;margin-right:10px}small,footer{font:11px Consolas,monospace;text-transform:uppercase;letter-spacing:1px;color:#92afc3}small{color:var(--a)}header form,footer span:last-child,#fit{margin-left:auto}
+button,input,select{background:#112638;border:1px solid #28465b;border-radius:7px;padding:8px 11px;color:inherit;font:inherit;cursor:pointer}input{cursor:text;min-width:0;width:100%}button:hover,button[aria-pressed=true]{background:#123e45;border-color:#37cdb9;color:var(--a)}button:disabled{opacity:.5}#find{width:130px}main{display:grid;grid-template-columns:minmax(0,1fr) 328px;height:calc(100vh - 154px);min-height:540px}#view{position:relative;overflow:hidden}canvas{position:absolute;width:100%;height:100%;touch-action:none;cursor:grab}
+aside{background:#0b1b2b;border-left:1px solid var(--b);overflow:auto;padding:20px}h2{font-size:22px;margin:6px 0 12px}p{line-height:1.45;color:#bfd2e2;margin:9px 0}hr{border:0;border-top:1px solid var(--b);margin:18px 0}.link{display:block;width:100%;text-align:left;margin:6px 0;font-size:13px}.warn{color:#ffbe69}#badge,.tag{position:absolute;transform:translate(-50%,-100%);background:#082c35;border:1px solid #43dfce;padding:5px 9px;border-radius:5px;pointer-events:none;white-space:nowrap}.tag{font:bold 11px Consolas;letter-spacing:1.5px;background:#081727de;color:#bdd7ec;border-color:#395266}#badge{z-index:3;font-size:12px}#mic{border-radius:50%;background:radial-gradient(circle at 35% 28%,#d9ffff,#28d9cb 19%,#145898 52%,#112038 73%);box-shadow:0 0 16px #21cdd866;min-width:37px;height:37px}#mic.active{animation:pulse .65s ease-in-out infinite alternate}@keyframes pulse{to{box-shadow:0 0 26px #43fff9}}#reply{font-size:13px}#agent .row{margin-top:10px}#agent button,#agent select{font-size:12px}#agent select{max-width:95px}footer{letter-spacing:0;text-transform:none}#agent input{font-size:13px}#legend{position:absolute;bottom:10px;left:18px;color:#95b4ca;font-size:12px;pointer-events:none}
+.rowlabel{font-size:11px;letter-spacing:0;border:0;color:#d2e7f4;background:#0a1b2dd9;padding:3px 5px}#find{width:152px}#inspect{position:absolute;inset:0;z-index:5;background:radial-gradient(ellipse at 50% 58%,#075554 0%,#012729 44%,#00161b 83%)}#bloom{filter:blur(10px);opacity:.48;mix-blend-mode:screen;pointer-events:none}#hud,#tools{position:absolute;left:24px;right:24px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}#hud{top:22px}#tools{bottom:20px;background:#021b20e8;border:1px solid #245156;border-radius:12px;padding:12px}#tools button,#hud button{background:#09282e;border-color:#28585b;font-size:13px}#tools button[aria-pressed=true]{color:#73ffdf;border-color:#4dc3aa}#sweep{width:125px;flex:1;accent-color:#5de8cb}#phase{min-width:75px}#hud h2{margin:4px 0}#leave{margin-left:auto}#condition{font-size:13px}#inspect:not([hidden])~*{display:none}#readings{border-bottom:1px solid var(--b);padding-bottom:10px;margin-bottom:15px}#readings p{font-size:13px;white-space:pre-line;margin:5px 0}#readings b{display:block;margin:6px 0}#readings small{display:block;margin-top:8px}nav{flex-wrap:wrap}select{max-width:170px}body{height:100vh;display:flex;flex-direction:column}main{height:auto;min-height:0;flex:1}#detail p{font-size:13px}#hud{pointer-events:none}#leave{pointer-events:auto}#tools{bottom:10px}#hud{top:10px}#hud h2{font-size:17px}#tools button{padding:6px}
+@media(max-width:940px){main{grid-template-columns:minmax(0,1fr) 260px}button,input,select{font-size:12px;padding:6px}nav,header{padding:6px 8px}aside{padding:10px}#tools{left:5px;right:5px;padding:5px}#phase{display:none}#sweep{width:60px}}@media(max-width:690px){main{display:block;overflow:auto}#view{height:64vh}aside{overflow:visible}header{flex-wrap:wrap}footer{display:none}#hud{left:10px;right:10px}}
+
+header{padding:6px 18px;background:#0a1a29}header form{gap:4px}header button,header input{padding:5px 9px}
+nav{padding:8px 18px}nav button,nav select{font-size:13px}
+#agent{border-top:1px solid #294554;background:linear-gradient(120deg,#0e2d39,#0a1929);padding:15px 18px}
+#agent #reply{max-height:85px;overflow:auto;white-space:pre-line;margin:5px 0;line-height:1.4}
+#agent #status{font-size:12px;color:#83e1d6;margin:6px 0 0}
+#agent #mic{position:relative;width:48px;min-width:48px;height:48px;border:1px solid #75eade;padding:0;box-shadow:0 0 18px #15ddc957,inset -4px -7px 8px #052941}
+#mic:before,#mic:after,#mic span{position:absolute;content:"";inset:5px;border-radius:50%;border:1px solid #d7fffa99;transform:rotate(30deg) scaleX(.45)}
+#mic:after{transform:rotate(-38deg) scaleX(.45)}
+#mic span{inset:1px;transform:rotate(35deg) scaleY(.38)}
+#agent #mic.active{box-shadow:0 0 28px #38fff3;transform:scale(var(--level,1))}
+#mic.active:after,#mic.active:before{animation:spin 1.5s linear infinite}
+#mic.active:after{animation-direction:reverse}
+@keyframes spin{from{transform:rotate(0) scaleX(.45)}to{transform:rotate(360deg) scaleX(.45)}}
+@media(prefers-reduced-motion:reduce){#mic,#mic:before,#mic:after{animation:none!important;transform:none!important}}
+@media(min-width:691px){main{grid-template-columns:minmax(0,1fr) clamp(315px,27%,410px)}aside{display:flex;flex-direction:column;min-height:0;overflow:hidden;padding:0}#information{flex:1;min-height:0;overflow:auto;padding:16px 18px}#agent{max-height:55%;overflow:auto;flex-shrink:0}}
+#identity h2{font-size:19px;line-height:1.25}#readings{padding:0 0 10px}#readings b{color:#9dbdd2;font-size:12px}
+#readings .measure{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:13px;padding:4px 0;border-bottom:1px solid #193344}
+.measure span{color:#bcd0dd;text-transform:capitalize}.measure em{color:#e3f9fa;font:13px Consolas,monospace;white-space:nowrap}
+#readings .stamp{font-size:11px;color:#92b2c3;margin-top:5px}
+#legend{background:#061625bf;border-radius:5px;padding:5px 9px;bottom:6px}footer{padding:7px 16px}
+@media(max-width:690px){#agent{margin:0 -10px}#legend{font-size:10px}#information{padding:10px}#tools{flex-wrap:wrap}}
+
+#fail{border-color:#9f5545;color:#ffb597;background:#392629}#fail:disabled{opacity:.45}
+#fail.running{color:#98fce7;border-color:#40c6b7;background:#153838}
+#scenario{position:absolute;left:18px;top:15px;max-width:calc(100% - 36px);pointer-events:none;line-height:1.6;padding:9px 15px;border-radius:8px;background:#101d28f2;border-left:3px solid #ff6257;color:#f4fcff}
+#scenario b,#impact b{color:#ff998c}
+#impact{border:1px solid #79413d;border-radius:8px;padding:10px;margin-bottom:14px;background:#301e26}
+#impact p{margin:4px 0;font-size:13px}
+#routing{padding:4px 9px;font-size:12px}
+#source{letter-spacing:.5px}
+.tag[data-state=failed],#badge[data-state=failed]{background:#561e24;border:1px solid #fa6655;color:#ffd5c9}
+.tag[data-state=blocked],#badge[data-state=blocked]{background:#452e15;border:1px solid #f9b553;color:#ffdda3}
+.tag[data-state=risk],#badge[data-state=risk]{background:#372951;color:#eedcff}
+#reply{scrollbar-width:thin}#history summary{cursor:pointer;color:#87ede0;padding:6px 0}
+@media(max-width:1060px){nav{gap:4px}nav button,nav select{padding:6px;font-size:12px}}
+</style><link rel="icon" href="data:,">
+<header><small id="source">Factory walkthrough</small><button id="routing" hidden>Hide example route</button><form class="row"><input id="find" placeholder="Machine 1–100" type="number" min="1" max="100" required><button>Locate</button></form></header>
+<nav><button id="map">Floor plan</button><button id="walk">Walk aisle</button><select id="area" aria-label="Department"><option value="-1">All departments</option></select><select id="line" aria-label="Line"><option value="">All lines</option></select><button id="inspectButton" disabled>Inspect</button><button id="trace">Trace flow</button><button id="fork">Next split</button><button id="fit">Reset view</button><button id="fail" disabled>Simulate failure</button></nav>
+<main><div id="view"><canvas></canvas><div id="scenario" hidden role="status"></div><section id="inspect" hidden><canvas id="object"></canvas><canvas id="bloom"></canvas>
+<div id="hud"><div><small id="meta"></small><h2 id="title"></h2><span id="condition"></span></div><button id="leave">← Return to plant　 Esc</button></div>
+<div id="tools"><small id="phase"></small><button id="surface">Surface</button><input type="range" min="0" max="100" id="sweep" aria-label="Hologram reveal"><button id="xray">Hologram</button><button id="replay">↻ Replay scan</button></div></section><div id="badge"></div><div id="legend">◆ Amber · selection or warning　 /　 Cyan · downstream path　 /　 Dashed · transfer</div></div>
+<aside><div id="information"><div id="impact" hidden></div><div id="identity"></div><section id="readings"></section><div id="detail">Preparing scene…</div></div><div id="agent"><small>Sarvam　 /　 Voice assistant</small><details id="history"><summary>History</summary><p id="reply"></p><button id="forget">Clear history</button></details>
+<form class="row" id="ask"><button type="button" id="mic" aria-label="Start or stop voice input" title="Click to start or stop recording"><span></span></button><input id="question" maxlength="250" placeholder="What feeds this machine?" required><button>Ask</button></form>
+<div class="row"><select id="lang" aria-label="Language"><option value="en-IN">English</option><option value="ta-IN">தமிழ்</option><option value="hi-IN">हिन्दी</option></select><button id="speak">Replay</button><button id="brief">Handover</button></div><p id="status" role="status"></p></div></aside></main>
+<footer><span id="guide"></span><span></span></footer>
+<script></script></html>

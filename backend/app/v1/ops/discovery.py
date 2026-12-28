@@ -1049,11 +1049,9 @@ def analyze_fleet(db: Session, principal: Principal, actor: Actor, body: Analyze
 
 
 def handle_analyze(db: Session, job: OpsJob) -> None:
-    payload = dict(job.payload or {})
-    payload["completed"] = True
-    payload["externalModel"] = False
-    payload["planner"] = "deferred"
-    job.payload = payload
+    from app.v1.ops.analysis import accept_analyze_job
+
+    accept_analyze_job(db, job)
 
 
 def handle_observe(db: Session, job: OpsJob) -> None:
@@ -1118,10 +1116,17 @@ def handle_observe(db: Session, job: OpsJob) -> None:
     payload["written"] = written
     payload["rulesActivated"] = False
     job.payload = payload
+    if written and connection is not None:
+        from app.v1.ops.analysis import release_waiting_baselines
+
+        release_waiting_baselines(db, connection)
 
 
 def register_handlers() -> None:
     from worker.ops_jobs import register
+    from app.v1.ops.analysis import handle_asset_plan, handle_fleet
 
     register("asset.analyze", handle_analyze)
     register("sim.observe", handle_observe)
+    register("fleet.analyze", handle_fleet)
+    register("asset.plan", handle_asset_plan)
