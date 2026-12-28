@@ -644,3 +644,14 @@ def test_three_twin_scenario(ent_client, ent_session, monkeypatch):
     before = len(ent_session.scalars(query).all())
     demo.advance_scenarios()
     assert len(ent_session.scalars(query).all()) == before
+    for key in ("process", "experience"):
+        assert ent_client.post(endpoint, json={"action": key + "_on"}).json()[key]
+    demo.advance_scenarios()
+    state = ent_client.get(endpoint).json()
+    assert state["completed"] == state["consultations"] == 1
+    assert not state["running"]
+    ent_client.post(endpoint, json={"action": "process_off"})
+    demo.advance_scenarios()
+    state = ent_client.get(endpoint).json()
+    assert state["completed"] == 1 and state["consultations"] == 2
+    assert not ent_client.post(endpoint, json={"action": "experience_off"}).json()["experience"]

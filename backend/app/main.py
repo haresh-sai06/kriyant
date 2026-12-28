@@ -161,6 +161,8 @@ def register_v1(target: FastAPI):
 register_v1(app)
 app.include_router(enterprise_router)
 if demo_scenario_enabled():
+    from app.enterprise.remote import router as remote_router
+    app.include_router(remote_router)
     app.include_router(demo_scenario_router)
 app.include_router(live_router)
 app.include_router(enterprise_terminal_router)

@@ -40,7 +40,7 @@ def control(body: Command, ctx=Depends(require_permission("twins:write")), db: S
     if org is None:
         raise HTTPException(409, "Select a workspace first.")
     asset_id = PREFIX + org.id
-    node = db.get(KGNode, asset_id)
+    node = db.scalar(select(KGNode).where(KGNode.id == asset_id).with_for_update())
     if body.action == "load" and node is None:
         line = db.scalar(select(KGNode).where(KGNode.org_id == org.id, KGNode.node_type == "line").limit(1))
         if line is None or not line.site_id:
@@ -71,6 +71,14 @@ def control(body: Command, ctx=Depends(require_permission("twins:write")), db: S
             state["running"] = body.action == "start"
             if state["running"]:
                 state["remaining_ticks"] = 150
+        elif body.action in {"process_on", "process_off", "experience_on", "experience_off"}:
+            twin, value = body.action.split("_")
+            if body.action == "process_on":
+                order = db.get(ProductionOrder, state["order_id"])
+                if order.completed_qty >= order.target_qty:
+                    order.completed_qty = state["completed"] = 0
+            state[twin] = value == "on"
+            state[twin + "_ticks"] = 150
         elif body.action == "drift" and state["running"]:
             state["drift"] = True
         else:
@@ -90,6 +98,22 @@ def advance_scenarios():
             if node is None:
                 continue
             state = dict(node.properties_json.get("scenario", {}))
+            for twin in ("process", "experience"):
+                if not state.get(twin):
+                    continue
+                state[twin + "_ticks"] -= 1
+                state[twin] = state[twin + "_ticks"] > 0
+                if twin == "process":
+                    order = db.get(ProductionOrder, state["order_id"])
+                    order.completed_qty = min(order.target_qty, order.completed_qty + 1)
+                    state["completed"] = order.completed_qty
+                    if order.completed_qty >= order.target_qty:
+                        state[twin] = False
+                else:
+                    sop = db.get(ExperienceDocument, state["sop_id"])
+                    state["consultations"] = state.get("consultations", 0) + 1
+                    sop.extracted_json = {**sop.extracted_json, "simulated_consultations": state["consultations"]}
+                node.properties_json = {**node.properties_json, "scenario": state}
             if not state.get("running"):
                 continue
             state["tick"] += 1
