@@ -207,6 +207,8 @@ def evaluate_and_persist_forecast(
     asset_id: str,
     signal_name: str,
     max_samples: int = 40,
+    *,
+    forecast_only: bool = False,
 ) -> PredictiveForecast | None:
     """Recompute Health/RUL for an asset signal and proactively draft SAP notification on high-confidence drift."""
     rows = list(
@@ -285,6 +287,10 @@ def evaluate_and_persist_forecast(
             node.health_score = result["health_score"]
         node.rul_hours = min(node.rul_hours, result["rul_hours"]) if (node.rul_hours and result["severity"] != "nominal") else result["rul_hours"]
         node.status = result["severity"] if result["severity"] in {"critical", "high", "warning"} else "nominal"
+
+    if forecast_only:
+        db.flush()
+        return forecast
 
     # Proactive semi-autonomous draft SAP notification & technician alert on high-confidence drift
     high_confidence_drift = (

@@ -105,7 +105,7 @@ def advance_scenarios():
             db.add(EnterpriseTelemetry(org_id=org_id, asset_id=node.id, signal_name="vibration",
                    value=value, unit="mm/s", protocol="simulation", recorded_at=now))
             db.flush()
-            evaluate_and_persist_forecast(db, org_id, node.id, "vibration")
+            evaluate_and_persist_forecast(db, org_id, node.id, "vibration", forecast_only=True)
             if value >= 7.5 and not state["incident_id"]:
                 incident_id = f"demo-incident-{org_id}"
                 db.add(EnterpriseIncident(id=incident_id, org_id=org_id, asset_id=node.id,
