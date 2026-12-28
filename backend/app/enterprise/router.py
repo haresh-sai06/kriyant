@@ -80,11 +80,11 @@ router = APIRouter(prefix="/v1/enterprise", tags=["enterprise"])
 @router.post("/assistant/plan", response_model=AssistantPlan)
 def assistant_plan(
     body: AssistantRequest,
-    ctx: EnterpriseContext = Depends(require_permission("twins:read")),
+    ctx: EnterpriseContext = Depends(get_enterprise_context),
     sarvam: SarvamClient = Depends(get_sarvam_client),
 ) -> AssistantPlan:
-    if not ctx.org_id:
-        raise HTTPException(409, "Select a workspace before using the assistant.")
+    if ctx.org_id and not ctx.has_permission("twins:read"):
+        raise HTTPException(403, "Your role cannot use the assistant.")
     if not sarvam.settings.has_live_sarvam_key:
         raise HTTPException(503, "The workspace assistant needs a live Sarvam API configuration.")
     try:

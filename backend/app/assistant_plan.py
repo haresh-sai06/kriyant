@@ -1,4 +1,4 @@
-"""Translate a user instruction into one bounded workspace action."""
+"""Translate a user instruction into a bounded workspace plan."""
 
 from typing import Literal
 
@@ -13,8 +13,16 @@ class AssistantRequest(BaseModel):
     language: str = Field(default="en-IN", max_length=20)
 
 
+class Step(BaseModel):
+    action: Literal["onboard", "navigate", "inspect", "simulate", "generate", "stream",
+                    "drift", "forecast", "fill", "click", "select", "wait"]
+    target: str = Field(default="", max_length=180)
+    value: str = Field(default="", max_length=1000)
+
+
 class AssistantPlan(BaseModel):
-    action: Literal["navigate", "inspect", "draft_lesson", "reply"]
+    steps: list[Step] = Field(default_factory=list, max_length=24)
+    action: Literal["navigate", "inspect", "draft_lesson", "reply", "workflow"]
     target: Literal[
         "home", "machine", "process", "experience", "factory", "workspace",
         "incidents", "handover", "automations", "integrations",
@@ -25,7 +33,17 @@ class AssistantPlan(BaseModel):
 
 
 PROMPT = """You are the Kriyant workspace assistant. Answer in the user's language.
-Return a JSON object with action, target, reply, and optional title and content.
+Return only JSON. For multiple actions or UI automation return
+{"action":"workflow","steps":[{"action":"onboard","target":"manufacturing","value":"Acme|Site A|Line 1"},{"action":"generate","value":"Haas VF-2 CNC"},{"action":"stream","value":"on"},{"action":"navigate","target":"factory"}]}.
+Use only requested steps in order, never invent names, values, actions or records.
+Allowed workflow steps with exact string fields:
+onboard target manufacturing or it, value organization|site|line (or organization|environment|cluster); first only.
+generate value machine description (creates and saves the 3D model).
+stream value on or off for the generated/selected machine, drift to inject simulated bearing drift, forecast to wait for RUL.
+simulate target machine, process or experience, value on or off for a demo simulator. All three means three simulate steps.
+navigate or inspect with target as below. click target exact button label, fill or select target field label and value,
+wait target exact visible text. No URLs, terminal or arbitrary code. Ask for missing details using reply.
+For single requests use action, target, reply, and optional title and content.
 Always include a short reply. For a lesson draft set target to experience.
 Use navigate for requests to open a view. Targets are home, machine, process,
 experience, factory, workspace, incidents, handover, automations, integrations.
@@ -47,7 +65,7 @@ def plan_workspace_action(request: AssistantRequest, sarvam: SarvamClient) -> As
         json={
             "model": settings.sarvam_105b_model,
             "reasoning_effort": "none",
-            "max_tokens": 800,
+            "max_tokens": 1600,
             "temperature": 0,
             "messages": [
                 {"role": "system", "content": PROMPT},
@@ -64,6 +82,17 @@ def plan_workspace_action(request: AssistantRequest, sarvam: SarvamClient) -> As
         plan = AssistantPlan.model_validate(_extract_json_object(content))
     except (KeyError, IndexError, TypeError, ValidationError) as exc:
         raise ValueError("Sarvam returned an invalid workspace plan") from exc
+    if plan.action == "workflow":
+        if not plan.steps:
+            raise ValueError("Empty workflow")
+        for index, step in enumerate(plan.steps):
+            if step.action == "onboard" and (index or step.target not in {"it", "manufacturing"}
+                    or len(step.value.split("|")) != 3 or not all(v.strip() for v in step.value.split("|"))):
+                raise ValueError("Invalid setup")
+            if step.action in {"stream", "simulate"} and step.value not in {"on", "off"}:
+                raise ValueError("Invalid switch")
+            if step.action == "simulate" and step.target not in {"machine", "process", "experience"}:
+                raise ValueError("Invalid twin")
     if plan.action == "inspect" and plan.target not in {"machine", "process", "experience", "incidents"}:
         raise ValueError("Unsupported inspection target")
     if plan.action == "draft_lesson" and not (plan.title.strip() and plan.content.strip()):
