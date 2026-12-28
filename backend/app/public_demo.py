@@ -29,6 +29,8 @@ def stores():
             ledger = store.session_factory(store.bootstrap(store.create_v1_engine(base + "/ops.db")))
             with studio() as db:
                 seed.seed_demo_data(db)
+                from app.enterprise.seed import seed_enterprise_data
+                seed_enterprise_data(db)
             with ledger() as db:
                 store.seed_demo(db)
             atexit.register(engine.dispose)
