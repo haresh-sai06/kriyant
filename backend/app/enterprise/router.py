@@ -12,7 +12,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.database import get_db
+from app.document_ai import parse_pdf
+from app.sarvam_client import SarvamClient
 from app.enterprise.auth import (
     SAFETY_INVARIANTS,
     SAFETY_INVARIANT_DESCRIPTIONS,
@@ -1681,25 +1684,39 @@ async def upload_experience(
     ctx: EnterpriseContext = Depends(get_enterprise_context),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    raw_bytes = await file.read()
-    text_content = raw_bytes.decode("utf-8", errors="ignore").strip() or f"Uploaded manual: {file.filename}"
-    extracted: dict[str, Any] = {
-        "filename": file.filename,
-        "fault_codes": [],
-        "repair_steps": [line.strip() for line in text_content.splitlines() if line.strip()][:5],
-        "spare_parts": [],
-        "safety_warnings": ["Apply LOTO before mechanical inspection."],
-    }
-    try:
-        async with httpx.AsyncClient(timeout=3.0) as client:
-            r = await client.post(
-                f"{AGENT_SERVICE_URL()}/ai/documents/extract",
-                json={"text": text_content[:8000], "title": file.filename or "manual", "language_code": language_code},
-            )
-            if r.status_code == 200:
-                extracted = {**extracted, **r.json()}
-    except Exception:
-        pass
+    if not ctx.has_permission("experience:write"):
+        raise HTTPException(403, "You do not have permission to upload experience documents.")
+    limit = 10 * 1024 * 1024
+    raw_bytes = await file.read(limit + 1)
+    if not raw_bytes:
+        raise HTTPException(422, "Choose a non-empty document.")
+    if len(raw_bytes) > limit:
+        raise HTTPException(413, "Choose a document under 10 MB.")
+    filename = file.filename or "manual"
+    if filename.lower().endswith(".pdf") or raw_bytes.startswith(b"%PDF"):
+        if not get_settings().has_live_sarvam_key:
+            raise HTTPException(503, "PDF import requires live Sarvam Document AI. You can upload a text file instead.")
+        try:
+            extracted = await parse_pdf(filename, raw_bytes, language_code)
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            raise HTTPException(502, "Document AI could not return readable PDF pages. Try a short PDF or upload text.") from None
+        text_content = "\n\n".join(f"[Page {page['page']}]\n{page['text']}" for page in extracted["pages"])
+    else:
+        text_content = raw_bytes.decode("utf-8", errors="replace").strip()
+        if not text_content:
+            raise HTTPException(422, "The document has no readable text.")
+        extracted = {"provider": "text_upload"}
+    if extracted["provider"] == "text_upload":
+        try:
+            async with httpx.AsyncClient(timeout=8) as client:
+                result = await client.post(
+                    f"{AGENT_SERVICE_URL()}/ai/documents/extract",
+                    json={"text": text_content[:8000], "filename": filename, "language_code": language_code},
+                )
+                result.raise_for_status()
+                extracted.update(result.json())
+        except (httpx.HTTPError, ValueError):
+            pass
     doc = ExperienceDocument(
         id=new_id("exp"),
         org_id=ctx.org_id,
@@ -1752,28 +1769,22 @@ def translate_experience(
     doc = db.scalar(select(ExperienceDocument).where(ExperienceDocument.org_id == ctx.org_id, ExperienceDocument.id == doc_id))
     if doc is None:
         raise HTTPException(status_code=404, detail="Experience document not found.")
-    translated = (doc.translations_json or {}).get(body.target_language)
+    target = "od-IN" if body.target_language == "or-IN" else body.target_language
+    source = "od-IN" if doc.language_code == "or-IN" else doc.language_code
+    text = doc.summary or doc.content
+    if source == target:
+        return {"id": doc.id, "target_language": body.target_language, "translated_text": text, "provider": "source"}
+    if (doc.extracted_json or {}).get("provider") == "sarvam_document_ai_live" and doc.status != "approved":
+        raise HTTPException(409, "Approve the imported source before translating it.")
+    translated = (doc.translations_json or {}).get(target)
     provider = "cache"
-    if not translated:
-        try:
-            with httpx.Client(timeout=3.0) as client:
-                r = client.post(
-                    f"{AGENT_SERVICE_URL()}/ai/translate",
-                    json={"text": doc.summary or doc.content, "source_language": doc.language_code, "target_language": body.target_language},
-                )
-                if r.status_code == 200:
-                    data = r.json()
-                    translated = data.get("translated_text") or data.get("text")
-                    provider = data.get("provider", "agent_service")
-        except Exception:
-            pass
-    if not translated:
-        translated = f"[{body.target_language}] {doc.summary or doc.content}"
-        provider = "local_fallback"
-    translations = dict(doc.translations_json or {})
-    translations[body.target_language] = translated
-    doc.translations_json = translations
-    db.commit()
+    if not translated or translated == f"[{target}] {text}":
+        translated = SarvamClient().translate_lesson(text, source, target)
+        if not translated:
+            raise HTTPException(503, "Sarvam Translate is unavailable for this language pair.")
+        provider = "sarvam_translate_live"
+        doc.translations_json = {**(doc.translations_json or {}), target: translated}
+        db.commit()
     return {"id": doc.id, "target_language": body.target_language, "translated_text": translated, "provider": provider}
 
 

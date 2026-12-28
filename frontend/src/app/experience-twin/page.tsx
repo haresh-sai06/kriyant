@@ -1,18 +1,16 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Archive, BookOpen, CheckCircle2, FileUp, Languages, Plus, Search } from "lucide-react";
 import {
   SUPPORTED_LANGUAGES,
   createExperience,
-  extractDocumentPreview,
   fetchExperience,
   reviewExperience,
   subscribeOrgChanged,
   translateExperience,
   uploadExperienceFile,
   type DataSourceMode,
-  type DocumentExtractionPreview,
   type ExperienceRecord,
 } from "@/lib/twinApi";
 import styles from "@/components/twins/twins.module.css";
@@ -41,8 +39,12 @@ export default function ExperienceTwinPage() {
   const [newContent, setNewContent] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [docPreview, setDocPreview] = useState<DocumentExtractionPreview | null>(null);
+  const [docPreview, setDocPreview] = useState<{
+    fileName: string;
+    extraction: NonNullable<Awaited<ReturnType<typeof uploadExperienceFile>>["extracted"]>;
+  } | null>(null);
   const [extracting, setExtracting] = useState(false);
+  const uploadInput = useRef<HTMLInputElement>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -76,10 +78,12 @@ export default function ExperienceTwinPage() {
     () => records.find((r) => r.id === selectedId) ?? filtered[0] ?? null,
     [records, filtered, selectedId]
   );
+  const awaitingSourceReview = selected?.extractionProvider === "sarvam_document_ai_live" && selected.status !== "approved";
 
   useEffect(() => {
-    if (!selected) {
+    if (!selected || awaitingSourceReview) {
       setTranslated(null);
+      setTranslating(false);
       return;
     }
     let active = true;
@@ -90,21 +94,20 @@ export default function ExperienceTwinPage() {
       setTranslating(false);
     });
     return () => { active = false; };
-  }, [selected, targetLang]);
+  }, [selected, targetLang, awaitingSourceReview]);
 
   const handleUpload = async (file?: File) => {
     if (!file) return;
     setExtracting(true);
     setNotice(null);
+    setDocPreview(null);
     const up = await uploadExperienceFile(file, newAsset || null, newLang);
     if (!up.ok) {
       setNotice(`Upload failed: ${up.error}`);
     } else {
       setNotice(`Uploaded "${file.name}" into Experience Twin review queue.`);
-      const text = await file.text().catch(() => "");
-      if (text) {
-        const preview = await extractDocumentPreview(file.name, text.slice(0, 4000));
-        if (!preview.error) setDocPreview(preview);
+      if (up.extracted?.pages?.length) {
+        setDocPreview({ fileName: file.name, extraction: up.extracted });
       }
       void loadData();
     }
@@ -162,10 +165,15 @@ export default function ExperienceTwinPage() {
           <button type="button" className={styles.btn} onClick={() => setShowAdd((v) => !v)}>
             <Plus size={13} /> Add Lesson / SOP
           </button>
-          <label className={`${styles.btn} ${styles.btnPrimary}`} style={{ cursor: "pointer" }}>
+          <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} disabled={extracting}
+            onClick={() => uploadInput.current?.click()}>
             <FileUp size={13} /> {extracting ? "Uploading…" : "Upload Manual / SOP"}
-            <input type="file" accept=".pdf,.txt,.md,.csv" style={{ display: "none" }} onChange={(e) => handleUpload(e.target.files?.[0])} />
-          </label>
+          </button>
+          <input ref={uploadInput} type="file" accept=".pdf,.txt,.md,.csv" hidden onChange={(e) => {
+            const file = e.currentTarget.files?.[0];
+            e.currentTarget.value = "";
+            if (file) void handleUpload(file);
+          }} />
         </div>
       </header>
 
@@ -217,14 +225,16 @@ export default function ExperienceTwinPage() {
         <div className={`${styles.panel} ${styles.mbMd} ${styles.hudCardAccent}`}>
           <div className={styles.panelHead}>
             <h3 className={styles.panelTitle}>Document Intelligence Extraction · {docPreview.fileName}</h3>
-            <span className={styles.badge}>{docPreview.provider}</span>
+            <span className={styles.badge}>Sarvam Document AI</span>
           </div>
           <div className={styles.panelBody}>
-            <p style={{ fontSize: 13, margin: "0 0 8px" }}>{docPreview.summary}</p>
-            <div className={styles.row}>
-              {docPreview.faultCodes.map((fc) => <span key={fc} className={styles.badge}>{fc}</span>)}
-              {docPreview.spareParts.map((sp) => <span key={sp} className={`${styles.badge} ${styles.badgeAccent}`}>{sp}</span>)}
-            </div>
+            {docPreview.extraction.status === "partially_completed" && <p>Some pages could not be extracted.</p>}
+            {docPreview.extraction.pages?.map((page) => (
+              <details key={page.page}>
+                <summary>Page {page.page}</summary>
+                <p style={{ whiteSpace: "pre-wrap" }}>{page.text}</p>
+              </details>
+            ))}
           </div>
         </div>
       )}
@@ -309,7 +319,9 @@ export default function ExperienceTwinPage() {
                   </div>
                   <div style={{ border: "1px solid var(--t-ink)", padding: 14, background: "var(--t-tile)" }}>
                     <div className={styles.label}>Translated ({targetLang})</div>
-                    {translating ? (
+                    {awaitingSourceReview ? (
+                      <div className={styles.muted}>Approve the imported source to enable translation.</div>
+                    ) : translating ? (
                       <div className={styles.muted}>Translating…</div>
                     ) : translated?.error ? (
                       <div className={styles.muted}>Translation unavailable: {translated.error}</div>

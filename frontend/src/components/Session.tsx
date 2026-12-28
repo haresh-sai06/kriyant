@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, FormEvent, ReactNode, useContext, useEffect, useRef, useState } from "react";
-import { AudioLines, ArrowRight, CircleUserRound, LogOut, X } from "lucide-react";
+import { ArrowRight, CircleUserRound, LogOut, X } from "lucide-react";
 import { bindAccountSubject } from "@/lib/v1Api";
 import { apiRequest } from "@/lib/api";
 
@@ -66,7 +66,7 @@ function AuthenticatedSession({children}:{children:ReactNode}) {
         <path d="M3 3h6v26H3zM11 15 21 3h8L18 16l11 13h-8L11 17z"/>
       </svg>Kriyant</div>
       <h1>{register?"Create your account":"Sign in"}</h1>
-      <p>{register?"Use this account to create or join a workspace.":"Access your operations workspace."}</p>
+      <p>{register?"Create one account for your workspaces.":"Sign in to open your workspaces."}</p>
       {register&&<label>Full name<input name="name" required maxLength={80} autoComplete="name"/></label>}
       <label>Email<input name="email" type="email" required autoComplete="username"/></label>
       <label>Password<input key={String(register)} name="password" required type="password" minLength={register?12:1}

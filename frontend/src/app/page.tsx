@@ -247,7 +247,7 @@ function Operations({view}:{view:string}){
   return <>
     {error&&<p role="alert">{error}</p>}
     {view==="draft"?<form className="kr-connect" onSubmit={submit}>
-      <Link href="/"><ArrowLeft size={15}/> Digital twins</Link>
+      <Link href="/"><ArrowLeft size={15}/> Live signals</Link>
       <h1>New automation</h1>
       <p>{asset.label} · {signal.name.replaceAll("_"," ")} · {signal.fresh?num(signal.value)+" "+signal.unit:"Unavailable"}</p>
       <div className="kr-pair">
@@ -259,7 +259,7 @@ function Operations({view}:{view:string}){
       <button className="solid" disabled={busy||!signal.fresh}>Replay & request review <ArrowRight size={15}/></button>
     </form>:view==="rules"?<>
       <div className="kr-title"><h1>Automations</h1>{can("workflows:create")&&<Link className="solid" href="/?view=draft"><Plus size={15}/>New rule</Link>}</div>
-      {!rules.length&&<p>Choose a signal in Digital twins to create your first rule.</p>}
+      {!rules.length&&<p>Choose a live signal to create your first rule.</p>}
       {rules.map(r=><article key={r.id}>
         <div><small>{label(r.asset)} · {r.status.replaceAll("_"," ")}</small>
           <h3>{r.name.replaceAll("_"," ")} <ArrowRight size={15}/> Open incident</h3>

@@ -59,7 +59,10 @@ def main() -> int:
             "AGENT_SERVICE_URL": "http://127.0.0.1:8020",
             "SIMULATOR_URL": "http://127.0.0.1:8030",
             "EDGE_GATEWAY_URL": "http://127.0.0.1:8040",
-            "CORS_ORIGINS": os.environ.get("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"),
+            "CORS_ORIGINS": os.environ.get(
+                "CORS_ORIGINS",
+                "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001",
+            ),
             "PYTHONPATH": os.pathsep.join([str(ROOT), str(ROOT / "backend")]),
             "EDGE_BUFFER_DB": str(DATA_DIR / "edge_buffer.db"),
         }

@@ -106,12 +106,13 @@
 .kr-commands a,.kr-commands button { display:flex; align-items:center; }
 .kr-tabbar { padding:0 var(--kr-inset); border-bottom:1px solid var(--rule-subtle); }
 .kr-tabbar nav { flex:1; gap:clamp(14px,1.45vw,28px); overflow:auto; scrollbar-width:none; }
-.kr-tabbar nav a { gap:6px; font-size:12px; font-weight:550; padding:11px 0 10px; white-space:nowrap;
+.kr-tabbar nav a { flex:1 0 auto; justify-content:center; gap:6px; font-size:12px; font-weight:550; padding:11px 0 10px; white-space:nowrap;
   border-bottom:2px solid transparent; color:var(--muted); }
 .kr-tabbar nav a[aria-current],.kr-tabbar nav a:hover { border-color:var(--ink); color:var(--ink); }
 .kr-tabbar button { padding:5px; min-height:28px; }
 .kr-commands { overflow:auto; scrollbar-width:thin; padding:7px var(--kr-inset) 6px; }
-.kr-commands>div { padding:0 clamp(8px,1vw,20px); text-align:center; }
+.kr-commands>div { flex:1 0 auto; padding:0 clamp(8px,1vw,20px); text-align:center; }
+.kr-commands>div>div>a,.kr-commands>div>div>button { flex:1 0 auto; }
 .kr-commands>div+div { border-left:1px solid var(--rule); }
 .kr-commands>div:first-child { padding-left:0; }
 .kr-commands a,.kr-commands button { flex-direction:column; justify-content:center; gap:4px;
@@ -119,6 +120,10 @@
   border:none; color:var(--ink-secondary); min-width:67px; padding:6px clamp(8px,.78vw,14px); }
 .kr-commands a[aria-current],.kr-commands a:hover,.kr-commands button:hover { background:var(--tile-subtle); color:var(--ink); }
 .kr-commands small { display:block; font-size:10px; color:var(--muted); letter-spacing:.045em; margin-top:3px; }
+.kr-developer-menu { border-left:1px solid var(--rule); padding:4px 12px; font-size:12px; white-space:nowrap; }
+.kr-developer-menu summary { cursor:pointer; color:var(--ink-secondary); }
+.kr-commands .kr-developer-menu button { flex-direction:row; justify-content:flex-start; padding-inline:0; }
+.kr-developer-menu label { display:flex; align-items:center; gap:6px; }
 .kr-header a:focus-visible { outline-offset:-2px; }
 @media(max-width:780px){
   .kr-commands { padding-block:4px; }

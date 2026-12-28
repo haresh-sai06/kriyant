@@ -225,6 +225,7 @@ export interface ExperienceRecord {
   safetyWarnings: string[];
   spareParts: string[];
   citations: string[];
+  extractionProvider?: string;
   translations?: Record<string, { title?: string; summary?: string; text?: string; steps?: string[] }>;
 }
 
@@ -935,6 +936,7 @@ export async function fetchExperience(): Promise<{ records: ExperienceRecord[]; 
     safetyWarnings: Array.isArray(d.safety_warnings) ? (d.safety_warnings as string[]) : [],
     spareParts: Array.isArray(d.spare_parts) ? (d.spare_parts as string[]) : [],
     citations: Array.isArray(d.citations) ? (d.citations as string[]) : [],
+    extractionProvider: (d.extracted as { provider?: string } | undefined)?.provider,
     translations: (d.translations ?? d.translations_json ?? undefined) as ExperienceRecord["translations"],
   }));
   return { records, source: "LIVE" };
@@ -960,17 +962,17 @@ export async function uploadExperienceFile(
   file: File,
   assetId: string | null,
   languageCode: string
-): Promise<{ ok: boolean; error?: string; id?: string }> {
+): Promise<{ ok: boolean; error?: string; id?: string; summary?: string; extracted?: { provider?: string; status?: string; pages?: { page: number; text: string }[] } }> {
   const fd = new FormData();
   fd.append("file", file);
   const qs = new URLSearchParams();
   if (assetId) qs.set("asset_id", assetId);
   qs.set("language_code", languageCode);
-  const res = await apiFetch<{ id?: string }>(`/v1/enterprise/twins/experience/upload?${qs.toString()}`, {
+  const res = await apiFetch<{ id?: string; summary?: string; extracted?: { provider?: string; status?: string; pages?: { page: number; text: string }[] } }>(`/v1/enterprise/twins/experience/upload?${qs.toString()}`, {
     method: "POST",
     body: fd,
   });
-  return res.ok ? { ok: true, id: res.data.id } : { ok: false, error: res.error };
+  return res.ok ? { ok: true, ...res.data } : { ok: false, error: res.error };
 }
 
 export async function reviewExperience(

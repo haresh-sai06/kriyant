@@ -65,6 +65,39 @@ def ent_client(ent_session, monkeypatch):
         app.dependency_overrides.clear()
 
 
+def test_pdf_import_persists_document_ai_source_pages(ent_client, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.enterprise import router
+
+    async def parse(filename, content, language_code):
+        assert (filename, content, language_code) == ("sop.pdf", b"%PDF-test", "en-IN")
+        return {
+            "provider": "sarvam_document_ai_live",
+            "job_id": "job-test",
+            "status": "completed",
+            "pages": [{"page": 2, "text": "Inspect the bearing."}],
+        }
+
+    monkeypatch.setattr(router, "get_settings", lambda: SimpleNamespace(has_live_sarvam_key=True))
+    monkeypatch.setattr(router, "parse_pdf", parse)
+    endpoint = "/v1/enterprise/twins/experience"
+    response = ent_client.post(f"{endpoint}/upload", files={"file": ("sop.pdf", b"%PDF-test", "application/pdf")})
+    assert response.status_code == 201, response.text
+    saved = response.json()
+    assert saved["status"] == "pending_review"
+    assert saved["content"] == "[Page 2]\nInspect the bearing."
+    translation_url = f"{endpoint}/{saved['id']}/translate"
+    assert ent_client.post(translation_url, json={"target_language": "hi-IN"}).status_code == 409
+    assert ent_client.post(f"{endpoint}/{saved['id']}/review", json={"decision": "approved"}).status_code == 200
+    monkeypatch.setattr(router.SarvamClient, "translate_lesson", lambda *_: "बेयरिंग की जाँच करें।")
+    translated = ent_client.post(translation_url, json={"target_language": "hi-IN"})
+    assert translated.status_code == 200
+    assert translated.json()["provider"] == "sarvam_translate_live"
+    records = ent_client.get(endpoint).json()["documents"]
+    assert next(record for record in records if record["id"] == saved["id"])["extracted"] == saved["extracted"]
+
+
 def test_multi_tenant_isolation_and_jwt_enterprise_mode(ent_client, monkeypatch):
     # Local dev can switch org via X-Org-Id
     ch_machines = ent_client.get("/v1/enterprise/twins/machines", headers={"X-Org-Id": "org-chennai-auto"}).json()["machines"]

@@ -71,7 +71,7 @@ export const ENTERPRISE_TABS: RibbonTab[] = [
       {
         label: "Workspace",
         items: [
-          { label: "Digital twins", href: "/", icon: Box },
+          { label: "Live signals", href: "/", icon: Activity },
           { label: "Automations", href: "/?view=rules", icon: GitBranch },
           { label: "Incidents", href: "/?view=incidents", icon: Bell },
           { label: "Handover", href: "/operations#handover", icon: ClipboardList },
@@ -188,7 +188,7 @@ export const ENTERPRISE_TABS: RibbonTab[] = [
       {
         label: "Multilingual",
         items: [
-          { label: "10-Lang Translate", href: "/experience-twin#translate", icon: Globe2 },
+          { label: "Translate lessons", href: "/experience-twin#translate", icon: Globe2 },
           { label: "Shift Handover", href: "/operations#handover", icon: AudioLines },
         ],
       },
@@ -358,8 +358,8 @@ export const ENTERPRISE_TABS: RibbonTab[] = [
 ];
 
 function isTabActive(pathname: string, tab: RibbonTab): boolean {
-  if (tab.href === "/") return pathname === "/" || pathname === "/overview";
-  if (pathname === tab.href || pathname.startsWith(`${tab.href}/`)) return true;
+  if (tab.href === "/" && pathname === "/") return true;
+  if (tab.href !== "/" && (pathname === tab.href || pathname.startsWith(`${tab.href}/`))) return true;
   if (tab.matchPrefixes) {
     return tab.matchPrefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`));
   }
@@ -370,56 +370,59 @@ function isTabActive(pathname: string, tab: RibbonTab): boolean {
 function moduleTab(id:string) {
   return ENTERPRISE_TABS.find(t=>t.id===id)!;
 }
-function groupTab(id:string,label:string,ids:string[]):RibbonTab {
-  const base=moduleTab(id);
-  const modules=ids.map(moduleTab);
-  return {...base,label,
-    matchPrefixes:modules.flatMap(t=>[t.href,...(t.matchPrefixes||[])]),
-    groups:modules.flatMap(t=>t.groups)};
-}
-const ribbonTabs:RibbonTab[]=[
-  {...moduleTab("home"),groups:[
-    moduleTab("home").groups[0],
-    {label:"Explore",items:[
-      {label:"Overview",href:"/overview",icon:Activity},
-      {label:"3D factory",href:"/factory",icon:Factory},
-      {label:"Intelligence",href:"/intelligence",icon:Radar},
+const ribbonTabs: RibbonTab[] = [
+  {...moduleTab("home"), matchPrefixes:["/overview","/agent","/agent-studio"], groups:[
+    {label:"Workspace", items:[
+      {label:"Live signals", href:"/", icon:Activity},
+      {label:"Overview", href:"/overview", icon:Home},
     ]},
-    {label:"Create",items:[
-      {label:"Connect source",href:"/?view=connect",icon:PlugZap},
-      {label:"Voice command",href:"/overview#quick-voice-input",icon:Mic},
+    {label:"Automation", items:[
+      {label:"Automations", href:"/agent-studio", icon:Bot},
+      {label:"Rules", href:"/?view=rules", icon:GitBranch},
+      {label:"New rule", href:"/?view=draft", icon:Zap},
+      {label:"Voice command", href:"/overview#quick-voice-input", icon:Mic},
     ]},
   ]},
-  {...moduleTab("organisation"),label:"Workspace",groups:[
-    ...moduleTab("organisation").groups,
-    {label:"Team",items:[{label:"Add member",href:"/?view=members",icon:Building2}]},
-  ]},
-  {...groupTab("factory","Digital twins",["factory","machine-twin","experience-twin","process-twin"]),
-    groups:[
-      {label:"Live views",items:[
-        {label:"Live signals",href:"/",icon:Activity},
-        {label:"3D factory",href:"/factory",icon:Box},
-        {label:"Knowledge graph",href:"/factory#graph",icon:GitBranch},
-      ]},
-      {label:"Twins",items:["machine-twin","experience-twin","process-twin"].map(id=>{
-        const {label,icon,href}=moduleTab(id);
-        return {label,icon,href};
-      })},
+  {...moduleTab("machine-twin"), matchPrefixes:["/machine","/factory","/intelligence"], groups:[
+    {label:"Assets", items:[
+      {label:"Health & RUL", href:"/machine-twin", icon:Gauge},
+      {label:"3D factory", href:"/factory", icon:Factory},
+      {label:"Knowledge graph", href:"/factory#graph", icon:GitBranch},
     ]},
-  {...moduleTab("agent-studio"),groups:[{label:"Automation",items:[
-    {label:"Rules",href:"/?view=rules",icon:GitBranch},
-    {label:"New rule",href:"/?view=draft",icon:Zap}
-  ]},...moduleTab("agent-studio").groups]},
-  {...groupTab("operations","Operations",["operations","inventory"]),groups:[
-    ...moduleTab("operations").groups,
-    {label:"Resources",items:[{label:"Plant operations",href:"/ops",icon:Factory},{label:"Inventory",href:"/inventory",icon:Package},
-      {label:"Shifts",href:"/process-twin",icon:CalendarClock}]},
+    {label:"Diagnostics", items:[
+      {label:"Forecasts & drift", href:"/intelligence#drift", icon:Activity},
+      {label:"Blast radius", href:"/intelligence#blast-radius", icon:Radar},
+    ]},
   ]},
-  moduleTab("integrations"), moduleTab("intelligence"), moduleTab("administration")
+  {...moduleTab("process-twin"), matchPrefixes:["/process","/operations","/incidents","/handover","/ops","/inventory"], groups:[
+    {label:"Operations", items:[
+      {label:"Shifts & orders", href:"/process-twin", icon:CalendarClock},
+      {label:"Incidents", href:"/incidents", icon:Bell},
+      {label:"Handover", href:"/handover", icon:AudioLines},
+      {label:"Plant operations", href:"/ops", icon:Factory},
+      {label:"Inventory", href:"/inventory", icon:Package},
+    ]},
+  ]},
+  {...moduleTab("experience-twin"), groups:[
+    {label:"Knowledge", items:[
+      {label:"Lessons library", href:"/experience-twin", icon:BookOpen},
+      {label:"Upload SOP / manual", href:"/experience-twin#upload", icon:Upload},
+      {label:"Translate lessons", href:"/experience-twin#translate", icon:Globe2},
+    ]},
+  ]},
+  {...moduleTab("organisation"), label:"Workspace", matchPrefixes:["/integrations","/administration","/ops/connections"], groups:[
+    {label:"Workspace settings", items:[
+      {label:"Organisation", href:"/organisation", icon:Building2},
+      {label:"Add member", href:"/?view=members", icon:Building2},
+      {label:"Integrations", href:"/integrations", icon:PlugZap},
+      {label:"Connect source", href:"/?view=connect", icon:Activity},
+      {label:"Administration", href:"/administration", icon:ShieldCheck},
+    ]},
+  ]},
 ];
 
 function RibbonContents({tab}:{tab:RibbonTab}){
-  const {setCommandOpen,toggleTerminal,refreshSession}=useEnterprise();
+  const {setCommandOpen,toggleTerminal,refreshSession,session,devRole,setDevRole}=useEnterprise();
   const router=useRouter();
   const view=useSearchParams().get("view");
   const pathname=usePathname();
@@ -446,20 +449,25 @@ function RibbonContents({tab}:{tab:RibbonTab}){
       </div>
       <small>{group.label}</small>
     </div>)}
+    {tab.id === "organisation" && <details className="kr-developer-menu">
+      <summary>Developer tools</summary>
+      <button type="button" onClick={toggleTerminal}><Terminal size={16}/> Open terminal</button>
+      {session?.mode === "local_dev" && <label>Local role <select value={devRole}
+        onChange={e => setDevRole(e.target.value as DevRoleId)}>
+        {DEV_ROLES.map(role => <option key={role.id} value={role.id}>{role.label}</option>)}
+      </select></label>}
+    </details>}
   </div>;
 }
 
 export function EnterpriseRibbon() {
   const path=usePathname();
   const router=useRouter();
-  const {theme,toggleTheme,orgs,orgId,selectOrg,session,devRole,setDevRole,
-    setCommandOpen,language,setLanguage,ribbonCollapsed,toggleRibbon,toggleTerminal}=useEnterprise();
-  const active=ribbonTabs.find(t=>isTabActive(path,t))||ribbonTabs[0];
-  const sub=ENTERPRISE_TABS.find(t=>isTabActive(path,t));
-  const current=sub&&sub.id!==active.id?{...active,groups:[
-    ...active.groups.slice(0,2),
-    ...sub.groups
-  ]}:active;
+  const {theme,toggleTheme,orgs,orgId,selectOrg,
+    setCommandOpen,language,setLanguage,ribbonCollapsed,toggleRibbon}=useEnterprise();
+  const active = ribbonTabs.find(tab => tab.id === "organisation" && isTabActive(path, tab))
+    ?? ribbonTabs.find(tab => isTabActive(path, tab))
+    ?? ribbonTabs[0];
   const tabs=React.useRef<HTMLElement>(null);
   const [edges,setEdges]=React.useState({left:false,right:false});
   function measure(){
@@ -494,15 +502,10 @@ export function EnterpriseRibbon() {
         <option value="new">+ New workspace</option>
       </select>}
       <div className="kr-tools">
-        {session?.mode === "local_dev" && <select aria-label="Local role" value={devRole}
-          onChange={e => setDevRole(e.target.value as DevRoleId)}>
-          {DEV_ROLES.map(r => <option key={r.id} value={r.id}>Local · {r.label}</option>)}
-        </select>}
         <select aria-label="Voice language" value={language} onChange={e => setLanguage(e.target.value as LanguageCode)}>
           {SUPPORTED_LANGUAGES.map(l => <option key={l.code} value={l.code}>{l.native}</option>)}
         </select>
         <button aria-label="Search commands" title="Search (Ctrl+K)" onClick={() => setCommandOpen(true)}><Search size={17}/></button>
-        <button aria-label="Open terminal" title="Terminal" onClick={toggleTerminal}><Terminal size={17}/></button>
         <AccountMenu/>
         <button aria-label="Change theme" title="Change theme" onClick={toggleTheme}>{theme === "dark" ? <Sun size={17}/> : <Moon size={17}/>}</button>
       </div>
@@ -520,6 +523,6 @@ export function EnterpriseRibbon() {
         {ribbonCollapsed?<ChevronDown size={15}/>:<ChevronUp size={15}/>}
       </button>
     </div>
-    {!ribbonCollapsed && <React.Suspense><RibbonContents tab={current}/></React.Suspense>}
+    {!ribbonCollapsed && <React.Suspense><RibbonContents tab={active}/></React.Suspense>}
   </header>;
 }
