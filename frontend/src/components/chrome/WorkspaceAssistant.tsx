@@ -4,14 +4,16 @@ import VoiceOrb from "../spatial/VoiceOrb";
 import {useAssistantVoice} from "./useAssistantVoice";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useId, useState } from "react";
+import {TwinVoiceContext} from "./TwinVoice";
+import { useContext, useEffect, useRef, useId, useState } from "react";
 import { ArrowUp, Sparkles, X, History, Mic, Square, RotateCcw } from "lucide-react";
 import { enterpriseFetch } from "@/lib/enterpriseApi";
 import { fetchExperience, fetchIncidents, fetchMachines, fetchProcessTwin } from "@/lib/twinApi";
 import { useEnterprise } from "./EnterpriseProvider";
 import {PhonePair} from "./PhonePair";
 import {onboard, pause, type Confirm} from "./visibleActions";
-import {routes, parseCommands, validate, perform, example, label, type Step} from "./workflow";
+import {routes, parseCommands, validate, perform, label, type Step} from "./workflow";
+import {requestedSetup,setupDetails,setupValue} from "./setupMemory";
 import styles from "./WorkspaceAssistant.module.css";
 
 type Plan = {
@@ -58,7 +60,8 @@ function narration(entry:Entry){
   return [entry.reply,...(entry.rows||[])].filter(Boolean).join("\n");
 }
 
-export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
+export function WorkspaceAssistant({ onClose,listenRequest=0 }: { onClose: () => void;listenRequest?:number }) {
+  const twin=useContext(TwinVoiceContext);
   const { orgId, language, activeOrg,loadingSession,session,devRole } = useEnterprise();
   const router = useRouter();
   const heading = useId();
@@ -150,15 +153,33 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
       check();
     },{check});
     try {
+      const desktop=remember&&!send?history.filter(e=>e.message&&!e.phone&&!e.message.startsWith("Phone · ")):[];
+      const form=send?null:document.querySelector<HTMLFormElement>(".kr-setup form");
+      const entered=(field:string)=>{
+        const input=form?.querySelector<HTMLInputElement>('input[name="'+field+'"]');
+        return input?.value===input?.dataset.assistantValue?undefined:input?.value.trim();
+      };
+      const names=setupDetails(desktop.map(e=>e.message),text,
+        {org:entered("org"),site:entered("site"),line:entered("line")});
+      const wantsSetup=!send&&requestedSetup(text);
       const direct=parseCommands(text);
+      // Resolve the setup before any automation. Do not let a model supply defaults.
+      const setup=wantsSetup?setupValue(names):null;
+      if(!wantsSetup&&!direct&&!send&&remember&&/^(?:what|which).*\b(?:setup details|workspace details|company name|site name|production line name)\b/i.test(text)){
+        item.reply=[names.org&&"Company "+names.org,names.site&&"Site "+names.site,names.line&&"Production line "+names.line].filter(Boolean).join(". ")||"I have no saved setup details yet.";
+        return;
+      }
+      const setupOnly=setup&&!direct&&!/;|\b(then|also|generate|simulate|start|open|inject|forecast|navigate|run|check)\b/i.test(text);
+      const explicit=direct||(setupOnly?[{action:"onboard",target:/\b(it infrastructure|IT:|cluster)\b/i.test(text)?"it":"manufacturing",value:setup!}]:undefined);
       if(!direct && /\bbrowser (click|fill|wait for)\b/i.test(text))throw Error("I can only control this Kriyant workspace.");
+      const view=send?"":twin?.current()||"";
       const planRequest=()=>enterpriseFetch<Plan>("/v1/enterprise/assistant/plan",{
           orgId,method:"POST",signal:AbortSignal.any([AbortSignal.timeout(32000),controller.signal]),
-          body:JSON.stringify({message:text,language,history:remember&&!send?
-            history.filter(e=>e.message&&e.reply&&!e.phone&&!e.message.startsWith("Phone · ")).slice(-6)
+          body:JSON.stringify({view,message:setup?"Onboard "+setup+". Other requested steps from this instruction: "+text:text,language,history:!setup?
+            desktop.slice(-6)
               .map(e=>({question:e.message.slice(0,500),answer:narration(e).slice(0,1000)})):[]})
         });
-      const plan:Plan=direct?{action:"workflow",steps:direct,target:"home",reply:"",title:"",content:""}:
+      const plan:Plan=explicit?{action:"workflow",steps:explicit,target:"home",reply:"",title:"",content:""}:
         await planRequest().catch(error=>{
           check();
           if(!String(error).includes("could not prepare"))throw error;
@@ -178,8 +199,17 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
         }
       }else{
         const steps=plan.action==="workflow"?plan.steps??[]:[{action:plan.action,target:plan.target}];
+        for(const task of steps){
+          if(task.action==="onboard"){
+            if(!setup)throw Error("Please explicitly request workspace creation and provide the three names.");
+            task.value=setup;
+          }
+          if(task.action==="fill"&&/^(?:org|organi[sz]ation|company|site|line|production line|environment|cluster)$/i.test(task.target?.trim()||"")&&!direct)
+            throw Error("Use the onboarding command to fill workspace details.");
+        }
+        if(setup&&steps[0]?.action!=="onboard")throw Error("Please confirm the workspace setup before requesting more steps.");
         validate(steps,!!send);
-        if(!orgId&&steps[0].action!=="onboard")throw Error("Start with Onboard Acme | Site A | Line 1");
+        if(!orgId&&steps[0].action!=="onboard")throw Error("Start by providing your company, site and production line.");
         setQueue(steps);
         const driftTimes=new Map<string,number>();
         const results:string[]=[];
@@ -226,6 +256,19 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
     }
   }
 
+  // Use the restored history even if the one-tap recorder started before hydration.
+  const submitVoice=useRef(run);
+  submitVoice.current=run;
+  const started=useRef(0);
+  useEffect(()=>{
+    if(!listenRequest||memory.key!==key||started.current===listenRequest)return;
+    const timer=setTimeout(()=>{
+      started.current=listenRequest;
+      if(!busy&&!draft&&!voice.stream&&!voice.waiting)void voice.listen(text=>void submitVoice.current(text));
+    },0);
+    return ()=>clearTimeout(timer);
+  },[listenRequest,memory.key,key]);
+
   async function saveLesson() {
     if (!draft || busy) return;
     setBusy(true);
@@ -255,7 +298,7 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
     <div ref={thread} className={styles.thread} aria-live="polite">
       <div className={styles.voice}>
         <button type="button" className={styles.orb} disabled={busy||!!draft||voice.waiting}
-          aria-label={voice.stream?"Finish recording":"Start voice input"} onClick={()=>void voice.listen(text=>void run(text))}>
+          aria-label={voice.stream?"Finish recording":"Start voice input"} onClick={()=>void voice.listen(text=>void submitVoice.current(text))}>
           <VoiceOrb stream={voice.stream} playing={voice.phase==="Speaking"} large/>
           {voice.stream?<Square size={18}/>:<Mic size={19}/>}
         </button>
@@ -270,7 +313,7 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
       </div>
       <details className={styles.controls}><summary>Controls & pairing</summary>
       <label><input type="checkbox" checked={remember} disabled={busy} onChange={e=>setRemember(e.target.checked)}/> Use recent conversation</label>
-      <p>Share the last six desktop exchanges with Sarvam for follow-ups. Clear history to forget them.</p>
+      <p>Sarvam uses six recent turns. Setup uses names from your last 40 desktop messages. Clear history to forget them.</p>
       <label>Control mode <select disabled={busy||!!draft} value={mode} onChange={e=>setMode(e.target.value)}>
         <option value="every">Ask every time</option><option value="changes">Ask for approval</option><option value="full">Full access</option>
       </select></label>
@@ -278,7 +321,7 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
       {orgId&&<PhonePair key={orgId} orgId={orgId} run={run}/>}
       <div>
         <p>Describe your goal in one message. I’ll show each step as I work. Never send passwords or keys.</p>
-        {(orgId?["Start all three simulators; open factory","List machines; list orders; list lessons","Turn on machine simulator","List the machines"]:[example,"Onboard Acme | Site A | Line 1","Onboard IT: Acme | Production | Cluster A"]).map(example =>
+        {(orgId?["Start all three simulators; open factory","List machines; list orders; list lessons","Turn on machine simulator","List the machines"]:["Create a workspace using my saved details","What setup details do you remember?"]).map(example =>
           <button className={styles.example} type="button" key={example} onClick={() => setMessage(example)}>{example}</button>
         )}
       </div></details>

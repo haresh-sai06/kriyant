@@ -7,8 +7,6 @@ export const routes = {
   intelligence:"/intelligence", administration:"/administration", connections:"/ops/connections",
 } as const;
 export type Step={action:string;target?:string;value?:string};
-export const example="Onboard Acme | Chennai | Line 1; generate Haas VF-2 CNC; start stream; inject bearing drift; check forecast; start all three simulators; open factory";
-
 function parseOne(text:string):Step[]|undefined {
   const match=(pattern:RegExp)=>text.match(pattern);
   if(/\b(and|then) (?:open|start|stop|create|generate|turn|inject|check|show|save|go|navigate|enable|disable)\b/i.test(text))return undefined;

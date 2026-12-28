@@ -11,7 +11,7 @@ export async function until<T>(find:()=>T | undefined | null | false, reason:str
   throw new Error(reason);
 }
 
-export async function activate(element:HTMLElement, confirm:Confirm, label:string, change=true) {
+export async function activate(element:HTMLElement, confirm:Confirm, label:string, change=true, verify?:()=>void) {
   await confirm(label,change);
   const panel=document.querySelector('[aria-label="Ask the workspace assistant"]');
   element.scrollIntoView({block:"center",inline:"nearest"});
@@ -27,6 +27,7 @@ export async function activate(element:HTMLElement, confirm:Confirm, label:strin
   pulse.style.cssText="position:fixed;z-index:10000;pointer-events:none;border:3px solid #13d9ae;border-radius:50%;width:32px;height:32px;left:"+(r.left+r.width/2-16)+"px;top:"+(r.top+r.height/2-16)+"px";
   document.body.appendChild(pulse);
   pulse.animate([{transform:"scale(.3)"},{transform:"scale(2)",opacity:0}],{duration:470}).onfinish=()=>pulse.remove();
+  verify?.();
   element.click();
 }
 
@@ -53,7 +54,7 @@ export async function simulate(twin:string,on:boolean,confirm:Confirm,push:(href
 }
 
 export async function onboard(names:string[],it:boolean,confirm:Confirm,push:(href:string)=>void,created:(id:string)=>void) {
-  if(names.length!==3 || names.some(n=>!n || n.length>120)) throw new Error("Use Onboard Acme | Site A | Line 1");
+  if(names.length!==3 || names.some(n=>!n || n.length>120)) throw new Error("Enter the company, site and production line.");
   if(!document.querySelector(".kr-setup")) await openView("/?view=new",confirm,push);
   const form=await until(()=>document.querySelector<HTMLFormElement>(".kr-setup form"),"Setup did not open.");
   await activate(form.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")[it?1:0],confirm,it?"Choose IT":"Choose manufacturing",false);
@@ -62,12 +63,18 @@ export async function onboard(names:string[],it:boolean,confirm:Confirm,push:(hr
     const input=form.querySelector<HTMLInputElement>('input[name="'+name+'"]')!;
     await activate(input,confirm,"Enter "+names[i],false);
     input.value=names[i];
+    input.dataset.assistantValue=names[i];
     input.dispatchEvent(new Event("input",{bubbles:true}));
   }
   const saved=(e:Event)=>created((e as CustomEvent<string>).detail);
   form.addEventListener("workspace-created",saved,{once:true});
   try {
-    await activate(form.querySelector("button.solid")!,confirm,"Create workspace "+names.join(" / "));
+    await activate(form.querySelector("button.solid")!,confirm,"Create workspace "+names.join(" / "),true,()=>{
+      const fields=new FormData(form);
+      if(["org","site","line"].some((k,i)=>fields.get(k)!==names[i])||
+         form.querySelectorAll("button[aria-pressed]")[it?1:0]?.getAttribute("aria-pressed")!=="true")
+        throw Error("The setup changed during review. Check the three fields and request onboarding again.");
+    });
   await until(()=>{
     const error=form.querySelector('[role="alert"]');
     if(error) throw new Error(error.textContent||"Setup failed.");

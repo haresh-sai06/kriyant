@@ -1,5 +1,6 @@
 "use client";
 
+import {TwinVoice} from "@/components/chrome/TwinVoice";
 import { TwinMark } from "@/components/twins/TwinMark";
 import { DemoScenario } from "@/components/twins/DemoScenario";
 
@@ -180,6 +181,7 @@ export default function MachineTwinPage() {
         </div>
         <TwinMark surface="machine"/>
         <div className={styles.headerActions}>
+          <TwinVoice className={styles.btn} snapshot={{view:"Machine Twin",selected:selected?{id:selected.id,name:selected.name,status:selected.status,health:selected.healthScore,remainingHours:selected.rulHours,drift:selected.driftScore}:null,feedStatus}}/>
           <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => setSynthOpen(true)}>
             <Sparkles size={13} /> Synthesize New 3D Twin
           </button>

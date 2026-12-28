@@ -1,5 +1,6 @@
 "use client";
 
+import {TwinVoice} from "@/components/chrome/TwinVoice";
 import { TwinMark } from "@/components/twins/TwinMark";
 import { DemoScenario } from "@/components/twins/DemoScenario";
 
@@ -121,6 +122,7 @@ export default function ProcessTwinPage() {
         </div>
         <TwinMark surface="process"/>
         <div className={styles.headerActions}>
+          <TwinVoice className={styles.btn} snapshot={{view:"Process Twin",shiftCount:data.shifts.length,orderCount:data.orders.length,shifts:data.shifts.slice(0,6).map(s=>[s.name,s.window]),orders:data.orders.slice(0,8).map(o=>({id:o.id,product:o.product,line:o.line,completed:o.completed,quantity:o.quantity,status:o.status}))}}/>
           <button type="button" className={styles.btn} onClick={() => setShowShiftForm((v) => !v)}>
             <Plus size={13} /> Add Shift
           </button>

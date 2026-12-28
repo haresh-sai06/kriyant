@@ -39,6 +39,7 @@ export function useAssistantVoice(scope:string,orgId:string,language:string){
         });
         if(signal.aborted)return;
         const player=new Audio("data:audio/wav;base64,"+result.audio_base64);
+        player.playbackRate=1.08;
         await new Promise<void>((resolve,reject)=>{
           const halt=()=>{player.pause();resolve()};
           signal.addEventListener("abort",halt,{once:true});

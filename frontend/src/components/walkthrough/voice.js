@@ -90,8 +90,11 @@ export function assistant(world){
    analyser.fftSize=256
    audioContext.createMediaStreamSource(input).connect(analyser)
    const bins=new Uint8Array(analyser.frequencyBinCount)
+   let speechAt=0,activeFrames=0
    function animate(){
     analyser.getByteFrequencyData(bins)
+    if(Math.max(...bins)>105){speechAt=performance.now();activeFrames++}
+    if(activeFrames>5&&performance.now()-speechAt>1350&&rec?.state==='recording'){rec.stop();return}
     $('mic').style.setProperty('--level',String(1+Math.max(...bins)*.00056))
     frame=requestAnimationFrame(animate)
    }
@@ -116,6 +119,7 @@ export function assistant(world){
     const r=await post('speak',{text:last.slice(0,480),language_code:lang,translate_from_english:lang!=='en-IN'})
     if(signal.aborted||turn!==generation)return
     player?.pause();player=new Audio('data:audio/wav;base64,'+r.audio_base64)
+    player.playbackRate=1.08
     player.onended=()=>glow(false);await player.play();status('Sarvam · Bulbul');return
    }
    if(clip){
@@ -157,7 +161,7 @@ export function assistant(world){
     clearTimeout(timer);stopMeter();stream.getTracks().forEach(t=>t.stop())
     run('query',new Blob(chunks,{type:'audio/webm'}))
    }
-   rec.start();meter(stream);glow(true);status('Listening · Click again to send to Sarvam')
+   rec.start();meter(stream);glow(true);status('Listening · Pause or tap again to send')
    timer=setTimeout(()=>{if(rec.state==='recording')rec.stop()},12000)
   }catch{stream?.getTracks().forEach(t=>t.stop());status('Microphone unavailable · Type instead')}
  }

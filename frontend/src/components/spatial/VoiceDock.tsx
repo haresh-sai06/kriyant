@@ -60,6 +60,7 @@ export function VoiceDock({
   onPresentation: (presentation: FloorPresentation) => void;
 }) {
   const [session, setSession] = useState<VoiceSession>(() => createVoiceSession(scope));
+  const [turns,setTurns]=useState<string[]>([]);
   const [expanded,setExpanded]=useState(false);
   const [input,setInput]=useState<MediaStream|null>(null);
   const [draft, setDraft] = useState("");
@@ -160,6 +161,12 @@ export function VoiceDock({
     sessionRef.current = next;
     setSession(next);
     applyEffect(next.turn.answer);
+    if(next.turn.answer){
+      const entry=trimmed+"\n"+next.turn.answer.text;
+      setTurns(old=>[...old,entry].slice(-40));
+      setDraft("");
+      playAnswer();
+    }
   }
 
   async function beginMic() {
@@ -222,14 +229,14 @@ export function VoiceDock({
       body.append("language_code",languageRef.current);
       setSession(current=>beginTranscription(current,begun.turnId));
       try{
-        const result=await apiRequest<{transcript:string;provider:string}>("/api/voice/transcribe-audio",{method:"POST",body});
+        const result=await apiRequest<{transcript:string;provider:string}>("/v1/enterprise/assistant/listen",{headers:{"X-Org-Id":scope.orgId},method:"POST",body});
         if(!mounted.current||turnRef.current!==begun.turnId)return;
         if(result.provider!=="sarvam_saaras_live"||!result.transcript.trim())throw Error();
         const ready=completeTranscription(beginTranscription(begun.session,begun.turnId),begun.turnId,result.transcript);
         sessionRef.current=ready;
         setDraft(result.transcript);
         ask(result.transcript);
-        if(sessionRef.current.turn.answer)playAnswer();
+
       }catch{
         if(mounted.current&&turnRef.current===begun.turnId)setSession(current=>failTranscription(current,begun.turnId,"Speech unavailable. Type a question or check Sarvam settings."));
       }
@@ -278,6 +285,7 @@ export function VoiceDock({
     sessionRef.current = marked;
     setSession(marked);
     const utterance = new SpeechSynthesisUtterance(plan.caption);
+    utterance.rate=1.08;
     utterance.lang = plan.spokenCode;
     const token = begun.token;
     utterance.onend = () => {
@@ -365,6 +373,10 @@ export function VoiceDock({
           {error.message}
         </p>
       ) : null}
+      <details className={styles.voiceCommands}>
+        <summary>History</summary>
+        {turns.slice(0,-1).map((t,i)=><p key={i} style={{whiteSpace:"pre-line"}}>{t}</p>)}
+        {turns.length>0&&<p>{turns[turns.length-1].split("\n")[0]}</p>}
       {answer ? (
         <div className={styles.voiceResult} aria-live="polite">
           <p className={styles.voiceAnswer}>{answer.text}</p>
@@ -395,6 +407,7 @@ export function VoiceDock({
           </button>
         </div>
       ) : null}
+      </details>
       <details className={styles.voiceCommands}>
         <summary>Supported commands</summary>
         <p>These commands do not start, stop, or connect equipment.</p>
