@@ -1,7 +1,8 @@
 /** @type {import('next').NextConfig} */
 const rawApiBase = (process.env.NEXT_PUBLIC_API_BASE_URL || "").trim().replace(/\/$/, "");
 const apiOrigin =
-  rawApiBase && rawApiBase !== "same-origin" ? rawApiBase : "http://127.0.0.1:8000";
+  (process.env.INTERNAL_API_URL || "").trim().replace(/\/$/, "") ||
+  (rawApiBase && rawApiBase !== "same-origin" ? rawApiBase : "http://127.0.0.1:8000");
 
 const nextConfig = {
   reactStrictMode: true,

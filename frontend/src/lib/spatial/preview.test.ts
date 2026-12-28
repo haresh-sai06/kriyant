@@ -337,6 +337,6 @@ test("classic shell stays single and the preview chunk is not on the classic imp
     const source = readFileSync(file, "utf8");
     return source.includes('"./FactoryPreview"') || source.includes("function FactoryPreview") || source.includes("mod.FactoryPreview");
   });
-  const names = mentions.map((file) => file.split("/").pop()).sort();
+  const names = mentions.map((file) => file.split(/[\\/]/).pop()).sort();
   assert.deepEqual(names, ["FactoryPreview.tsx", "SpatialPreviewSlot.tsx"]);
 });

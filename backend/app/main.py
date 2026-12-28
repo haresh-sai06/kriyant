@@ -23,6 +23,8 @@ from app.v1.routes_access_shifts import router as v1_access_shifts_router
 from app.v1.routes_handovers import router as v1_handovers_router
 from app.v1.routes_incidents import router as v1_incidents_router
 from app.enterprise import enterprise_router
+from app.enterprise.production import router as production_router
+from app.enterprise.walkthrough import router as walkthrough_router
 from app.enterprise.live import router as live_router, run_live
 from app.enterprise.seed import seed_enterprise_data
 from app.enterprise.terminal import router as enterprise_terminal_router
@@ -113,7 +115,8 @@ async def limit_live_ai_requests(request: Request, call_next):
                 public_demo.active.reset(token)
     path = request.url.path.rstrip("/")
     live_request = path in live_ai_paths or (path.startswith("/api/twins/") and path.endswith("/translate"))
-    if settings.has_live_sarvam_key and request.method == "POST" and live_request:
+    if request.method == "POST" and ((settings.has_live_sarvam_key and live_request)
+                                     or path.startswith("/v1/enterprise/walkthrough/")):
         now = monotonic()
         with live_ai_lock:
             while live_ai_requests and now - live_ai_requests[0] >= 3600:
@@ -143,6 +146,8 @@ def register_v1(target: FastAPI):
 
 register_v1(app)
 app.include_router(enterprise_router)
+app.include_router(walkthrough_router)
+app.include_router(production_router)
 app.include_router(live_router)
 app.include_router(enterprise_terminal_router)
 if not auth.LOCAL_OPEN:

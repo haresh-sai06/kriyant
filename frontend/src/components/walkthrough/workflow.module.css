@@ -1,0 +1,22 @@
+.review{margin:auto;padding:0;width:min(900px,95vw);max-height:90dvh;color:#e7f3ff;background:#081522;border:1px solid #345466;border-radius:14px;font:14px/1.55 system-ui;box-shadow:0 25px 100px #0009}
+.review[open]{display:flex;flex-direction:column}
+.review::backdrop{background:#020910c9;backdrop-filter:blur(6px)}
+.review header,.review section,.review footer{padding:18px 24px}
+.review header{background:linear-gradient(110deg,#153649,#091827);border-bottom:1px solid #254555}
+.review h2{font-size:26px;margin:5px 0}
+.review small,.review [role=status]{color:#70efdb;letter-spacing:.05em}
+.review [role=alert]{color:#ffbc86}
+.review section{overflow:auto}
+.review details{margin-top:10px;color:#abc6dc}
+.review fieldset{margin:14px 0 0;padding:0;border:0;min-width:0}
+.review article{background:#102334;border:1px solid #254256;padding:12px;margin-bottom:9px;border-radius:9px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto;gap:8px}
+.review button,.review select{background:#091925;color:inherit;border:1px solid #385467;padding:8px;border-radius:6px;cursor:pointer;font:inherit;min-width:0}
+.review button:hover{border-color:#70efdb}
+.review button:disabled{opacity:.45;cursor:default}
+.reason,.review footer span{font-size:13px;color:#a9c3d6}
+.reason{margin-top:7px}
+.review footer{display:flex;align-items:center;flex-wrap:wrap;gap:10px;border-top:1px solid #254555}
+.review footer span{margin-right:auto}
+.review footer button:last-child{background:#70efdb;color:#082421;font-weight:650}
+@media(max-width:650px){.row{grid-template-columns:minmax(0,1fr) auto}.review section,.review footer,.review header{padding:12px}.review footer span{display:none}}

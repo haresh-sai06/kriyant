@@ -5,9 +5,10 @@ import Link from "next/link";
 import { Box, Columns2, Network, Radar, Sparkles } from "lucide-react";
 import { useEnterprise } from "@/components/chrome/EnterpriseProvider";
 import { SpatialPreviewSlot } from "@/components/spatial/SpatialPreviewSlot";
+import { FactoryWalkthrough } from "@/components/walkthrough/Walkthrough";
 import Factory3DCanvas from "@/components/twins/Factory3DCanvas";
 import KnowledgeGraphCanvas from "@/components/twins/KnowledgeGraphCanvas";
-import TelemetryChart from "@/components/twins/TelemetryChart";
+import { LiveReadings } from "@/components/walkthrough/LiveReadings";
 import TwinSynthesizer from "@/components/twins/TwinSynthesizer";
 import {
   fetchBlastRadius,
@@ -52,6 +53,33 @@ import styles from "@/components/twins/twins.module.css";
 type ViewMode = "3d" | "graph" | "split";
 
 export default function FactoryPage() {
+  const [mode,setMode]=useState<"floor"|"graph"|"preview"|null>(null);
+  const selected=useRef<string|null>(null);
+  useEffect(()=>{
+    function readRoute(){
+      const params=new URLSearchParams(location.search);
+      selected.current=params.get("asset")||selected.current;
+      setMode(location.hash==="#graph"?"graph":params.has("spatial")?"preview":"floor");
+    }
+    readRoute();
+    window.addEventListener("hashchange",readRoute);
+    window.addEventListener("popstate",readRoute);
+    return ()=>{window.removeEventListener("hashchange",readRoute);window.removeEventListener("popstate",readRoute)};
+  },[]);
+  function switchMode(graph:boolean){
+    const url=new URL(location.href);
+    url.searchParams.delete("spatial");
+    if(selected.current)url.searchParams.set("asset",selected.current);
+    url.hash=graph?"graph":"";
+    window.history.pushState(null,"",url);
+    setMode(graph?"graph":"floor");
+  }
+  if(!mode)return null;
+  if(mode==="floor")return <FactoryWalkthrough initial={selected.current} pick={id=>{selected.current=id}} advanced={()=>switchMode(true)}/>;
+  return <AdvancedFactory key={mode} graphOnly={mode==="graph"} initial={selected.current} back={id=>{selected.current=id||selected.current;switchMode(false)}}/>;
+}
+
+function AdvancedFactory({graphOnly,initial,back}:{graphOnly:boolean;initial:string|null;back:(id:string)=>void}) {
   const { orgId, orgs } = useEnterprise();
   const orgName = orgs.find((org) => org.id === orgId)?.name ?? "Workspace";
   const [machines, setMachines] = useState<MachineAsset[]>([]);
@@ -59,8 +87,8 @@ export default function FactoryPage() {
   const [source, setSource] = useState<DataSourceMode>("LIVE");
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [selectedId, setSelectedId] = useState<string>("");
-  const [viewMode, setViewMode] = useState<ViewMode>("split");
+  const [selectedId, setSelectedId] = useState<string>(initial||"");
+  const [viewMode, setViewMode] = useState<ViewMode>(graphOnly?"graph":"split");
   useEffect(() => {
     function followRibbon() { setViewMode(location.hash === "#graph" ? "graph" : "split"); }
     followRibbon();
@@ -399,7 +427,7 @@ export default function FactoryPage() {
   return (
     <>
       <Suspense fallback={null}>
-        <PreviewSearchSync onActive={onActive} onNotice={onStorageNotice} disableRef={disableRef} />
+        {!graphOnly&&<PreviewSearchSync onActive={onActive} onNotice={onStorageNotice} disableRef={disableRef} />}
       </Suspense>
       <SpatialPreviewSlot
         enabled={previewOn}
@@ -454,6 +482,7 @@ export default function FactoryPage() {
         </div>
 
         <div className={styles.headerActions}>
+          <button type="button" className={styles.btn} onClick={()=>back(selectedId)}>← 3D walkthrough</button>
           <div className={styles.segBar}>
             <button type="button" className={`${styles.segBtn} ${viewMode === "3d" ? styles.segBtnActive : ""}`} onClick={() => setViewMode("3d")}>
               <Box size={12} /> 3D Floor
@@ -537,7 +566,7 @@ export default function FactoryPage() {
             <div className={styles.kpiCell}>
               <div className={styles.kpiLabel}>Fleet Avg Health</div>
               <div className={styles.kpiValue}>{avgHealth !== null ? `${avgHealth}%` : "—"}</div>
-              <div className={styles.kpiSub}>{avgHealth !== null ? "Live scored forecasts" : "Awaiting telemetry"}</div>
+              <div className={styles.kpiSub}>{avgHealth !== null ? "Live scored forecasts" : "No fleet score available"}</div>
             </div>
             <div className={styles.kpiCell}>
               <div className={styles.kpiLabel}>At-Risk Assets</div>
@@ -656,7 +685,7 @@ export default function FactoryPage() {
                     <h2 className={styles.panelTitle}>{selected.id} · {selected.code}</h2>
                   </div>
                   <span className={`${styles.badge} ${selected.status === "critical" ? styles.badgeCritical : selected.status === "warning" ? styles.badgeAccent : ""}`}>
-                    {selected.status}
+                    {selected.healthScore===null&&selected.status==="healthy"?"Unscored":selected.status}
                   </span>
                 </div>
                 <div className={styles.panelBody}>
@@ -693,13 +722,7 @@ export default function FactoryPage() {
                       </div>
                     </div>
 
-                    {selected.signals[0] ? (
-                      <TelemetryChart signal={selected.signals[0]} height={175} />
-                    ) : (
-                      <div className={styles.notice}>
-                        <span>Awaiting live telemetry. Configure a connector in <Link href="/integrations" style={{ textDecoration: "underline" }}>Integrations</Link>.</span>
-                      </div>
-                    )}
+                    <LiveReadings key={selected.id} assetId={selected.id} />
 
                     {selected.limitsPendingApproval && (
                       <div className={styles.notice}>

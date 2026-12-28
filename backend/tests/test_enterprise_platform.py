@@ -543,3 +543,30 @@ def test_clean_zero_seed_real_onboarding_journey(monkeypatch):
             assert unknown_machines == []
         finally:
             app.dependency_overrides.clear()
+
+
+def test_production_review(ent_client, monkeypatch):
+    from app.enterprise import production
+    from types import SimpleNamespace
+
+    url = "/v1/enterprise/walkthrough/workflow"
+    headers = {"X-Org-Id": "org-pune-pharma", "X-Dev-Role": "engineer"}
+    assert ent_client.get(url, headers={**headers,"X-Dev-Role":"operator"}).status_code == 403
+    data = ent_client.get(url, headers=headers).json()
+    ids = [m["id"] for m in data["machines"]]
+    a,b = next((x,y) for x in ids for y in ids if x!=y and [x,y] not in data["existing"]
+               and [y,x] not in data["existing"])
+    app.dependency_overrides[production.voice_client] = lambda: SimpleNamespace(settings=None)
+    link = {"source":ids.index(a)+1,"target":ids.index(b)+1,"reason":"Supplies input"}
+    monkeypatch.setattr(production,"infer",lambda *_:[link,link,{**link,"source":999},{}])
+    rev = {"revision":data["revision"]}
+    draft = ent_client.post(url+"/propose",headers=headers,json={**rev,"batch":0})
+    assert draft.json()["links"] == [{"source":a,"target":b,"reason":"Supplies input"}]
+    def approve(links):
+        return ent_client.post(url+"/approve",headers=headers,json={**rev,"links":links})
+    for invalid in [[a,a],[a,"m-press-12"],[a,b]]:
+        assert approve([[a,b],invalid]).status_code == 422
+    assert ent_client.get(url,headers=headers).json()==data
+    assert approve([[a,b]]).status_code==200
+    assert approve([[a,b]]).status_code==409
+    assert [a,b] in ent_client.get(url,headers=headers).json()["existing"]

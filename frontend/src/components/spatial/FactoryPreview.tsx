@@ -36,9 +36,12 @@ import { EvidenceInspector } from "./EvidenceInspector";
 import { EvidenceTime } from "./EvidenceTime";
 import { InspectorSheet } from "./InspectorSheet";
 import { SourceLabel } from "./SourceLabel";
+import { ProcessScene,sample } from "./ProcessScene";
+import { layoutFloor } from "@/lib/spatial/floor";
 import { SpatialFloor } from "./SpatialFloor";
 import { StageFrame } from "./StageFrame";
 import { VoiceDock } from "./VoiceDock";
+import { Walkthrough } from "../walkthrough/Walkthrough";
 import styles from "./spatial.module.css";
 
 const PRESENTATIONS: { id: FloorPresentation; label: string }[] = [
@@ -98,6 +101,10 @@ export function FactoryPreview({
   const [bound, setBound] = useState<{ orgId: string; droppedId: string | null }>({ orgId, droppedId: null });
   const [open, setOpen] = useState(false);
   const [presentation, setPresentation] = useState<FloorPresentation>("floor");
+  const [simulation,setSimulation]=useState(false);
+  const [sampleId,setSampleId]=useState("sample-1");
+  const [technical,setTechnical]=useState(false);
+  const connections=useMemo(()=>layoutFloor(assets,edges).links,[assets,edges]);
   const [advanced, setAdvanced] = useState(false);
   const [fitToken, setFitToken] = useState(0);
   const [signalByAsset, setSignalByAsset] = useState<Record<string, string>>({});
@@ -144,6 +151,9 @@ export function FactoryPreview({
     userId: session?.user_id ?? "",
     membershipId: `${session?.role ?? ""}\u001f${devRole}`,
   };
+  const simulatedWorld:typeof voiceWorld={...voiceWorld,incidentFeed:"ready",graphSource:"LIVE",
+    assets:sample.map(m=>({id:m.id,name:m.name,code:m.id,line:"Process line 01",signals:[],incidents:[],warning:!!m.status})),
+    edges:sample.slice(1).map((m,i)=>({id:m.id,source:sample[i].id,target:m.id,relation:"feeds"}))};
   const voiceKey = `${voiceScope.orgId}\u001f${voiceScope.userId}\u001f${voiceScope.membershipId}`;
 
   useEffect(() => {
@@ -251,6 +261,8 @@ export function FactoryPreview({
   }
 
   function choosePresentation(next: FloorPresentation) {
+    setSimulation(false);
+    setTechnical(false);
     setPresentation(next);
     setAdvanced(false);
   }
@@ -261,15 +273,17 @@ export function FactoryPreview({
         <div className={styles.floorHead}>
           <div className={styles.identity}>
             <p className={styles.kicker}>{orgName}</p>
-            <h1 className={styles.lineTitle}>{line}</h1>
-            <div className={styles.metaRow}>
+            <h1 className={styles.lineTitle}>{simulation?"Process line 01":line}</h1>
+            {simulation?<span>Simulation · 4 stations · 1 warning</span>:<><div className={styles.metaRow}>
               <SourceLabel mode={fetchMode} />
               <EvidenceTime raw={updatedRaw} />
               {demoLabel ? <span className={styles.demoChip}>{demoLabel}</span> : null}
             </div>
-            <p className={styles.census}>{censusCopy(census)}</p>
+            <p className={styles.census}>{censusCopy(census)}</p></>}
           </div>
           <div className={styles.switcher} role="group" aria-label="Factory presentation">
+            <Walkthrough selected={scopedId} onSelect={onSelect} className={styles.barButton} />
+            {!assets.length && fetchMode==="LIVE" && !simulation && !advanced && presentation==="floor" && <button className={styles.barButton} onClick={()=>{setTechnical(false);setSimulation(true)}}>Try simulation</button>}
             {PRESENTATIONS.map((item) => (
               <button
                 key={item.id}
@@ -285,7 +299,7 @@ export function FactoryPreview({
               type="button"
               className={`${styles.barButton} ${advanced ? styles.segOn : ""}`}
               aria-pressed={advanced}
-              onClick={() => setAdvanced(true)}
+              onClick={() => {setSimulation(false);setAdvanced(true)}}
             >
               Advanced
             </button>
@@ -300,7 +314,7 @@ export function FactoryPreview({
             </button>
             <button
               type="button"
-              id={INSPECT_BUTTON_ID}
+              id={INSPECT_BUTTON_ID} disabled={simulation}
               className={styles.barButton}
               ref={openerRef}
               aria-expanded={sheetOpen}
@@ -320,6 +334,9 @@ export function FactoryPreview({
         <div className={styles.child}>
           {advanced ? (
             children
+          ) : !technical && presentation==="floor" && (assets.length>0||simulation) && fetchMode!=="OFFLINE" ? (
+            <ProcessScene demo={simulation} setDemo={setSimulation} picked={sampleId} setPicked={setSampleId} assets={assets} links={connections} selected={scoped ? selectedId : null} onSelect={onSelect}
+              onInspect={()=>setOpen(true)} onList={()=>{setSimulation(false);setTechnical(true)}} inspecting={sheetOpen}/>
           ) : (
             <SpatialFloor
               key={orgId}
@@ -374,19 +391,19 @@ export function FactoryPreview({
         </InspectorSheet>
       </div>
       <VoiceDock
-        key={voiceKey}
+        key={voiceKey+String(simulation)}
         scope={voiceScope}
-        world={voiceWorld}
+        world={simulation?simulatedWorld:voiceWorld}
         language={language}
         stageMounted
-        selectedId={scoped?.id ?? null}
+        selectedId={simulation?sampleId:scoped?.id ?? null}
         preferredSignalByAsset={signalByAsset}
-        onFocus={onSelect}
-        onClear={onShowLine}
+        onFocus={simulation?setSampleId:onSelect}
+        onClear={simulation?()=>setSampleId(""):onShowLine}
         onSignal={(assetId, signalId) => {
           setSignalByAsset((current) => ({ ...current, [assetId]: signalId }));
         }}
-        onPresentation={choosePresentation}
+        onPresentation={simulation?()=>{}:choosePresentation}
       />
     </StageFrame>
   );

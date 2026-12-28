@@ -1,5 +1,6 @@
 "use client";
 
+import {useRouter} from "next/navigation";
 import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { CheckCircle2, ImagePlus, Lock, Sparkles, Upload, X } from "lucide-react";
@@ -23,6 +24,7 @@ interface TwinSynthesizerProps {
 }
 
 export default function TwinSynthesizer({ open, onClose, onMaterialized, target }: TwinSynthesizerProps) {
+  const router=useRouter();
   const [prompt, setPrompt] = useState("");
   const [language, setLanguage] = useState("en-IN");
   const [industry, setIndustry] = useState<IndustryId>("automotive");
@@ -196,6 +198,7 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized, target 
       return;
     }
     onMaterialized(out.created, out.message);
+    if(!target && out.created.length) router.push("/factory?workflow=review");
     setMatBusy(false);
     onClose();
   };

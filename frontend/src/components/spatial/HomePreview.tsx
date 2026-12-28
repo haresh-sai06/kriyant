@@ -150,7 +150,7 @@ export function HomePreview({ onClassic }: { onClassic: () => void }) {
         setAssetId(report.landId);
         setDiscovery(null);
         setKeys([]);
-        router.replace("/");
+        router.replace("/factory?workflow=review&asset="+encodeURIComponent(report.landId));
       } else if (ledgerRef.current.phase === "succeeded") {
         commit({ ...ledgerRef.current, phase: "failed", reloaded: true });
       }

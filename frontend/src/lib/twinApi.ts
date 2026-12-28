@@ -583,7 +583,18 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<ApiResult<
   }
 }
 
-function normalizeArchetype(value: unknown): EquipmentArchetype {
+function normalizeArchetype(value: unknown, label = ""): EquipmentArchetype {
+  const generic = !value || ["press","machine","equipment","generic"].includes(String(value).toLowerCase());
+  if(generic){
+    if(/conveyor|roller table/i.test(label))return "conveyor";
+    if(/cnc|machining cent/i.test(label))return "cnc";
+    if(/robot|weld(ing)? arm/i.test(label))return "robot";
+    if(/reactor|tank|mixing/i.test(label))return "reactor";
+    if(/server|rack/i.test(label))return "rack";
+    if(/loom/i.test(label))return "loom";
+    if(/furnace/i.test(label))return "furnace";
+    if(/turbine/i.test(label))return "turbine";
+  }
   const s = String(value ?? "press").toLowerCase();
   const allowed: EquipmentArchetype[] = [
     "press",
@@ -710,7 +721,7 @@ function normalizeMachine(raw: Record<string, unknown>, idx: number): MachineAss
     department: String(raw.department ?? props.department ?? ""),
     line: String(raw.line ?? raw.line_id ?? props.line ?? ""),
     industry: (props.industry as IndustryId) ?? (raw.industry as IndustryId) ?? "automotive",
-    archetype: normalizeArchetype(raw.archetype ?? props.archetype),
+    archetype: normalizeArchetype(raw.archetype ?? props.archetype, String(raw.name ?? raw.label ?? "")),
     status,
     healthScore: healthVal,
     rulHours: rulVal,

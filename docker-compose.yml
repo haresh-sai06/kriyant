@@ -17,7 +17,7 @@ services:
       POSTGRES_PASSWORD: kriyant_dev_password
       POSTGRES_DB: kriyant
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - kriyant_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -57,7 +57,9 @@ services:
       - "8000:8000"
     environment:
       <<: [*database, *sarvam]
+      WALKTHROUGH_LIVE_AI: ${WALKTHROUGH_LIVE_AI:-false}
       CORS_ORIGINS: http://localhost:3000
+      KRIYANT_WORKSTATION: "1"
       MOCK_ERP_URL: http://mock-erp:8010
       AGENT_SERVICE_URL: http://agent-service:8020
       SIMULATOR_URL: http://machine-simulator:8030
@@ -90,8 +92,8 @@ services:
 
   agent-service:
     build:
-      context: .
-      dockerfile: agent_service/Dockerfile
+      context: ./agent_service
+      dockerfile: Dockerfile
     restart: unless-stopped
     ports:
       - "8020:8020"
@@ -177,11 +179,15 @@ services:
       start_period: 10s
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        INTERNAL_API_URL: http://api:8000
     ports:
       - "3000:3000"
     environment:
       NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
+      INTERNAL_API_URL: http://api:8000
     depends_on:
       api:
         condition: service_healthy

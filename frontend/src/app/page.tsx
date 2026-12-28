@@ -8,6 +8,7 @@ import { FormEvent, Suspense, useEffect, useRef, useState } from "react";
 import { ArrowRight, ArrowLeft, Factory, Server, Plus, Check, Plug, Pause, Play, ChevronRight, Radio } from "lucide-react";
 import { enterpriseApi, enterpriseFetch } from "@/lib/enterpriseApi";
 import { useEnterprise } from "@/components/chrome/EnterpriseProvider";
+import { Walkthrough } from "@/components/walkthrough/Walkthrough";
 import { SpatialHomeSlot } from "@/components/spatial/SpatialHomeSlot";
 import { HOME_CHUNK_FAILURE, HOME_TITLE_ID, keepsClassicHome } from "@/lib/spatial/home";
 import { HomePreviewSync } from "@/lib/spatial/useHomePreview";
@@ -234,7 +235,7 @@ function Operations({view}:{view:string}){
     setAsset(id);setMetric("");setData(d=>d&&({...d,chart:[]}));setError("");
   }
   if(!asset||view==="connect")return can("connectors:manage")?
-    <Connect data={data} done={id=>{choose(id);update(v=>v+1);router.replace("/");}}/>:
+    <Connect data={data} done={id=>{choose(id);update(v=>v+1);router.replace("/factory?workflow=review&asset="+encodeURIComponent(id));}}/>:
     <p>Ask a workspace administrator to connect a source.</p>;
   const signal=asset.signals.find(s=>s.name===metric)||asset.signals[0];
   const label=(id:string)=>assets.find(a=>a.id===id)?.label;
@@ -295,10 +296,13 @@ function Operations({view}:{view:string}){
           </div>
           <p>{data.lines.find(l=>l.id===asset.line)?.label} / {asset.name} {asset.mode==="simulated"&&"· Simulated"}</p>
         </div>
-        {can("twins:write")&&<div className="kr-model">
+        <div className="kr-model">
+          <Walkthrough selected={asset.id} onSelect={id=>{if(assets.some(a=>a.id===id))choose(id)}} className="solid" />
+          {can("twins:write")&&<>
           <button onClick={()=>setModelOpen(true)}>{asset.has_model?"Replace 3D model":"Create 3D model"}</button>
           {asset.has_model&&<Link href="/factory">View 3D factory <ChevronRight size={14}/></Link>}
-        </div>}
+        </>}
+        </div>
         <div className="kr-grid">
           <div className="kr-signals"><small>Signals · {asset.signals.length}</small>
             {asset.signals.map(s=><button key={s.name} aria-pressed={signal.name===s.name} onClick={()=>{setMetric(s.name);setData({...data,chart:[]});}}>

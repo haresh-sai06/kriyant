@@ -1504,6 +1504,7 @@ def get_machine_twin(
         ],
         "forecasts": [
             {
+                "computed_at": f.computed_at.isoformat() if f.computed_at else None,
                 "signal_name": f.signal_name,
                 "health_score": f.health_score,
                 "rul_hours": f.rul_hours,

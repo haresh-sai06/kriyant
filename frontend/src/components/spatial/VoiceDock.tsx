@@ -15,7 +15,7 @@ import {
   noteExternalSelection,
   notePlaybackProvider,
   submitQuestion,
-  transcribeFactoryClip,
+  completeTranscription,
   beginTranscription,
   type VoiceAnswer,
   type VoiceScope,
@@ -24,6 +24,10 @@ import {
   createVoiceSession,
 } from "@/lib/spatial/voice";
 import styles from "./spatial.module.css";
+
+import VoiceOrb from "./VoiceOrb";
+import css from "./process.module.css";
+import {apiRequest} from "@/lib/api";
 
 const ERROR_LABEL: Record<string, string> = {
   microphone: "Microphone",
@@ -56,6 +60,8 @@ export function VoiceDock({
   onPresentation: (presentation: FloorPresentation) => void;
 }) {
   const [session, setSession] = useState<VoiceSession>(() => createVoiceSession(scope));
+  const [expanded,setExpanded]=useState(false);
+  const [input,setInput]=useState<MediaStream|null>(null);
   const [draft, setDraft] = useState("");
   const sessionRef = useRef(session);
   const worldRef = useRef(world);
@@ -195,21 +201,41 @@ export function VoiceDock({
       return;
     }
     streamRef.current = stream;
-    const recorder = new MediaRecorder(stream);
+    setInput(stream);
+    let recorder:MediaRecorder;
+    try{recorder=new MediaRecorder(stream)}catch{
+      releaseCapture();setSession(current=>denyMicrophone(current,begun.turnId));return;
+    }
     recorderRef.current = recorder;
     const chunks: Blob[] = [];
     recorder.ondataavailable = (event) => {
       if (event.data.size > 0) chunks.push(event.data);
     };
-    recorder.onstop = () => {
-      const byteLength = chunks.reduce((sum, chunk) => sum + chunk.size, 0);
-      chunks.length = 0;
-      stream.getTracks().forEach((track) => track.stop());
-      if (streamRef.current === stream) streamRef.current = null;
-      if (!mounted.current || turnRef.current !== begun.turnId) return;
-      const result = transcribeFactoryClip({ byteLength });
-      setSession((current) => failTranscription(beginTranscription(current, begun.turnId), begun.turnId, result.message));
+    recorder.onstop = async () => {
+      stream.getTracks().forEach(track=>track.stop());
+      if(!mounted.current||turnRef.current!==begun.turnId)return;
+      streamRef.current=null;
+      setInput(null);
+      const type=recorder.mimeType.split(";")[0]||"audio/webm";
+      const body=new FormData();
+      body.append("file",new Blob(chunks,{type}),"question."+type.split("/")[1]);
+      body.append("language_code",languageRef.current);
+      setSession(current=>beginTranscription(current,begun.turnId));
+      try{
+        const result=await apiRequest<{transcript:string;provider:string}>("/api/voice/transcribe-audio",{method:"POST",body});
+        if(!mounted.current||turnRef.current!==begun.turnId)return;
+        if(result.provider!=="sarvam_saaras_live"||!result.transcript.trim())throw Error();
+        const ready=completeTranscription(beginTranscription(begun.session,begun.turnId),begun.turnId,result.transcript);
+        sessionRef.current=ready;
+        setDraft(result.transcript);
+        ask(result.transcript);
+        if(sessionRef.current.turn.answer)playAnswer();
+      }catch{
+        if(mounted.current&&turnRef.current===begun.turnId)setSession(current=>failTranscription(current,begun.turnId,"Speech unavailable. Type a question or check Sarvam settings."));
+      }
     };
+    const limit=window.setTimeout(()=>{if(recorder.state==="recording")recorder.stop()},20000);
+    recorder.addEventListener("stop",()=>clearTimeout(limit),{once:true});
     recorder.start();
   }
 
@@ -262,6 +288,7 @@ export function VoiceDock({
         return next;
       });
     };
+    utterance.onerror=utterance.onend;
     synth.speak(utterance);
   }
 
@@ -277,12 +304,13 @@ export function VoiceDock({
   const answer = session.turn.answer;
   const error = session.turn.error;
 
+  if(!expanded)return <button className={css.ask} onClick={()=>setExpanded(true)} aria-expanded={false}><VoiceOrb large={false} stream={null} playing={false}/>Ask Kriyant <Mic size={17}/></button>;
   return (
-    <section className={styles.voiceDock} aria-label="Factory questions" id="spatial-voice-dock">
-      <p className={styles.kicker}>Questions</p>
-      <p className={styles.voiceLimit}>
-        Fixed commands for this factory view. Not a general conversation. The microphone starts only when you press it, and the clip is discarded here. It is not uploaded. These buttons change the question or the playback. They do not start, stop, or connect equipment.
-      </p>
+    <section className={css.panel} aria-label="Factory questions" id="spatial-voice-dock">
+      <header><strong>{recording?"Listening…":transcribing?"Transcribing…":session.turn.playing?"Kriyant · Speaking":"Ask Kriyant"}</strong>
+      <button className={styles.barButton} onClick={()=>{cancelRecording();stopAudio();setExpanded(false)}}>Close</button></header>
+      <VoiceOrb large stream={recording?input:null} playing={session.turn.playing}/>
+      <p>Try “Which machine needs me?” Microphone clips go to Sarvam for transcription after stopping or after 20 seconds.</p>
       <form
         className={styles.voiceForm}
         onSubmit={(event) => {
@@ -314,7 +342,7 @@ export function VoiceDock({
               </button>
               <button type="button" className={styles.barButton} onClick={finishRecording}>
                 <Square size={14} aria-hidden="true" />
-                Stop recording
+                Stop recording and ask
               </button>
             </>
           ) : null}
@@ -369,7 +397,7 @@ export function VoiceDock({
       ) : null}
       <details className={styles.voiceCommands}>
         <summary>Supported commands</summary>
-        <p>These phrases are the whole matcher. Speech-to-text for this dock is not connected.</p>
+        <p>These commands do not start, stop, or connect equipment.</p>
         <ul>
           {COMMAND_GROUPS.map((group) => (
             <li key={group.intent}>
