@@ -79,7 +79,14 @@ def plan_workspace_action(request: AssistantRequest, sarvam: SarvamClient) -> As
         content = response.json()["choices"][0]["message"]["content"]
         if not isinstance(content, str):
             raise TypeError("Expected a text response")
-        plan = AssistantPlan.model_validate(_extract_json_object(content))
+        payload = _extract_json_object(content)
+        if payload and payload.get("action") == "workflow":
+            # A workflow has no top-level destination. Sarvam may emit null placeholders.
+            payload = {"action": "workflow", "steps": [
+                {k: v for k, v in step.items() if v is not None}
+                if isinstance(step, dict) else step for step in payload["steps"]
+            ]}
+        plan = AssistantPlan.model_validate(payload)
     except (KeyError, IndexError, TypeError, ValidationError) as exc:
         raise ValueError("Sarvam returned an invalid workspace plan") from exc
     if plan.action == "workflow":

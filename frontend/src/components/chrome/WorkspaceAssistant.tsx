@@ -8,19 +8,14 @@ import { enterpriseFetch } from "@/lib/enterpriseApi";
 import { fetchExperience, fetchIncidents, fetchMachines, fetchProcessTwin } from "@/lib/twinApi";
 import { useEnterprise } from "./EnterpriseProvider";
 import {PhonePair} from "./PhonePair";
-import {clickNamed, fillField, onboard, openView, simulate} from "./visibleActions";
+import {onboard, pause, type Confirm} from "./visibleActions";
+import {routes, parseCommands, validate, perform, example, label, type Step} from "./workflow";
+import {browserAction} from "./browserAction";
 import styles from "./WorkspaceAssistant.module.css";
 
-const routes = {
-  home: "/", machine: "/machine-twin", process: "/process-twin",
-  experience: "/experience-twin", factory: "/factory", workspace: "/organisation",
-  incidents: "/incidents", handover: "/handover", automations: "/agent-studio",
-  integrations: "/integrations", inventory:"/inventory", operations:"/operations",
-  intelligence:"/intelligence", administration:"/administration", connections:"/ops/connections",
-} as const;
-
 type Plan = {
-  action: "navigate" | "inspect" | "draft_lesson" | "reply";
+  steps?: Step[];
+  action: "workflow" | "navigate" | "inspect" | "draft_lesson" | "reply";
   target: keyof typeof routes;
   reply: string;
   title: string;
@@ -59,7 +54,7 @@ async function inspect(target: Plan["target"]): Promise<string[]> {
 }
 
 export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
-  const { orgId, language, activeOrg } = useEnterprise();
+  const { orgId, language, activeOrg,loadingSession } = useEnterprise();
   const router = useRouter();
   const heading = useId();
   const [message, setMessage] = useState("");
@@ -69,34 +64,45 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState("");
 
 
+  const current=useRef({orgId,activeOrg,loadingSession});
+  current.current={orgId,activeOrg,loadingSession};
+  const expected=useRef(orgId);
+  const cancel=useRef(new AbortController());
+  const [queue,setQueue]=useState<Step[]>([]);
+  const [index,setIndex]=useState(0);
   useEffect(()=>{
-    const pending=sessionStorage.getItem("pending-onboard");
-    if(!pending||!activeOrg)return;
-    const data=JSON.parse(pending);
-    if(activeOrg.name===data.name && Date.now()-data.time<30000){
-      setHistory([{message:"",reply:"Onboarded "+activeOrg.name+". Your workspace is ready.",href:"/"}]);
-      sessionStorage.removeItem("pending-onboard");
+    if(orgId!==expected.current){
+      cancel.current.abort();
+      setHistory([]);setDraft(null);setMode("changes");setQueue([]);
+      approval?.(false);setApproval(null);
+      expected.current=orgId;
     }
-  },[activeOrg]);
+  },[orgId]);
   const [mode,setMode]=useState("changes");
   const [step,setStep]=useState("");
   const [approval,setApproval]=useState<((ok:boolean)=>void)|null>(null);
   const locked=useRef(false);
   const alive=useRef(true);
   const thread=useRef<HTMLDivElement>(null);
-  useEffect(()=>{alive.current=true;return ()=>{alive.current=false;};},[]);
-  useEffect(()=>{if(thread.current)thread.current.scrollTop=thread.current.scrollHeight;},[history,step,error,draft,approval]);
+  useEffect(()=>{alive.current=true;return ()=>{alive.current=false;cancel.current.abort();};},[]);
+  useEffect(()=>{if(thread.current)thread.current.scrollTop=thread.current.scrollHeight;},[history,step,error,draft,approval,index]);
 
   async function run(raw:string,send?:(text:string,href?:string)=>void){
     const text=raw.trim();
     if (!text || locked.current || busy || draft) {send?.("Finish the current task on desktop first.");return;}
     locked.current=true;
+    const controller=cancel.current=new AbortController();
+    const check=()=>{
+      if(!alive.current||controller.signal.aborted||current.current.orgId!==expected.current)throw Error("Workflow stopped.");
+    };
+    setQueue([]);setIndex(0);
     setBusy(true);
     setError("");
     if(!send)setMessage("");
     const item:Entry={message:(send?"Phone · ":"")+text,reply:""};
-    setHistory(h=>[...h,item]);
-    const confirm=async(label:string,change:boolean)=>{
+    setHistory(h=>[...h,{...item}]);
+    const confirm:Confirm=Object.assign(async(label:string,change:boolean)=>{
+      check();
       if(!alive.current)throw new Error("Session closed.");
       setStep(label);
       if(mode==="every" || (mode==="changes"&&change)){
@@ -105,68 +111,81 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
         setApproval(null);
         if(!ok)throw new Error("Cancelled on desktop.");
       }
-    };
+      check();
+    },{check});
     try {
-      const trailing=text.match(/^(?:turn |switch )?(machine|process|experience)(?: twin)?(?: demo)?(?: simulator| simulation)? (on|off)$/i);
-      const sim=text.match(/^(?:turn |switch )?(on|off|start|stop) (?:the )?(machine|process|experience)(?: twin)?(?: demo)?(?: simulator| simulation)?$/i)
-        ?? (trailing ? ["",trailing[2],trailing[1]] : null);
-      const setup=text.match(/^(?:onboard|create workspace) (IT: )?(.+)$/i);
-      const fill=text.match(/^fill (.+?) with (.+)$/i);
-      const click=text.match(/^click (.+)$/i);
-      const target=Object.keys(routes).find(key=>text.toLowerCase().replace(/^(open|show|go to) (the )?(3d )?/,"").replace(/ twin$/,"")===key) as Plan["target"]|undefined;
-      if(setup && send)throw new Error("Create a new workspace on desktop. Pairing is limited to this workspace.");
-      if(setup){
-        const names=setup[2].split("|").map(v=>v.trim());
-        sessionStorage.setItem("pending-onboard",JSON.stringify({name:names[0],time:Date.now()}));
-        await onboard(names,!!setup[1],confirm,router.push);
-        item.reply="Created workspace "+names[0];item.href="/";
-      } else if(!orgId){
-        throw new Error("Try Onboard Acme | Site A | Line 1 or Onboard IT: Acme | Production | Cluster A");
-      } else if(sim){
-        const on=/^(start|on)$/i.test(sim[1]);
-        const twin=sim[2].toLowerCase();
-        await simulate(twin,on,confirm,router.push);
-        item.reply=twin+" simulation is "+(on?"on":"off")+".";
-        item.href=location.pathname;
-      } else if(fill){
-        await fillField(fill[1],fill[2],confirm);
-        item.reply="Filled "+fill[1]+".";
-        item.href=location.pathname+location.search;
-      } else if(click){
-        await clickNamed(click[1],confirm);
-        item.reply="Clicked "+click[1]+".";
-        item.href=location.pathname+location.search;
-      } else {
-        const plan=target ? {action:"navigate" as const,target} : await enterpriseFetch<Plan>("/v1/enterprise/assistant/plan", {
-          orgId, method:"POST", signal:AbortSignal.timeout(32000),body:JSON.stringify({message:text,language})
+      const direct=parseCommands(text);
+      if(!direct && /\bbrowser (click|fill|wait for)\b/i.test(text))throw Error("Use explicit browser steps separated by semicolons.");
+      const planRequest=()=>enterpriseFetch<Plan>("/v1/enterprise/assistant/plan",{
+          orgId,method:"POST",signal:AbortSignal.any([AbortSignal.timeout(32000),controller.signal]),
+          body:JSON.stringify({message:text,language})
         });
-        if(!alive.current)return;
-        if(plan.action==="navigate"){
-          await openView(routes[plan.target],confirm,router.push);
-          item.reply="Opened "+(document.querySelector("main h1")?.textContent||plan.target)+".";
-          item.href=routes[plan.target];
-        }else if(plan.action==="inspect"){
-          await confirm("Read "+plan.target+" records",false);
-          item.rows=await inspect(plan.target);
-          item.reply=item.rows.length+" records shown.";
-          item.href=routes[plan.target];
-        }else if(plan.action==="draft_lesson"){
-          if(mode==="full"){
-            await enterpriseFetch("/v1/enterprise/assistant/lessons",{orgId,method:"POST",body:JSON.stringify({title:plan.title,content:plan.content,language_code:language})});
-            item.reply="Lesson saved for review.";item.href=routes.experience;
-          }else{
-            setDraft({title:plan.title,content:plan.content,language});
-            item.reply="Review the draft on desktop.";
-          }
-        }else item.reply=plan.reply;
+      const plan:Plan=direct?{action:"workflow",steps:direct,target:"home",reply:"",title:"",content:""}:
+        await planRequest().catch(error=>{
+          check();
+          if(!String(error).includes("could not prepare"))throw error;
+          setStep("Retrying the plan before taking any actions…");
+          return planRequest();
+        });
+      check();
+      if(plan.action==="reply")item.reply=plan.reply;
+      else if(plan.action==="draft_lesson"){
+        if(!orgId)throw Error("Create a workspace first.");
+        if(mode==="full"){
+          await enterpriseFetch("/v1/enterprise/assistant/lessons",{orgId,method:"POST",body:JSON.stringify({title:plan.title,content:plan.content,language_code:language})});
+          item.reply="Lesson saved for review.";item.href=routes.experience;
+        }else{
+          setDraft({title:plan.title,content:plan.content,language});
+          item.reply="Review the draft on desktop.";
+        }
+      }else{
+        const steps=plan.action==="workflow"?plan.steps??[]:[{action:plan.action,target:plan.target}];
+        validate(steps,!!send);
+        if(!orgId&&steps[0].action!=="onboard")throw Error("Start with Onboard Acme | Site A | Line 1");
+        setQueue(steps);
+        const results:string[]=[];
+        item.rows=results;
+        for(const [i,task] of steps.entries()){
+          check();
+          setIndex(i);
+          setStep(label(task));
+          send?.((i+1)+"/"+steps.length+" · "+label(task));
+          if(task.action==="onboard"){
+            const names=task.value!.split("|").map(v=>v.trim());
+            let saved="";
+            await onboard(names,task.target==="it",confirm,router.push,id=>{
+              if(controller.signal.aborted)return;
+              expected.current=saved=id;
+            });
+            const end=Date.now()+20000;
+            while(!controller.signal.aborted && Date.now()<end && (!saved||current.current.activeOrg?.id!==saved||current.current.loadingSession||location.search))await pause(180);
+            check();
+            if(!saved||current.current.activeOrg?.id!==saved||current.current.loadingSession)throw Error("Setup not confirmed. Check Home before retrying.");
+            results.push("Onboarded "+names[0]);
+          }else if(task.action==="inspect"){
+            await confirm("Read "+task.target+" records",false);
+            const rows=await inspect(task.target as Plan["target"]);
+            results.push(...(rows.length?rows:["No records found."]));
+          }else if(task.action==="browser"){
+            if(!direct||send)throw Error("Use an explicit desktop browser command.");
+            results.push(await browserAction(task,confirm));
+          }else results.push(await perform(task,confirm,router.push));
+          check();
+          setIndex(i+1);
+          item.href=task.action==="inspect"?routes[task.target as Plan["target"]]:location.pathname+location.search;
+          await pause(250);
+        }
+        item.reply=steps.length===1?"Done.":"Completed "+steps.length+" steps.";
       }
       send?.([item.reply,...(item.rows??[])].join("\n").slice(0,8000),item.href);
     }catch(failure){
-      sessionStorage.removeItem("pending-onboard");
+
+      if(!item.rows?.length)delete item.rows;
       item.reply=failure instanceof Error?failure.message:"Task failed.";
       send?.(item.reply);
     }finally{
-      setHistory(h=>[...h.slice(0,-1),{...item}]);
+      if(alive.current)setHistory(h=>h.length?[...h.slice(0,-1),{...item}]:h);
+      setQueue([]);
       setBusy(false);setStep("");locked.current=false;
     }
   }
@@ -202,10 +221,14 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
         <option value="every">Ask every time</option><option value="changes">Ask for approval</option><option value="full">Full access</option>
       </select></label>
       <p>{mode==="every"?"Confirm each control and record lookup.":mode==="changes"?"Navigate and read automatically. Confirm changes and button clicks.":"Desktop and paired phone can act within your role without confirmation. No terminal access."}</p>
-      {orgId&&<PhonePair orgId={orgId} run={run}/>}
+      {orgId&&<PhonePair key={orgId} orgId={orgId} run={run}/>}
+      <details><summary>Control another tab</summary>
+        <p>Unzip the <a href="/kriyant-browser.zip" download>dev extension</a>. In Chrome extensions enable Developer mode, choose Load unpacked and select its folder. Click its toolbar icon on a trusted HTTPS tab to connect for 10 minutes. Click again to disconnect.</p>
+        <p>Use “Browser fill Search with CNC; browser click Search; browser wait for Results”. Stay on the same site. Desktop only.</p>
+      </details>
       {!history.length && <div>
         <p>Try “Click Add Lesson / SOP” or “Fill Title with Bearing check”. Never send passwords or keys.</p>
-        {(orgId?["Open the 3D factory","Turn on machine simulator","List the machines"]:["Onboard Acme | Site A | Line 1","Onboard IT: Acme | Production | Cluster A"]).map(example =>
+        {(orgId?["Start all three simulators; open factory","Open the 3D factory","Turn on machine simulator","List the machines"]:[example,"Onboard Acme | Site A | Line 1","Onboard IT: Acme | Production | Cluster A"]).map(example =>
           <button className={styles.example} type="button" key={example} onClick={() => setMessage(example)}>{example}</button>
         )}
       </div>}
@@ -224,6 +247,9 @@ export function WorkspaceAssistant({ onClose }: { onClose: () => void }) {
           <button type="button" disabled={busy} onClick={() => { setDraft(null); setError(""); }}>Discard</button>
         </div>
       </section>}
+      {!!queue.length&&<ol className={styles.progress}>{queue.map((task,i)=>
+        <li key={i} aria-current={i===index?"step":undefined} data-done={i<index}>{i<index?"✓ ":""}{label(task)}</li>)}</ol>}
+      {busy&&!approval&&<button type="button" onClick={()=>cancel.current.abort()}>Stop workflow</button>}
       {busy && <p>{step||"Working…"}</p>}
       {approval&&<div><button onClick={()=>approval(true)}>Approve</button> <button onClick={()=>approval(false)}>Cancel</button></div>}
       {error && <p role="alert">{error}</p>}

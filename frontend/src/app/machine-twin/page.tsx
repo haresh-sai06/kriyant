@@ -1,5 +1,6 @@
 "use client";
 
+import {useEnterprise} from "@/components/chrome/EnterpriseProvider";
 import { DemoScenario } from "@/components/twins/DemoScenario";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -21,6 +22,8 @@ import {
 import styles from "@/components/twins/twins.module.css";
 
 export default function MachineTwinPage() {
+  const {orgId}=useEnterprise();
+  const storageKey="kriyant-machine-"+orgId;
   const [machines, setMachines] = useState<MachineAsset[]>([]);
   const [source, setSource] = useState<DataSourceMode>("LIVE");
   const [loading, setLoading] = useState(true);
@@ -31,17 +34,20 @@ export default function MachineTwinPage() {
   const [banner, setBanner] = useState<string | null>(null);
   const [feedStatus, setFeedStatus] = useState("Awaiting readings");
 
-  const loadMachines = useCallback(async () => {
+  const loadMachines = useCallback(async (preferred?:string) => {
     setLoading(true);
     const res = await fetchMachines();
     setMachines(res.machines);
     setSource(res.source);
     setErrorMsg(res.error ?? null);
+    const saved=sessionStorage.getItem(storageKey);
     setSelectedId((prev) =>
-      res.machines.some((m) => m.id === prev) ? prev : res.machines[0]?.id ?? ""
+      preferred && res.machines.some(m=>m.id===preferred) ? preferred : res.machines.some((m) => m.id === prev) ? prev : saved && res.machines.some(m=>m.id===saved) ? saved : res.machines[0]?.id ?? ""
     );
     setLoading(false);
-  }, []);
+  }, [storageKey]);
+
+  useEffect(()=>{if(selectedId)sessionStorage.setItem(storageKey,selectedId);},[selectedId,storageKey]);
 
   useEffect(() => {
     void loadMachines();
@@ -110,7 +116,7 @@ export default function MachineTwinPage() {
 
   const handleMaterialized = (_created: MachineAsset[], msg: string) => {
     setBanner(msg);
-    void loadMachines();
+    void loadMachines(_created[0]?.id);
   };
 
   return (
@@ -226,7 +232,7 @@ export default function MachineTwinPage() {
                     <span className={styles.badge}>
                       <Link2 size={10} /> {selected.protocol} · {selected.endpoint}
                     </span>
-                    <span className={`${styles.badge} ${feedStatus === "Connected" ? styles.badgeLive : styles.badgeMuted}`}>{feedStatus}</span>
+                    <span data-machine-id={selected.id} data-feed={feedStatus} className={`${styles.badge} ${feedStatus === "Connected" ? styles.badgeLive : styles.badgeMuted}`}>{feedStatus}</span>
                     <span className={`${styles.badge} ${selected.status === "critical" ? styles.badgeCritical : selected.status === "warning" ? styles.badgeAccent : styles.badgeLive}`}>
                       {selected.status}
                     </span>
@@ -243,7 +249,7 @@ export default function MachineTwinPage() {
                     </div>
                     <div className={styles.kpiCell}>
                       <div className={styles.kpiLabel}>RUL Forecast</div>
-                      <div className={styles.kpiValue}>{selected.rulHours !== null ? `${selected.rulHours}h` : "—"}</div>
+                      <div data-rul={selected.rulHours ?? ""} className={styles.kpiValue}>{selected.rulHours !== null ? `${selected.rulHours}h` : "—"}</div>
                       <div className={styles.kpiSub}>
                         {selected.rulLowHours !== null && selected.rulHighHours !== null
                           ? `CI [${selected.rulLowHours}h – ${selected.rulHighHours}h]`

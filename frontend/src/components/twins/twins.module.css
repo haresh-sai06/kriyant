@@ -802,3 +802,7 @@
 .twinSwitch[aria-checked=true] > span { background:#009b69 }
 .twinSwitch[aria-checked=true] > span::before { transform:translateX(18px) }
 .twinSwitch:disabled { opacity:.55; cursor:wait }
+
+@media(min-width:1000px) {
+  :global(.ent-shell:has([aria-label="Workspace assistant"][aria-expanded="true"])) .modalBackdrop {right:400px}
+}

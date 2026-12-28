@@ -1,4 +1,4 @@
-export type Confirm = (label: string, change: boolean) => Promise<void>;
+export type Confirm = ((label: string, change: boolean) => Promise<void>) & {check:()=>void};
 export const pause = (ms:number) => new Promise<void>(resolve=>setTimeout(resolve,ms));
 
 export async function until<T>(find:()=>T | undefined | null | false, reason:string):Promise<T> {
@@ -19,8 +19,14 @@ export async function activate(element:HTMLElement, confirm:Confirm, label:strin
   const hint=element.animate([{outline:"3px solid #16c9ab",outlineOffset:"9px"},{outline:"3px solid #16c9ab",outlineOffset:"2px"}],{duration:570,fill:"forwards"});
   await pause(580);
   hint.cancel();
+  confirm.check();
   if(!panel?.isConnected)throw new Error("Assistant closed.");
   if(!element.isConnected || element.matches(":disabled")) throw new Error("Control unavailable. Check the current page.");
+  const r=element.getBoundingClientRect();
+  const pulse=document.createElement("div");
+  pulse.style.cssText="position:fixed;z-index:10000;pointer-events:none;border:3px solid #13d9ae;border-radius:50%;width:32px;height:32px;left:"+(r.left+r.width/2-16)+"px;top:"+(r.top+r.height/2-16)+"px";
+  document.body.appendChild(pulse);
+  pulse.animate([{transform:"scale(.3)"},{transform:"scale(2)",opacity:0}],{duration:470}).onfinish=()=>pulse.remove();
   element.click();
 }
 
@@ -39,13 +45,14 @@ export async function simulate(twin:string,on:boolean,confirm:Confirm,push:(href
   await openView("/"+twin+"-twin",confirm,push);
   const findSwitch=()=>document.querySelector<HTMLButtonElement>('main [aria-label="'+twin+' demo simulator"]');
   const control=await until(()=>findSwitch() || document.querySelector<HTMLButtonElement>('main [data-demo-load]'),"Demo unavailable.");
+  if(control.hasAttribute("data-demo-load")&&!on)return;
   if(control.hasAttribute("data-demo-load")) await activate(control,confirm,"Load the three-twin CNC demo");
   const toggle=await until(()=>findSwitch(),"Create a site and line before starting the demo.");
   if(toggle.getAttribute("aria-checked")!==String(on)) await activate(toggle,confirm,"Turn "+twin+" simulation "+(on?"on":"off"));
   await until(()=>findSwitch()?.getAttribute("aria-checked")===String(on),"Could not confirm the switch. Check permissions.");
 }
 
-export async function onboard(names:string[],it:boolean,confirm:Confirm,push:(href:string)=>void) {
+export async function onboard(names:string[],it:boolean,confirm:Confirm,push:(href:string)=>void,created:(id:string)=>void) {
   if(names.length!==3 || names.some(n=>!n || n.length>120)) throw new Error("Use Onboard Acme | Site A | Line 1");
   if(!document.querySelector(".kr-setup")) await openView("/?view=new",confirm,push);
   const form=await until(()=>document.querySelector<HTMLFormElement>(".kr-setup form"),"Setup did not open.");
@@ -57,12 +64,16 @@ export async function onboard(names:string[],it:boolean,confirm:Confirm,push:(hr
     input.value=names[i];
     input.dispatchEvent(new Event("input",{bubbles:true}));
   }
-  await activate(form.querySelector("button.solid")!,confirm,"Create workspace "+names.join(" / "));
+  const saved=(e:Event)=>created((e as CustomEvent<string>).detail);
+  form.addEventListener("workspace-created",saved,{once:true});
+  try {
+    await activate(form.querySelector("button.solid")!,confirm,"Create workspace "+names.join(" / "));
   await until(()=>{
     const error=form.querySelector('[role="alert"]');
     if(error) throw new Error(error.textContent||"Setup failed.");
     return !form.isConnected;
   },"Workspace creation still pending. Check Home before retrying.");
+  } finally {form.removeEventListener("workspace-created",saved);}
 }
 
 export async function clickNamed(label:string,confirm:Confirm) {

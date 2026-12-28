@@ -285,7 +285,7 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized, target 
                 )}
               </div>
 
-              <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} disabled={busy||(!prompt.trim()&&!imagePreview)} onClick={handleSynthesize}>
+              <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} disabled={busy||(!prompt.trim()&&!imagePreview)} data-preview-twin onClick={handleSynthesize}>
                 <Sparkles size={13} /> {busy ? "Synthesizing 3D Assembly…" : "Generate preview"}
               </button>
 
@@ -368,7 +368,7 @@ export default function TwinSynthesizer({ open, onClose, onMaterialized, target 
                     </div>
                   </div>
 
-                  <button type="button" className={`${styles.btn} ${styles.btnAccent}`} disabled={matBusy} onClick={handleMaterialize}>
+                  <button type="button" className={`${styles.btn} ${styles.btnAccent}`} disabled={matBusy} data-save-twin onClick={handleMaterialize}>
                     <CheckCircle2 size={13} />
                     {matBusy ? "Saving…" : target ? "Attach model to twin" : "Save to 3D factory"}
                   </button>

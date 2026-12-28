@@ -2,6 +2,7 @@
 
 from datetime import timezone
 import logging
+import os
 from math import sin
 from typing import Literal
 
@@ -250,7 +251,18 @@ def poll_once():
                 ).all():
                     if source == "twin_sim":
                         node = db.get(KGNode, feed.asset)
-                        collect(db, feed, simulated_twin_rows(node, feed, utcnow()))
+                        now = utcnow()
+                        simulation = node.properties_json.get("simulation") or {}
+                        if (os.getenv("RENDER_EXTERNAL_HOSTNAME") == "kriyant-dev-api.onrender.com"
+                                and simulation.get("running") and now.timestamp() - simulation["changed_at"] > 600):
+                            # Abandoned QA sessions must not generate readings indefinitely.
+                            members = db.scalars(select(WorkspaceMember.email).where(
+                                WorkspaceMember.org_id == org_id)).all()
+                            if members and all(email.endswith("@example.test") for email in members):
+                                node.properties_json = {**node.properties_json,
+                                    "simulation": {**simulation, "running": False}}
+                                continue
+                        collect(db, feed, simulated_twin_rows(node, feed, now))
                     else:
                         collect(db, feed, rows)
         except Exception:

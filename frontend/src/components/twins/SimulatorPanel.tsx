@@ -24,10 +24,12 @@ export default function SimulatorPanel({ assetId, onFaultApplied, onIndustrySwit
   const [industry, setIndustry] = useState<IndustryId>("automotive");
   const [streaming, setStreaming] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
+  const [applied,setApplied]=useState("");
   const [statusMsg, setStatusMsg] = useState("Checking simulator…");
 
   useEffect(() => {
     let active = true;
+    setApplied("");
     setStreaming(null);
     void sendSimulatorControl({ action: "status", assetId }).then(result => {
       if (!active) return;
@@ -64,6 +66,7 @@ export default function SimulatorPanel({ assetId, onFaultApplied, onIndustrySwit
       fault,
     });
     setStatusMsg(`${res.source}: ${res.message}`);
+    setApplied(res.ok?fault:"");
     if (res.ok) onFaultApplied?.(fault, res.message);
     setBusy(false);
   };
@@ -101,7 +104,7 @@ export default function SimulatorPanel({ assetId, onFaultApplied, onIndustrySwit
         </span>
         {FAULTS.map((f) => (
           <button
-            key={f.id}
+            key={f.id} data-fault={f.id} data-applied={!busy && applied===f.id}
             type="button"
             disabled={busy || streaming !== true}
             className={`${styles.btn} ${styles.btnSm} ${f.id === "bearing_drift" || f.id === "thermal_runaway" ? styles.btnAccent : ""}`}

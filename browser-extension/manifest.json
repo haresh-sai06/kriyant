@@ -1,0 +1,10 @@
+{
+ "manifest_version":3,
+ "name":"Kriyant Dev · Connected tab",
+ "version":"1.0.0",
+ "permissions":["activeTab","scripting","storage"],
+ "host_permissions":["https://kriyant-dev.vercel.app/*"],
+ "background":{"service_worker":"worker.js"},
+ "action":{"default_title":"Connect or disconnect this HTTPS tab to Kriyant dev"},
+ "content_scripts":[{"matches":["https://kriyant-dev.vercel.app/*"],"js":["bridge.js"]}]
+}

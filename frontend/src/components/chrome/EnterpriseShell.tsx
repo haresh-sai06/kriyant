@@ -28,6 +28,6 @@ function WorkspaceFrame({children}:{children:React.ReactNode}) {
     <WorkspaceContent>{children}</WorkspaceContent>
     <CommandPalette />
     <WebTerminalDrawer />
-    {assistantOpen && <WorkspaceAssistant key={orgId} onClose={() => setAssistantOpen(false)} />}
+    {assistantOpen && <WorkspaceAssistant onClose={() => setAssistantOpen(false)} />}
   </div>;
 }

@@ -51,13 +51,15 @@ function Setup() {
   const [error,setError] = useState("");
   async function submit(e:FormEvent<HTMLFormElement>){
     e.preventDefault();
-    const fields=new FormData(e.currentTarget);
+    const form=e.currentTarget;
+    const fields=new FormData(form);
     const get=(key:string)=>String(fields.get(key)).trim();
     if(!get("org")||!get("site")||!get("line")) return setError("Enter all three names.");
     setBusy(true);
     try {
       const res=await enterpriseApi.onboardOrg({organisation:{name:get("org"),industry:it?"it":"manufacturing",default_language:language},
         factory:{name:get("site"),lines:[get("line")]}});
+      form.dispatchEvent(new CustomEvent("workspace-created",{detail:String(res.org_id)}));
       selectOrg(String(res.org_id));
       router.replace("/");
     } catch(e) { setError(message(e)); setBusy(false); }
