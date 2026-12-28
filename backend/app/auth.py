@@ -49,6 +49,7 @@ hasher = PasswordHasher()
 COOKIE = "kriyant_dev_session" if INTEGRATED else "kriyant_session"
 LIFETIME = 8 * 3600
 attempts: deque[float] = deque()
+registration_attempts: deque[float] = deque()
 lock = Lock()
 
 
@@ -72,7 +73,7 @@ def digest(token: str) -> str:
     return sha256(token.encode()).hexdigest()
 
 
-def current_user(request: Request, db: Session = Depends(get_db)) -> Account:
+def session_account(request: Request, db: Session = Depends(get_db)) -> Account:
     check_origin(request)
     if public_demo.active.get():
         return Account(email=public_demo.EMAIL, role="operator", name="Demo visitor")
@@ -85,6 +86,13 @@ def current_user(request: Request, db: Session = Depends(get_db)) -> Account:
         LoginSession.digest == digest(token), LoginSession.expires > int(time())))
     if not user:
         raise HTTPException(401, "Sign in to continue.")
+    return user
+
+
+def current_user(request: Request, db: Session = Depends(get_db)) -> Account:
+    user = session_account(request, db)
+    if public_demo.active.get():
+        return user
     if INTEGRATED:
         from app.scope import bind_scope
         bind_scope(db, user, subject(user))
@@ -101,7 +109,7 @@ def identity(user: Account) -> dict[str, str]:
     extra = {}
     if public_demo.active.get():
         extra = {"subject": "meena", "site": "site-1", "line": "L1", "preview": True}
-    elif INTEGRATED:
+    elif INTEGRATED and subject(user):
         from app.database import SessionLocal
         from app.scope import bind_scope
         with SessionLocal() as db:
@@ -151,7 +159,8 @@ class Registration(Login):
 def options(request: Request):
     from app.enterprise.auth import is_local_request
     local = is_local_request(request.client.host if request.client else None, request.url.hostname)
-    return {"registration": local and not INTEGRATED and environ.get("KRIYANT_WORKSTATION") == "1"}
+    hosted_signup = HOSTED and environ.get("KRIYANT_SELF_SIGNUP") == "1"
+    return {"registration": hosted_signup or (local and not INTEGRATED and environ.get("KRIYANT_WORKSTATION") == "1")}
 
 
 @router.post("/register", dependencies=[Depends(check_origin)], status_code=201)
@@ -164,6 +173,15 @@ def register(body: Registration, request: Request, response: Response, db: Sessi
     email = body.email.strip().lower()
     if not re.fullmatch(r"[^@\s]+@[^@\s]+[.][^@\s]+", email) or not body.name.strip():
         raise HTTPException(422, "Enter a name and valid email address.")
+    if email == public_demo.EMAIL or email in SUBJECTS:
+        raise HTTPException(409, "That address is reserved. Use a different email address.")
+    with lock:
+        now = time()
+        while registration_attempts and registration_attempts[0] <= now - 60:
+            registration_attempts.popleft()
+        if len(registration_attempts) >= 12:
+            raise HTTPException(429, "Too many signup attempts. Try again in a minute.")
+        registration_attempts.append(now)
     user = Account(email=email, name=body.name.strip(), role="operator",
                    password_hash=hasher.hash(body.password.get_secret_value()))
     db.add(user)
@@ -191,14 +209,14 @@ def login(body: Login, request: Request, response: Response, db: Session = Depen
 
 
 @router.get("/me")
-def me(response: Response, user: Account = Depends(current_user)):
+def me(response: Response, user: Account = Depends(session_account)):
     response.headers["Cache-Control"] = "no-store"
     return identity(user)
 
 
 @router.post("/password")
 def change_password(body: ChangePassword, request: Request, response: Response,
-                    user: Account = Depends(current_user), db: Session = Depends(get_db)):
+                    user: Account = Depends(session_account), db: Session = Depends(get_db)):
     db.refresh(user, with_for_update=True)
     verify(user, body.current.get_secret_value())
     user.password_hash = hasher.hash(body.replacement.get_secret_value())
