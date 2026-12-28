@@ -34,7 +34,8 @@ class AssistantPlan(BaseModel):
 
 PROMPT = """You are the Kriyant workspace assistant. Answer in the user's language.
 Return only JSON. For multiple actions or UI automation return
-{"action":"workflow","steps":[{"action":"onboard","target":"manufacturing","value":"Acme|Site A|Line 1"},{"action":"generate","value":"Haas VF-2 CNC"},{"action":"stream","value":"on"},{"action":"navigate","target":"factory"}]}.
+{"action":"workflow","steps":[{"action":"onboard","target":"manufacturing","value":"Acme|Site A|Line 1"},{"action":"generate","value":"Haas VF-2 CNC"},{"action":"stream","value":"on"},{"action":"drift"},{"action":"forecast"},{"action":"simulate","target":"machine","value":"on"},{"action":"simulate","target":"process","value":"on"},{"action":"simulate","target":"experience","value":"on"},{"action":"navigate","target":"factory"}]}.
+This example applies ONLY to a request to onboard, generate, start stream, inject drift, check forecast, run all 3 demos and open factory together. Omit any steps that were not requested. For workflow responses provide only action and steps, no reply.
 Use only requested steps in order, never invent names, values, actions or records.
 Allowed workflow steps with exact string fields:
 onboard target manufacturing or it, value organization|site|line (or organization|environment|cluster); first only.
@@ -58,6 +59,19 @@ For those requests, explain the relevant manual workspace path if applicable."""
 
 
 def plan_workspace_action(request: AssistantRequest, sarvam: SarvamClient) -> AssistantPlan:
+    try:
+        return _plan(request, sarvam, PROMPT)
+    except ValueError as error:
+        # Retry planning only. No tools or mutations have been run at this point.
+        reason = str(error)
+        if isinstance(error.__cause__, ValidationError):
+            reason = ", ".join(".".join(map(str, issue["loc"])) + " " + issue["type"]
+                               for issue in error.__cause__.errors()[:5])
+        return _plan(request, sarvam, PROMPT + "\nFix previous JSON validation errors: " + reason
+                     + ". Use exact lowercase action names, no markdown. All values are strings.")
+
+
+def _plan(request: AssistantRequest, sarvam: SarvamClient, prompt: str) -> AssistantPlan:
     settings = sarvam.settings
     response = httpx.post(
         f"{settings.sarvam_token_factory_base_url.rstrip('/')}/chat/completions",
@@ -68,7 +82,7 @@ def plan_workspace_action(request: AssistantRequest, sarvam: SarvamClient) -> As
             "max_tokens": 1600,
             "temperature": 0,
             "messages": [
-                {"role": "system", "content": PROMPT},
+                {"role": "system", "content": prompt},
                 {"role": "user", "content": f"Preferred language: {request.language}\n{request.message}"},
             ],
         },

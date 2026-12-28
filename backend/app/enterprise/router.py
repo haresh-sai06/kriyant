@@ -89,8 +89,10 @@ def assistant_plan(
         raise HTTPException(503, "The workspace assistant needs a live Sarvam API configuration.")
     try:
         plan = plan_workspace_action(body, sarvam)
-    except (httpx.HTTPError, ValueError):
-        raise HTTPException(502, "Sarvam could not prepare a workspace action. Try again.") from None
+    except ValueError:
+        raise HTTPException(502, "Sarvam could not prepare a workspace action. Separate commands with semicolons.") from None
+    except httpx.HTTPError:
+        raise HTTPException(502, "Sarvam is unavailable. Try the example commands or retry later.") from None
     if plan.action == "draft_lesson" and not ctx.has_permission("experience:write"):
         raise HTTPException(403, "Your workspace role cannot save lessons through the assistant.")
     return plan
