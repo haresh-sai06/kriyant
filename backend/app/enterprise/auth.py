@@ -265,7 +265,7 @@ def get_enterprise_context(
             raise HTTPException(status_code=403, detail="Demo workspace only.")
         return EnterpriseContext(
             user_id="demo", name="Demo visitor", role="operator", org_id=demo_org,
-            mode="enterprise", permissions={"twins:read"}, auth_method="public_demo",
+            mode="enterprise", permissions={"twins:read", "twins:write", "simulator:control", "experience:write"}, auth_method="public_demo",
         )
     mode = operating_mode()
     if mode == "local_dev":

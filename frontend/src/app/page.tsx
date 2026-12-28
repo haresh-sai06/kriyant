@@ -238,7 +238,7 @@ function Operations({view}:{view:string}){
   }
   if(!asset||view==="connect")return can("connectors:manage")?
     <Connect data={data} done={id=>{choose(id);update(v=>v+1);router.replace("/factory?workflow=review&asset="+encodeURIComponent(id));}}/>:
-    <p>Ask a workspace administrator to connect a source.</p>;
+    <p>No readings yet. <Link href="/machine-twin">Open Machine Twin and start the simulator</Link>.</p>;
   const signal=asset.signals.find(s=>s.name===metric)||asset.signals[0];
   const label=(id:string)=>assets.find(a=>a.id===id)?.label;
   const it=activeOrg?.industry==="it";

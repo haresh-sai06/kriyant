@@ -4,7 +4,7 @@ from app import auth, public_demo
 from app.main import app
 
 
-def test_demo_session_opens_isolated_read_only_enterprise_workspace(monkeypatch):
+def test_demo_session_opens_isolated_enterprise_workspace(monkeypatch):
     monkeypatch.setattr(auth, "PUBLIC_DEMO", True)
     monkeypatch.setattr(auth, "LOCAL_OPEN", False)
     with TestClient(app, base_url="https://testserver") as client:
@@ -20,3 +20,18 @@ def test_demo_session_opens_isolated_read_only_enterprise_workspace(monkeypatch)
         assert client.get("/v1/enterprise/orgs").status_code == 200
         assert client.get("/v1/enterprise/session", headers={"X-Org-Id": "real-org"}).status_code == 403
         assert client.post("/v1/enterprise/orgs", json={"name": "forbidden"}).status_code == 403
+
+        plan = client.post("/v1/enterprise/assistant/plan", json={"message": "list all machines available"})
+        assert plan.status_code == 200, plan.text
+        assert "Hydraulic Press 12" in plan.json()["reply"]
+        url = "/v1/enterprise/simulator/control"
+        asset = {"asset_id": "m-press-12"}
+        assert client.post(url, json={**asset, "action": "start"}).status_code == 200
+        fault = client.post(url, json={**asset, "action": "inject", "fault_type": "sustained_breach"})
+        assert fault.status_code == 200, fault.text
+        with TestClient(app, base_url="https://testserver") as other:
+            assert other.post("/api/auth/login", json={
+                "email": public_demo.EMAIL, "password": public_demo.PASSWORD,
+            }).status_code == 200
+            status = other.post(url, json={**asset, "action": "status"})
+            assert status.json()["data"]["streaming"] is False

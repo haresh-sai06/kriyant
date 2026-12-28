@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import get_db
-from app.models import Account, LoginSession
+from app.models import Account, LoginSession, SignupChallenge
 
 import json
 from app import public_demo
@@ -36,7 +36,6 @@ if HOSTED and not SUBJECTS:
         raise RuntimeError("Hosted operations require an explicit subject map or initial accounts.")
 LOCAL_OPEN = not INTEGRATED and environ.get("KRIYANT_LOCAL_OPEN") == "1"
 PUBLIC_DEMO = INTEGRATED and (HOSTED or environ.get("PUBLIC_DEMO") == "1")
-DEMO_TOKEN = "preview-" + token_urlsafe(32)
 COOKIE_PATH = "/"
 
 
@@ -150,7 +149,28 @@ def start_session(user: Account, request: Request, response: Response, db: Sessi
     return identity(user)
 
 
+class SignupEmail(BaseModel):
+    email: str = Field(max_length=254)
+
+
+def send_signup_code(email: str, code: str):
+    from email.message import EmailMessage
+    from smtplib import SMTP_SSL
+    from ssl import create_default_context
+
+    message = EmailMessage()
+    message["From"] = environ["KRIYANT_SMTP_FROM"]
+    message["To"] = email
+    message["Subject"] = "Verify your Kriyant email"
+    message.set_content(f"Your Kriyant verification code is:\n\n{code}\n\nIt expires in 15 minutes.")
+    with SMTP_SSL(environ["KRIYANT_SMTP_HOST"], int(environ.get("KRIYANT_SMTP_PORT", "465")),
+                  timeout=10, context=create_default_context()) as smtp:
+        smtp.login(environ["KRIYANT_SMTP_USER"], environ["KRIYANT_SMTP_PASSWORD"])
+        smtp.send_message(message)
+
+
 class Registration(Login):
+    code: str = Field(default="", max_length=100)
     name: str = Field(min_length=1, max_length=80)
     password: SecretStr = Field(min_length=12, max_length=256)
 
@@ -160,7 +180,41 @@ def options(request: Request):
     from app.enterprise.auth import is_local_request
     local = is_local_request(request.client.host if request.client else None, request.url.hostname)
     hosted_signup = HOSTED and environ.get("KRIYANT_SELF_SIGNUP", "1" if environ.get("RENDER_EXTERNAL_HOSTNAME") == "kriyant-dev-api.onrender.com" else "0") == "1"
-    return {"registration": hosted_signup or (local and not INTEGRATED and environ.get("KRIYANT_WORKSTATION") == "1")}
+    hosted_signup = hosted_signup and all(environ.get("KRIYANT_SMTP_" + key)
+                                          for key in ("HOST", "FROM", "USER", "PASSWORD"))
+    return {"email_verification": hosted_signup, "registration": hosted_signup or (local and not INTEGRATED and environ.get("KRIYANT_WORKSTATION") == "1")}
+
+
+@router.post("/signup-code", dependencies=[Depends(check_origin)], status_code=202)
+def signup_code(body: SignupEmail, request: Request, db: Session = Depends(get_db)):
+    import re
+    from smtplib import SMTPException
+
+    if not options(request)["email_verification"]:
+        raise HTTPException(403, "Email signup is unavailable.")
+    email = body.email.strip().lower()
+    if not re.fullmatch(r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+[.][a-z0-9]+", email):
+        raise HTTPException(422, "Enter a valid email address.")
+    with lock:
+        now = time()
+        while registration_attempts and registration_attempts[0] <= now - 60:
+            registration_attempts.popleft()
+        if len(registration_attempts) >= 12:
+            raise HTTPException(429, "Too many signup attempts. Try again in a minute.")
+        registration_attempts.append(now)
+    if email in SUBJECTS or email == public_demo.EMAIL or db.get(Account, email):
+        return {"accepted": True}
+    code = token_urlsafe(24)
+    db.execute(delete(SignupChallenge).where(SignupChallenge.expires <= int(now)))
+    db.add(SignupChallenge(digest=digest(code), email=email, expires=int(now) + 900))
+    db.commit()
+    try:
+        send_signup_code(email, code)
+    except (OSError, SMTPException):
+        db.execute(delete(SignupChallenge).where(SignupChallenge.digest == digest(code)))
+        db.commit()
+        raise HTTPException(503, "Could not send a verification email. Try again shortly.") from None
+    return {"accepted": True}
 
 
 @router.post("/register", dependencies=[Depends(check_origin)], status_code=201)
@@ -175,13 +229,15 @@ def register(body: Registration, request: Request, response: Response, db: Sessi
         raise HTTPException(422, "Enter a name and valid email address.")
     if email == public_demo.EMAIL or email in SUBJECTS:
         raise HTTPException(409, "That address is reserved. Use a different email address.")
-    with lock:
-        now = time()
-        while registration_attempts and registration_attempts[0] <= now - 60:
-            registration_attempts.popleft()
-        if len(registration_attempts) >= 12:
-            raise HTTPException(429, "Too many signup attempts. Try again in a minute.")
-        registration_attempts.append(now)
+    if HOSTED:
+        now = int(time())
+        challenge = db.execute(delete(SignupChallenge).where(
+            SignupChallenge.digest == digest(body.code.strip()),
+            SignupChallenge.email == email,
+            SignupChallenge.expires > now,
+        ).returning(SignupChallenge.digest)).scalar_one_or_none()
+        if challenge is None:
+            raise HTTPException(422, "The verification code is invalid or expired.")
     user = Account(email=email, name=body.name.strip(), role="operator",
                    password_hash=hasher.hash(body.password.get_secret_value()))
     db.add(user)
@@ -198,7 +254,10 @@ def login(body: Login, request: Request, response: Response, db: Session = Depen
     if PUBLIC_DEMO and body.email.strip().lower() == public_demo.EMAIL:
         if body.password.get_secret_value() != public_demo.PASSWORD:
             raise HTTPException(401, "Email or password is incorrect.")
-        response.set_cookie(COOKIE, DEMO_TOKEN, max_age=LIFETIME, httponly=True,
+        demo_token = public_demo.new_session()
+        if demo_token is None:
+            raise HTTPException(503, "All demo sandboxes are in use. Try again later.")
+        response.set_cookie(COOKIE, demo_token, max_age=3600, httponly=True,
                             secure=HOSTED or request.url.scheme == "https", samesite="strict", path="/")
         response.headers["Cache-Control"] = "no-store"
         return {"name": "Demo visitor", "email": public_demo.EMAIL, "role": "operator",

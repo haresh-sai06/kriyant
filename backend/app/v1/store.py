@@ -1179,13 +1179,13 @@ def resolve_database_url() -> str:
     return primary
 
 
-def create_v1_engine(url: str):
+def create_v1_engine(url: str, **engine_options):
     kwargs: dict = {"future": True, "pool_pre_ping": True}
     if url.startswith("sqlite"):
         kwargs["connect_args"] = {"check_same_thread": False}
         if url in {"sqlite://", "sqlite:///:memory:"} or ":memory:" in url:
             kwargs["poolclass"] = StaticPool
-    engine = create_engine(url, **kwargs)
+    engine = create_engine(url, **(kwargs | engine_options))
     if engine.dialect.name == "sqlite":
 
         @event.listens_for(engine, "connect")
