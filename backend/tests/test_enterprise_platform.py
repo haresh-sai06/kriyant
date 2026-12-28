@@ -65,6 +65,29 @@ def ent_client(ent_session, monkeypatch):
         app.dependency_overrides.clear()
 
 
+def test_assistant_plans_separately_from_permission_checked_lesson_write(ent_client, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.enterprise import router
+
+    model = SimpleNamespace(settings=SimpleNamespace(has_live_sarvam_key=True))
+    app.dependency_overrides[router.get_sarvam_client] = lambda: model
+    monkeypatch.setattr(router, "plan_workspace_action", lambda *_: router.AssistantPlan(
+        action="draft_lesson", target="experience", reply="Review the draft.",
+        title="Bearing inspection", content="Inspect the demo bearing.",
+    ))
+    path = "/v1/enterprise/assistant"
+    assert ent_client.post(f"{path}/plan", headers={"X-Dev-Role": "operator"},
+                           json={"message": "Draft a bearing inspection lesson"}).status_code == 403
+    plan = ent_client.post(f"{path}/plan", json={"message": "Draft a bearing inspection lesson"})
+    assert plan.status_code == 200
+    payload = {"title": plan.json()["title"], "content": plan.json()["content"]}
+    assert ent_client.post(f"{path}/lessons", headers={"X-Dev-Role": "operator"}, json=payload).status_code == 403
+    saved = ent_client.post(f"{path}/lessons", json=payload)
+    assert saved.status_code == 201
+    assert saved.json()["status"] == "pending_review"
+
+
 def test_pdf_import_persists_document_ai_source_pages(ent_client, monkeypatch):
     from types import SimpleNamespace
 

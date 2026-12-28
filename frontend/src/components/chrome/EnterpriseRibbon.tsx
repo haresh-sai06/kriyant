@@ -460,7 +460,7 @@ function RibbonContents({tab}:{tab:RibbonTab}){
   </div>;
 }
 
-export function EnterpriseRibbon() {
+export function EnterpriseRibbon({assistantOpen,onToggleAssistant}:{assistantOpen:boolean;onToggleAssistant:()=>void}) {
   const path=usePathname();
   const router=useRouter();
   const {theme,toggleTheme,orgs,orgId,selectOrg,
@@ -506,6 +506,8 @@ export function EnterpriseRibbon() {
           {SUPPORTED_LANGUAGES.map(l => <option key={l.code} value={l.code}>{l.native}</option>)}
         </select>
         <button aria-label="Search commands" title="Search (Ctrl+K)" onClick={() => setCommandOpen(true)}><Search size={17}/></button>
+        <button type="button" aria-label="Workspace assistant" aria-expanded={assistantOpen} title="Workspace assistant"
+          onClick={onToggleAssistant}><Sparkles size={17}/></button>
         <AccountMenu/>
         <button aria-label="Change theme" title="Change theme" onClick={toggleTheme}>{theme === "dark" ? <Sun size={17}/> : <Moon size={17}/>}</button>
       </div>

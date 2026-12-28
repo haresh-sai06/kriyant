@@ -91,7 +91,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-live_ai_paths = frozenset({"/api/voice/transcribe-audio", "/api/voice/speak", "/api/rules/draft", "/api/agent/instructions", "/api/handovers"})
+live_ai_paths = frozenset({
+    "/api/voice/transcribe-audio", "/api/voice/speak", "/api/rules/draft",
+    "/api/agent/instructions", "/api/handovers", "/v1/enterprise/assistant/plan",
+})
 live_ai_requests: deque[float] = deque()
 live_ai_lock = Lock()
 

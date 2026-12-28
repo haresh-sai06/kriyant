@@ -1,0 +1,36 @@
+.panel {
+  position: fixed;
+  z-index: 35;
+  inset: 0 0 0 auto;
+  width: min(400px, 100vw);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: var(--tile);
+  color: var(--ink);
+  border-left: 1px solid var(--rule);
+  box-shadow: -12px 0 36px rgb(0 0 0 / 16%);
+  font: 14px/1.45 var(--font-sans);
+}
+.header, .composer { display: flex; gap: 12px; align-items: center; padding: 14px 16px; }
+.header { justify-content: space-between; border-bottom: 1px solid var(--rule); }
+.header h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; }
+.thread { overflow: auto; padding: 16px; }
+.thread p { margin: 0 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.thread section { margin-bottom: 16px; }
+.thread a { color: var(--ink); text-decoration: underline; }
+.prompt, .draft { padding: 10px; background: var(--tile-subtle); border-radius: 8px; }
+.draft label { display: grid; gap: 4px; margin: 10px 0; }
+.draft div { display: flex; gap: 6px; }
+.composer { border-top: 1px solid var(--rule); }
+.composer textarea { flex: 1; min-width: 0; }
+.panel button, .panel textarea, .panel input {
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--paper);
+  color: inherit;
+  font: inherit;
+  padding: 7px 9px;
+}
+.panel button { cursor: pointer; }
+.panel button:disabled { opacity: .5; cursor: default; }
+.example { display: block; margin-bottom: 6px; }

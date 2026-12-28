@@ -12,9 +12,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
+from app.assistant_plan import AssistantPlan, AssistantRequest, plan_workspace_action
 from app.config import get_settings
 from app.database import get_db
 from app.document_ai import parse_pdf
+from app.dependencies import get_sarvam_client
 from app.sarvam_client import SarvamClient
 from app.enterprise.auth import (
     SAFETY_INVARIANTS,
@@ -71,6 +73,25 @@ from app.enterprise.sap_client import (
 from app.enterprise.seed import seed_org_governance
 
 router = APIRouter(prefix="/v1/enterprise", tags=["enterprise"])
+
+
+@router.post("/assistant/plan", response_model=AssistantPlan)
+def assistant_plan(
+    body: AssistantRequest,
+    ctx: EnterpriseContext = Depends(require_permission("twins:read")),
+    sarvam: SarvamClient = Depends(get_sarvam_client),
+) -> AssistantPlan:
+    if not ctx.org_id:
+        raise HTTPException(409, "Select a workspace before using the assistant.")
+    if not sarvam.settings.has_live_sarvam_key:
+        raise HTTPException(503, "The workspace assistant needs a live Sarvam API configuration.")
+    try:
+        plan = plan_workspace_action(body, sarvam)
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(502, "Sarvam could not prepare a workspace action. Try again.") from None
+    if plan.action == "draft_lesson" and not ctx.has_permission("experience:write"):
+        raise HTTPException(403, "Your workspace role cannot save lessons through the assistant.")
+    return plan
 
 AGENT_SERVICE_URL = lambda: os.environ.get("AGENT_SERVICE_URL", "http://127.0.0.1:8020").rstrip("/")
 SIMULATOR_URL = lambda: os.environ.get("SIMULATOR_URL", "http://127.0.0.1:8030").rstrip("/")
@@ -1674,6 +1695,27 @@ def create_experience(
     db.commit()
     db.refresh(doc)
     return _serialize_doc(doc)
+
+
+class AssistantLessonIn(BaseModel):
+    title: str = Field(min_length=1, max_length=120, pattern=r"\S")
+    content: str = Field(min_length=1, max_length=1800, pattern=r"\S")
+    language_code: str = Field(default="en-IN", max_length=20)
+
+
+@router.post("/assistant/lessons", status_code=201)
+def save_assistant_lesson(
+    body: AssistantLessonIn,
+    ctx: EnterpriseContext = Depends(require_permission("experience:write")),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    if not ctx.org_id:
+        raise HTTPException(409, "Select a workspace before saving a lesson.")
+    return create_experience(
+        ExperienceCreateIn(**body.model_dump(), consent_granted=False),
+        ctx,
+        db,
+    )
 
 
 @router.post("/twins/experience/upload", status_code=201)
