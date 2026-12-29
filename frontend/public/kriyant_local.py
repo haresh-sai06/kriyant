@@ -13,7 +13,7 @@ try:
 except ImportError:
     sys.exit("Run python -m pip install websockets==15.0.1 then start this script again.")
 
-ORIGIN = "https://kriyant-dev.vercel.app"
+ORIGIN = "https://kriyant-studio.vercel.app"
 
 
 def execute(command):

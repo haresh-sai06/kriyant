@@ -95,7 +95,15 @@ def assistant_plan(
     body: AssistantRequest,
     ctx: EnterpriseContext = Depends(assistant_access),
     sarvam: SarvamClient = Depends(get_sarvam_client),
+    db: Session = Depends(get_db),
 ) -> AssistantPlan:
+    if ctx.auth_method == "public_demo" and body.language in {"en", "en-IN"}:
+        words = set(body.message.casefold().strip("?! .").split())
+        if words & {"list", "show", "available"} and words & {"machines", "assets", "fleet"}:
+            names = db.scalars(select(KGNode.label).where(
+                KGNode.org_id == ctx.org_id, KGNode.node_type == "asset",
+            ).order_by(KGNode.label)).all()
+            return AssistantPlan(action="reply", reply="Sample machines: " + ", ".join(names))
     if not sarvam.settings.has_live_sarvam_key:
         sarvam = voice_client()
     try:
@@ -1640,6 +1648,19 @@ def control_simulator(
         KGNode.id == asset_id, KGNode.org_id == ctx.org_id, KGNode.node_type == "asset",
     )
     node = db.scalar(node_query if body.action == "status" else node_query.with_for_update()) if asset_id else None
+    if ctx.auth_method == "public_demo":
+        if node is None:
+            if body.action == "status":
+                return {"live": True, "data": {"streaming": False}}
+            raise HTTPException(404, "Select a sample machine first.")
+        from app.enterprise.live import collect, simulated_twin_rows
+        feed = db.get(Feed, node.id)
+        result = control_twin_simulator(body, db, ctx, node, feed)
+        feed = db.get(Feed, node.id)
+        if body.action != "status" and feed is not None:
+            collect(db, feed, simulated_twin_rows(node, feed, utcnow()))
+            db.commit()
+        return result
     if node and (node.properties_json or {}).get("synthesized"):
         feed = db.get(Feed, node.id)
         if feed is None or feed.source == "twin_sim":
@@ -2688,6 +2709,10 @@ async def synthesize_twin(
         raise HTTPException(status_code=422, detail="Provide a text description and/or an image to synthesize a 3D twin.")
     if len(body.description)>4000 or len(body.image_base64 or "")>5600000:
         raise HTTPException(413, "Use a shorter description or a photo under 4 MB.")
+    if ctx.auth_method == "public_demo":
+        if not body.description.strip():
+            raise HTTPException(422, "Enter a short machine description for sandbox geometry.")
+        return _fallback_synthesize(body.model_copy(update={"image_base64": None}))
     try:
         reference = await resolve_cnc_model(body.description, body.image_base64)
     except ValueError as exc:

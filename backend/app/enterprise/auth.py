@@ -257,6 +257,16 @@ def get_enterprise_context(
     request: Request,
     db: Session = Depends(get_db),
 ) -> EnterpriseContext:
+    from app import public_demo
+    if public_demo.active.get():
+        demo_org = "org-chennai-auto"
+        requested = (request.headers.get("X-Org-Id") or "").strip()
+        if requested and requested != demo_org:
+            raise HTTPException(status_code=403, detail="Demo workspace only.")
+        return EnterpriseContext(
+            user_id="demo", name="Demo visitor", role="operator", org_id=demo_org,
+            mode="enterprise", permissions={"twins:read", "twins:write", "simulator:control", "experience:write"}, auth_method="public_demo",
+        )
     mode = operating_mode()
     if mode == "local_dev":
         host = request.client.host if request.client else None

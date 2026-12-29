@@ -21,7 +21,7 @@ export function PhonePair({orgId,run}:{orgId:string;run:(message:string,send:(te
     try {
       const ticket=await enterpriseFetch<{ticket:string}>("/v1/enterprise/remote/ticket",{orgId,method:"POST"});
       if(!mounted.current)return;
-      const ws=new WebSocket("wss://kriyant-dev-api.onrender.com/v1/enterprise/remote/ws");
+      const ws=new WebSocket("wss://kriyant-api.onrender.com/v1/enterprise/remote/ws");
       socket.current=ws;
       ws.onopen=()=>ws.send(JSON.stringify(ticket));
       let paired=false;

@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { getTerminalWsUrl } from "@/lib/enterpriseApi";
+import { useAccount } from "@/components/Session";
 import { useEnterprise } from "./EnterpriseProvider";
 
 interface TermLine {
@@ -20,6 +21,7 @@ interface TermLine {
 
 export function WebTerminalDrawer() {
   const { terminalOpen, setTerminalOpen, orgId, devRole, session } = useEnterprise();
+  const demo = useAccount().preview === true;
   const [local,setLocal]=useState(false);
   const [code,setCode]=useState("");
   const [height, setHeight] = useState(290);
@@ -45,12 +47,17 @@ export function WebTerminalDrawer() {
     wsRef.current?.close();
     wsRef.current=null;
     setLines([]); setHistory([]); setInput(""); setHistoryIdx(-1);
+    if (demo) {
+      setWsState("connected");
+      append("sys", "Simulated terminal. Type help for available commands.");
+      return;
+    }
     if(!allowed){
       setWsState("fallback");
       append("err",orgId?"Your workspace role does not allow terminal access.":"Create or select a workspace first.");
       return;
     }
-    if(location.hostname==="kriyant-dev.vercel.app"){
+    if(location.hostname==="kriyant-studio.vercel.app"){
       setLocal(true);
       setWsState("idle");
       return;
@@ -77,7 +84,7 @@ export function WebTerminalDrawer() {
         append("err","Disconnected. Check your session and workspace permissions, then reconnect.");
       }
     };
-  },[allowed,append,orgId,devRole]);
+  },[allowed,append,orgId,devRole,demo]);
   function pairLocal(){
     if(!allowed||!code.trim())return;
     const token=code.trim();
@@ -153,7 +160,15 @@ export function WebTerminalDrawer() {
     setHistory((prev) => [raw, ...prev.filter((h) => h !== raw)].slice(0, 60));
     setHistoryIdx(-1);
 
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+    if (demo) {
+      switch (raw.trim()) {
+        case "help": append("out", "help  status  pwd  clear"); break;
+        case "status": append("out", "Chennai Automotive Plant sandbox ready."); break;
+        case "pwd": append("out", "/sandbox"); break;
+        case "clear": setLines([]); break;
+        default: append("err", "Unknown simulated command. Type help.");
+      }
+    } else if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(`${raw}\n`);
     } else {
       append("err","Reconnect before sending commands.");

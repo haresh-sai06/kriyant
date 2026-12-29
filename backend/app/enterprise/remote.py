@@ -35,7 +35,7 @@ async def relay(source, destination, limit):
 
 @router.websocket("/ws")
 async def remote(ws: WebSocket):
-    if ws.headers.get("origin") != "https://kriyant-dev.vercel.app":
+    if ws.headers.get("origin") != "https://kriyant-studio.vercel.app":
         await ws.close(code=1008)
         return
     await ws.accept()

@@ -20,7 +20,7 @@ function add(text,mine,href){
  const link=document.createElement("a");link.href=href;link.target="_blank";link.rel="noopener";link.textContent="View in Kriyant ↗";row.append(document.createElement("br"),link)}
  thread.append(row);thread.scrollTop=thread.scrollHeight;
 }
-const ws=new WebSocket("wss://kriyant-dev-api.onrender.com/v1/enterprise/remote/ws");
+const ws=new WebSocket("wss://kriyant-api.onrender.com/v1/enterprise/remote/ws");
 ws.onopen=()=>ws.send(JSON.stringify({code}));
 ws.onmessage=e=>{const result=JSON.parse(e.data);
  if(result.connected){state.textContent="Connected · Keep the desktop assistant open";button.disabled=false;add("Try “Open Process Twin” or “Turn on machine simulator”. Approvals appear on the desktop.");}
