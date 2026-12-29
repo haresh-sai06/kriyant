@@ -296,7 +296,7 @@ python run_dev.py
 ```
 
 1. Open **[http://localhost:3022](http://localhost:3022)**.
-2. The launcher prints the location of `demo.txt`, which contains the generated local accounts for an operator, two supervisors and a technician. On Windows this is `%LOCALAPPDATA%\Kriyant\dev-integrated\demo.txt`; elsewhere the same folder is under the user's home directory.
+2. The launcher prints the location of `demo.txt`, which contains the generated local accounts for an operator, three supervisors and a technician. On Windows this is `%LOCALAPPDATA%\Kriyant\dev-integrated\demo.txt`; elsewhere the same folder is under the user's home directory.
 3. Keep that file private. Press **Ctrl+C** in the terminal to stop the services.
 
 The integrated launcher starts the API on port **8125**, the demo ERP on **8126**, the workers and the frontend. To enable live Sarvam features, create `backend/.env` with `SARVAM_API_KEY=your_key` and `DEMO_MOCK_AI=false`, clear the shell's `DEMO_MOCK_AI` override, and restart the launcher.
