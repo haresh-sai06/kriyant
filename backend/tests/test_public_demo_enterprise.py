@@ -35,3 +35,19 @@ def test_demo_session_opens_isolated_enterprise_workspace(monkeypatch):
             }).status_code == 200
             status = other.post(url, json={**asset, "action": "status"})
             assert status.json()["data"]["streaming"] is False
+
+
+def test_named_preview_starter(monkeypatch):
+    monkeypatch.setattr(auth, "PUBLIC_DEMO", True)
+    monkeypatch.setattr(auth, "LOCAL_OPEN", False)
+    with TestClient(app, base_url="https://testserver") as client:
+        login = client.post("/api/auth/login", json={
+            "email":public_demo.EMAIL, "password":public_demo.PASSWORD, "demo_name":"Alex"})
+        assert login.json()["name"] == "Alex"
+        assert client.get("/api/auth/me").json()["name"] == "Alex"
+        url = "/v1/enterprise/live/"
+        started = client.post(url+"starter", json={"dataset":"assembly","line":"line-ev-chassis"})
+        assert started.status_code == 201, started.text
+        assert len(client.get(url+"workspace").json()["assets"]) >= 4
+        assert client.post("/v1/enterprise/orgs/onboard", json={}).status_code == 403
+        client.post("/api/auth/logout")

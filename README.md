@@ -181,6 +181,12 @@ The catalog is also available from `GET /api/languages`.
 
 ### Public demo — no account needed
 
+For a temporary simulation, enter a display name on the sign-in screen and choose **Start with sample data**. Choose a destination and a sample line, or add one machine by name. The isolated sandbox expires after one hour. Leave the name blank to open the original demo below.
+
+Signed-in workspace owners can choose **Starting data** when creating an organization or **Add assets** in Machine Twin later. Food processing includes five stations, assembly includes four and IT includes three. Simulated readings include 30 seconds of history. Persistent workspaces keep the assets when simulation pauses after one hour. Use **Start simulation** in Live signals to resume. Samples never connect to plant equipment.
+
+Hosted registration requires the Render service environment variables `KRIYANT_SMTP_HOST`, `KRIYANT_SMTP_FROM`, `KRIYANT_SMTP_USER` and `KRIYANT_SMTP_PASSWORD`. Set `KRIYANT_SMTP_PORT` to 465 for implicit TLS (default) or 587 for STARTTLS. Set `KRIYANT_SELF_SIGNUP=0` to disable signup explicitly. Verification codes expire after 15 minutes. Keep credentials in the deployment environment.
+
 1. Open **[Kriyant Studio](https://kriyant-studio.vercel.app/)** and select **Explore demo sandbox**.
 2. In **Machine Twin**, select a machine to see its readings.
 3. Open **3D factory**, pick a machine and use **Simulate failure** to see which connected machines are affected. Choose **Reset simulation** to restore the flow.

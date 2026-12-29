@@ -18,7 +18,7 @@ from app.assistant_plan import AssistantPlan, AssistantRequest, plan_workspace_a
 from app.config import get_settings
 from app.database import get_db
 from app.document_ai import parse_pdf
-from app.enterprise.live import Feed
+from app.enterprise.live import Feed, Starter, install_starter
 from app.enterprise.model_lookup import resolve_cnc_model
 from app.dependencies import get_sarvam_client
 from app.sarvam_client import SarvamClient
@@ -142,6 +142,7 @@ class OrgCreateIn(BaseModel):
 
 
 class OrgOnboardIn(BaseModel):
+    starter: str = Field(default="", pattern="^(food|assembly|it)?$")
     organisation: OrgCreateIn
     site_name: str = "Primary Plant"
     factory: dict[str, Any] = Field(default_factory=dict)
@@ -897,6 +898,11 @@ def onboard_org(
             )
         )
 
+    if body.starter:
+        db.flush()
+        assets, connectors = install_starter(db, org, Starter(dataset=body.starter, line=default_line_id))
+        created_assets.extend(assets)
+        created_connectors.extend(connectors)
     record_audit(
         db,
         ctx,

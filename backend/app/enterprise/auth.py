@@ -258,13 +258,14 @@ def get_enterprise_context(
     db: Session = Depends(get_db),
 ) -> EnterpriseContext:
     from app import public_demo
+    from app.auth import COOKIE
     if public_demo.active.get():
         demo_org = "org-chennai-auto"
         requested = (request.headers.get("X-Org-Id") or "").strip()
         if requested and requested != demo_org:
             raise HTTPException(status_code=403, detail="Demo workspace only.")
         return EnterpriseContext(
-            user_id="demo", name="Demo visitor", role="operator", org_id=demo_org,
+            user_id="demo", name=public_demo.display_name(request.cookies.get(COOKIE)), role="operator", org_id=demo_org,
             mode="enterprise", permissions={"twins:read", "twins:write", "simulator:control", "experience:write"}, auth_method="public_demo",
         )
     mode = operating_mode()
@@ -313,7 +314,7 @@ def get_enterprise_context(
             onboarding_required=False,
         )
 
-    from app.auth import COOKIE, check_origin
+    from app.auth import check_origin
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         check_origin(request)
     cookie_token = request.cookies.get(COOKIE)
