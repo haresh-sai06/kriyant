@@ -17,6 +17,12 @@ _stores = None
 sandbox = ContextVar("demo_sandbox", default=None)
 _sessions = {}
 _turns = {}
+_names = {}
+
+
+def display_name(token):
+    with _lock:
+        return _names.get(token, "Demo visitor")
 
 
 def take_assistant_turn(token):
@@ -32,17 +38,19 @@ def take_assistant_turn(token):
         return True
 
 
-def new_session():
+def new_session(name="Demo visitor"):
     with _lock:
         now = monotonic()
         for key, (expires, resources) in list(_sessions.items()):
             if expires <= now:
                 del _sessions[key]
                 _turns.pop(key, None)
+                _names.pop(key, None)
         if len(_sessions) >= 32:
             return None
         token = "preview-" + token_urlsafe(32)
         _sessions[token] = (now + 3600, None)
+        _names[token] = name
         return token
 
 
@@ -62,6 +70,7 @@ def end_session(token):
     with _lock:
         _sessions.pop(token, None)
         _turns.pop(token, None)
+        _names.pop(token, None)
 
 
 def stores():

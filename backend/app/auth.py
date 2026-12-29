@@ -53,6 +53,7 @@ lock = Lock()
 
 
 class Login(BaseModel):
+    demo_name: str = Field(default="", max_length=60)
     email: str = Field(max_length=254)
     password: SecretStr = Field(min_length=1, max_length=256)
 
@@ -75,7 +76,7 @@ def digest(token: str) -> str:
 def session_account(request: Request, db: Session = Depends(get_db)) -> Account:
     check_origin(request)
     if public_demo.active.get():
-        return Account(email=public_demo.EMAIL, role="operator", name="Demo visitor")
+        return Account(email=public_demo.EMAIL, role="operator", name=public_demo.display_name(request.cookies.get(COOKIE)))
     if LOCAL_OPEN:
         if not request.client or request.client.host not in {"127.0.0.1", "::1"} or request.url.hostname not in {"localhost","127.0.0.1","::1"}:
             raise HTTPException(403, "Local workspace only.")
@@ -155,7 +156,7 @@ class SignupEmail(BaseModel):
 
 def send_signup_code(email: str, code: str):
     from email.message import EmailMessage
-    from smtplib import SMTP_SSL
+    from smtplib import SMTP, SMTP_SSL
     from ssl import create_default_context
 
     message = EmailMessage()
@@ -163,8 +164,13 @@ def send_signup_code(email: str, code: str):
     message["To"] = email
     message["Subject"] = "Verify your Kriyant email"
     message.set_content(f"Your Kriyant verification code is:\n\n{code}\n\nIt expires in 15 minutes.")
-    with SMTP_SSL(environ["KRIYANT_SMTP_HOST"], int(environ.get("KRIYANT_SMTP_PORT", "465")),
-                  timeout=10, context=create_default_context()) as smtp:
+    port = int(environ.get("KRIYANT_SMTP_PORT", "465"))
+    context = create_default_context()
+    host = environ["KRIYANT_SMTP_HOST"]
+    with (SMTP(host, port, timeout=10) if port == 587 else
+          SMTP_SSL(host, port, timeout=10, context=context)) as smtp:
+        if port == 587:
+            smtp.starttls(context=context)
         smtp.login(environ["KRIYANT_SMTP_USER"], environ["KRIYANT_SMTP_PASSWORD"])
         smtp.send_message(message)
 
@@ -179,8 +185,8 @@ class Registration(Login):
 def options(request: Request):
     from app.enterprise.auth import is_local_request
     local = is_local_request(request.client.host if request.client else None, request.url.hostname)
-    hosted_signup = HOSTED and environ.get("KRIYANT_SELF_SIGNUP", "1" if environ.get("RENDER_EXTERNAL_HOSTNAME") == "kriyant-dev-api.onrender.com" else "0") == "1"
-    hosted_signup = hosted_signup and all(environ.get("KRIYANT_SMTP_" + key)
+    hosted_signup = HOSTED and environ.get("KRIYANT_SELF_SIGNUP", "1") == "1"
+    hosted_signup = hosted_signup and all(environ.get("KRIYANT_SMTP_" + key, "").strip()
                                           for key in ("HOST", "FROM", "USER", "PASSWORD"))
     return {"email_verification": hosted_signup, "registration": hosted_signup or (local and not INTEGRATED and environ.get("KRIYANT_WORKSTATION") == "1")}
 
@@ -210,7 +216,7 @@ def signup_code(body: SignupEmail, request: Request, db: Session = Depends(get_d
     db.commit()
     try:
         send_signup_code(email, code)
-    except (OSError, SMTPException):
+    except (OSError, SMTPException, ValueError):
         db.execute(delete(SignupChallenge).where(SignupChallenge.digest == digest(code)))
         db.commit()
         raise HTTPException(503, "Could not send a verification email. Try again shortly.") from None
@@ -254,13 +260,14 @@ def login(body: Login, request: Request, response: Response, db: Session = Depen
     if PUBLIC_DEMO and body.email.strip().lower() == public_demo.EMAIL:
         if body.password.get_secret_value() != public_demo.PASSWORD:
             raise HTTPException(401, "Email or password is incorrect.")
-        demo_token = public_demo.new_session()
+        demo_name = body.demo_name.strip() or "Demo visitor"
+        demo_token = public_demo.new_session(demo_name)
         if demo_token is None:
             raise HTTPException(503, "All demo sandboxes are in use. Try again later.")
         response.set_cookie(COOKIE, demo_token, max_age=3600, httponly=True,
                             secure=HOSTED or request.url.scheme == "https", samesite="strict", path="/")
         response.headers["Cache-Control"] = "no-store"
-        return {"name": "Demo visitor", "email": public_demo.EMAIL, "role": "operator",
+        return {"name": demo_name, "email": public_demo.EMAIL, "role": "operator",
                 "subject": "meena", "site": "site-1", "line": "L1", "preview": True}
     user = db.get(Account, body.email.strip().lower())
     verify(user, body.password.get_secret_value())

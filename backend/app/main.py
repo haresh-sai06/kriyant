@@ -143,6 +143,7 @@ async def limit_live_ai_requests(request: Request, call_next):
             response.delete_cookie(auth.COOKIE, path="/")
             return response
         allowed = {
+            "/v1/enterprise/live/starter",
             "/v1/enterprise/assistant/plan", "/v1/enterprise/assistant/listen",
             "/v1/enterprise/assistant/speak", "/v1/enterprise/simulator/control",
             "/v1/enterprise/twins/synthesize", "/v1/enterprise/twins/materialize",

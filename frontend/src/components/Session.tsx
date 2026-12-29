@@ -36,6 +36,7 @@ function AuthenticatedSession({children}:{children:ReactNode}) {
   const [error,setError]=useState("");
 
   const [emailVerification,setEmailVerification]=useState(false);
+  const [guest,setGuest]=useState("");
   const [codeSent,setCodeSent]=useState(false);
   const [pending,setPending]=useState(false);
   useEffect(()=>{
@@ -81,11 +82,11 @@ function AuthenticatedSession({children}:{children:ReactNode}) {
     setPending(true); setError("");
     try {
       const signed=await apiRequest<User>("/api/auth/login", {
-        method:"POST", body:JSON.stringify({email:"demo@kriyant.test",password:"Explore-Kriyant"}),
+        method:"POST", body:JSON.stringify({email:"demo@kriyant.test",password:"Explore-Kriyant",demo_name:guest.trim()}),
       });
       window.localStorage.removeItem("kriyant-active-org-id");
       bindAccountSubject(signed.subject); setUser(signed);
-      router.replace("/machine-twin");
+      router.replace(guest.trim()?"/?view=connect":"/machine-twin");
     } catch(e){setError(e instanceof Error ? e.message : "Demo sign-in failed.")}
     finally {setPending(false)}
   }
@@ -100,7 +101,7 @@ function AuthenticatedSession({children}:{children:ReactNode}) {
       <h1>{register?"Create your account":"Sign in"}</h1>
       <p>{register?"Create one account for your workspaces.":"Sign in to open your workspaces."}</p>
       {register&&<label>Full name<input name="name" required maxLength={80} autoComplete="name"/></label>}
-      <label>Email<input name="email" type="email" required autoComplete="username"/></label>
+      <label>Email<input name="email" readOnly={register&&codeSent} type="email" required autoComplete="username"/></label>
       <label>Password<input key={String(register)} name="password" required type="password" minLength={register?12:1}
         maxLength={256} autoComplete={register?"new-password":"current-password"}/></label>
       {register&&<p>Use at least 12 characters.</p>}
@@ -108,14 +109,21 @@ function AuthenticatedSession({children}:{children:ReactNode}) {
         <input name="code" required autoComplete="one-time-code" maxLength={100}/>
         Check your email for the code. It expires in 15 minutes.
       </label>}
+      {register&&codeSent&&<button type="button" disabled={pending} onClick={()=>{setCodeSent(false);setError("")}}>Change email or request another code</button>}
       {error&&<p role="alert">{error}</p>}
       <button type="submit" disabled={pending} className="solid">{pending?"Please wait…":register?(emailVerification&&!codeSent?"Send verification code":"Create account"):"Sign in"} <ArrowRight size={16}/></button>
       {canRegister&&<button className="kr-switch" type="button" disabled={pending} onClick={()=>{setError("");setCodeSent(false);setRegister(!register);}}>
         {register?"Back to sign in":"Create an account"}
       </button>}
-      {!register&&canDemo&&<button className="kr-switch" type="button" disabled={pending} onClick={openDemo}>
-        Explore demo sandbox <ArrowRight size={16}/>
-      </button>}
+      {!register&&canDemo&&<div className="kr-guest">
+        <label>Try a simulated workspace
+          <input placeholder="Display name (optional)" value={guest} maxLength={60} onChange={e=>setGuest(e.target.value)}/>
+        </label>
+        <p>Enter a name to add machines, or explore the example factory. This sandbox expires in one hour.</p>
+        <button type="button" disabled={pending} onClick={openDemo}>
+          {guest.trim()?"Start with sample data":"Explore demo sandbox"} <ArrowRight size={16}/>
+        </button>
+      </div>}
     </form>
   </main>;
 }
