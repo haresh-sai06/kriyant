@@ -181,6 +181,8 @@ export default function MachineTwinPage() {
         </div>
         <TwinMark surface="machine"/>
         <div className={styles.headerActions}>
+          {(session?.auth_provider==="public_demo"||session?.permissions.some(p=>p==="*"||p==="connectors:manage"))&&
+            <Link href="/?view=connect" className={styles.btn}>Add assets</Link>}
           <TwinVoice className={styles.btn} snapshot={{view:"Machine Twin",selected:selected?{id:selected.id,name:selected.name,status:selected.status,health:selected.healthScore,remainingHours:selected.rulHours,drift:selected.driftScore}:null,feedStatus}}/>
           <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => setSynthOpen(true)}>
             <Sparkles size={13} /> Synthesize New 3D Twin
@@ -216,7 +218,7 @@ export default function MachineTwinPage() {
             <Cpu size={28} color="var(--t-muted)" />
             <h2 className={styles.emptyTitle}>Connect your first machine</h2>
             <p className={styles.emptyCopy}>
-              Connect a data source or create a 3D model from a description.
+              Choose Add assets for a simulated dataset or a registered feed. You can also create a 3D model from a description.
             </p>
             <div className={styles.row} style={{ justifyContent: "center" }}>
               <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => setSynthOpen(true)}>

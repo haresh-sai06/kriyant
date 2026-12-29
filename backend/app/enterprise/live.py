@@ -209,8 +209,13 @@ def simulated_twin_rows(node, feed, now):
     fault = simulation.get("fault")
     if fault == "sensor_gap":
         return {}
-    vibration = 2.4 + 0.12 * sin(elapsed / 3)
-    temperature = 50 + 0.7 * sin(elapsed / 8)
+    wave = elapsed + simulation.get("phase", 0) * 4
+    if simulation.get("it"):
+        return {(feed.external, key): Sample(feed.external, node.label, key, "%", value, now)
+                for key, value in (("CPU utilization", 41 + 15*sin(wave/5)),
+                                   ("Memory utilization", 63 + 5*sin(wave/8)))}
+    vibration = 2.4 + 0.12 * sin(wave / 3)
+    temperature = 50 + 0.7 * sin(wave / 8)
     if fault == "bearing_drift":
         vibration += min(elapsed * 0.15, 6)
     elif fault == "brief_spike" and elapsed < 5:
@@ -226,6 +231,96 @@ def simulated_twin_rows(node, feed, now):
             ("temperature_c", "C", temperature),
         )
     }
+
+
+# Template keys remain stable across retries and are scoped to a single line.
+STARTERS = {
+    "food": [("Mixing tank", "mixer"), ("Homogenizer", "homogenizer"),
+             ("Bottle filler", "filler"), ("Carton packer", "packing"), ("Palletizer", "palletizer")],
+    "assembly": [("CNC machining center", "cnc"), ("Transfer conveyor", "conveyor"),
+                 ("Assembly robot", "robot"), ("Packing station", "packing")],
+    "it": [("Edge switch", "network-switch"), ("Application server", "server"),
+           ("Database server", "server")],
+}
+
+
+class Starter(BaseModel):
+    dataset: Literal["food", "assembly", "it", "single"]
+    line: str = Field(min_length=1, max_length=96)
+    name: str = Field(default="", max_length=80)
+
+
+def install_starter(db, org, body):
+    from datetime import timedelta
+    line = db.scalar(select(KGNode).where(
+        KGNode.org_id == org.id, KGNode.node_type == "line", KGNode.id == body.line
+    ).with_for_update())
+    if not line:
+        raise HTTPException(404, "Choose a line in this workspace.")
+    it = org.industry == "it"
+    if body.dataset == "single":
+        if not body.name.strip():
+            raise HTTPException(422, "Enter a name for this simulated asset.")
+        items = [(body.name.strip(), "server" if it else "machine")]
+    else:
+        if it != (body.dataset == "it"):
+            raise HTTPException(422, "Choose a dataset for this workspace type.")
+        items = STARTERS[body.dataset]
+    existing = db.scalars(select(KGNode).where(
+        KGNode.org_id == org.id, KGNode.node_type == "asset"
+    )).all()
+    names = {n.label.casefold() for n in existing if n.line_id == line.id}
+    if any(name.casefold() in names for name, _ in items):
+        raise HTTPException(409, "An asset with this name already exists on this line.")
+    if sum(bool((n.properties_json or {}).get("starter")) for n in existing) + len(items) > 20:
+        raise HTTPException(409, "This workspace already has the maximum of 20 sample assets.")
+    ids, connectors = [], []
+    now = utcnow()
+    for index, (label, kind) in enumerate(items):
+        asset, connector = new_id("asset"), new_id("conn")
+        node = KGNode(id=asset, org_id=org.id, node_type="asset", label=label,
+                      parent_id=line.id, line_id=line.id, site_id=line.site_id, archetype=kind,
+                      pos_x=index * 4, pos_z=len(existing) * 2,
+                      properties_json={"starter":body.dataset, "synthesized":True,
+                        "simulation":{"running":True, "changed_at":now.timestamp()-30,
+                                      "phase":index+len(existing), "it":it}})
+        db.add(node)
+        db.add(UniversalConnector(id=connector, org_id=org.id, name="Simulated · " + label,
+            protocol="simulator", endpoint="registry://twin_sim", mode="simulated",
+            read_only=True, asset_bindings_json=[asset], polling_ms=2000))
+        db.flush()
+        db.add(KGEdge(id=new_id("edge"), org_id=org.id, source_id=line.id,
+                      target_id=asset, relation="contains"))
+        if ids:
+            db.add(KGEdge(id=new_id("edge"), org_id=org.id, source_id=ids[-1],
+                          target_id=asset, relation="feeds", properties_json={"source":"synthetic"}))
+        feed = Feed(asset=asset, org_id=org.id, source="twin_sim", connector=connector, external=asset)
+        db.add(feed)
+        db.flush()
+        # Backfill history in one batch. Only the current sample runs forecasting.
+        for seconds in range(30, 0, -3):
+            for (_, signal), sample in simulated_twin_rows(node, feed, now-timedelta(seconds=seconds)).items():
+                db.add(Reading(org_id=org.id, asset_id=asset, signal_name=signal,
+                               value=sample.value, unit=sample.unit, protocol="simulator",
+                               connector_id=connector, recorded_at=sample.at))
+        collect(db, feed, simulated_twin_rows(node, feed, now))
+        ids.append(asset)
+        connectors.append(connector)
+    return ids, connectors
+
+
+@router.post("/starter", status_code=201)
+def starter(body: Starter, db=Depends(get_db), ctx=Depends(require_permission("twins:read"))):
+    if ctx.auth_method != "public_demo" and not ctx.has_permission("connectors:manage"):
+        raise HTTPException(403, "Connector management permission required.")
+    org = db.scalar(select(Organisation).where(Organisation.id == ctx.org_id).with_for_update())
+    if not org:
+        raise HTTPException(409, "Select a workspace first.")
+    ids, _ = install_starter(db, org, body)
+    record_audit(db, ctx, org.id, "starter.created", "line", body.line,
+                 details={"dataset": body.dataset, "assets": ids})
+    db.commit()
+    return ids
 
 
 def poll_once():
@@ -253,6 +348,13 @@ def poll_once():
                         node = db.get(KGNode, feed.asset)
                         now = utcnow()
                         simulation = node.properties_json.get("simulation") or {}
+                        if (node.properties_json.get("starter") and simulation.get("running")
+                                and now.timestamp() - simulation["changed_at"] > 3600):
+                            node.properties_json = {**node.properties_json,
+                                "simulation": {**simulation, "running": False}}
+                        if not (node.properties_json.get("simulation") or {}).get("running") and not any(
+                                s.get("available") for s in (feed.latest or {}).values()):
+                            continue
                         if (os.getenv("RENDER_EXTERNAL_HOSTNAME") == "kriyant-dev-api.onrender.com"
                                 and simulation.get("running") and now.timestamp() - simulation["changed_at"] > 600):
                             # Abandoned QA sessions must not generate readings indefinitely.
@@ -531,6 +633,11 @@ def workspace(
         .order_by(KGNode.label, Feed.asset)
     ).all()
     for feed, node, conn in feeds:
+        # Disposable preview databases are outside the persistent polling worker.
+        if ctx.auth_method == "public_demo" and feed.source == "twin_sim":
+            now = utcnow()
+            if now.timestamp() - max((v["ts"] for v in feed.latest.values()), default=0) >= 2:
+                collect(db, feed, simulated_twin_rows(node, feed, now))
         signals = [
             dict(**v, name=k, fresh=fresh(v)) for k, v in sorted(feed.latest.items())
         ]
@@ -550,6 +657,8 @@ def workspace(
         if (asset or feeds[0][0].asset) == feed.asset and signals:
             name = signal if signal in feed.latest else signals[0]["name"]
             chart = history(db, feed, name)
+    if ctx.auth_method == "public_demo":
+        db.commit()
     rules = db.scalars(
         select(Workflow)
         .where(Workflow.org_id == ctx.org_id, Workflow.id.startswith("monitor-"))

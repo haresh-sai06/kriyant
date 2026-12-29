@@ -190,3 +190,8 @@
     flex-wrap:wrap; height:auto; min-height:54px;
   }
 }
+
+.kr-guest { display:grid; gap:12px; border-top:1px solid var(--rule); padding-top:20px; }
+.kr .kr-guest p,.kr .kr-sample-note { color:var(--muted); font-size:13px; line-height:1.5; font-weight:400; }
+.kr .kr-sample-note { background:var(--tile-subtle); padding:12px; border-radius:8px; }
+.kr-connect button[aria-pressed=true] { border-color:var(--ink); background:var(--paper); }

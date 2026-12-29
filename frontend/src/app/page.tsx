@@ -47,7 +47,27 @@ function Blueprint({it}:{it:boolean}) {
   </svg>;
 }
 
+function Dataset({it,value,set,setup=false}:{it:boolean;value:string;set:(v:string)=>void;setup?:boolean}){
+  return <label>Starting data
+    <select value={value} onChange={e=>set(e.target.value)}>
+      {setup&&<option value="">Empty workspace · connect later</option>}
+      {it?<option value="it">IT infrastructure · 3 assets</option>:<>
+        <option value="food">Food processing · 5 machines</option>
+        <option value="assembly">Assembly · 4 machines</option>
+      </>}
+      {!setup&&<option value="single">One simulated {it?"host":"machine"}</option>}
+    </select>
+    {value&&<span className="kr-sample-note">
+      {value==="food"?"Mixing → Homogenizing → Filling → Packing → Palletizing. ":
+       value==="assembly"?"Machining → Transfer → Assembly → Packing. ":
+       value==="it"?"Edge switch → Application server → Database server. ":""}
+      Synthetic readings for one hour. No equipment required.
+    </span>}
+  </label>
+}
+
 function Setup() {
+  const [starter,setStarter]=useState("");
   const {selectOrg, orgs, language} = useEnterprise();
   const router = useRouter();
   const [it,setIt] = useState(false);
@@ -62,7 +82,7 @@ function Setup() {
     setBusy(true);
     try {
       const res=await enterpriseApi.onboardOrg({organisation:{name:get("org"),industry:it?"it":"manufacturing",default_language:language},
-        factory:{name:get("site"),lines:[get("line")]}});
+        starter, factory:{name:get("site"),lines:[get("line")]}});
       form.dispatchEvent(new CustomEvent("workspace-created",{detail:String(res.org_id)}));
       selectOrg(String(res.org_id));
       router.replace("/");
@@ -77,14 +97,15 @@ function Setup() {
     <form onSubmit={submit}>
       <h1>Create a workspace</h1><p>Choose how to organize your digital twins.</p>
       <div className="kr-pair">
-        <button type="button" aria-pressed={!it} onClick={()=>setIt(false)}><Factory size={17}/>Manufacturing</button>
-        <button type="button" aria-pressed={it} onClick={()=>setIt(true)}><Server size={17}/>IT infrastructure</button>
+        <button type="button" aria-pressed={!it} onClick={()=>{setIt(false);setStarter("")}}><Factory size={17}/>Manufacturing</button>
+        <button type="button" aria-pressed={it} onClick={()=>{setIt(true);setStarter("")}}><Server size={17}/>IT infrastructure</button>
       </div>
       <label>Organization<input required name="org" autoComplete="organization" maxLength={120}/></label>
       <div key={String(it)} className="kr-pair">
         <label>{it?"Environment":"Site"}<input required name="site" maxLength={120}/></label>
         <label>{it?"Cluster":"Production line"}<input required name="line" maxLength={120}/></label>
       </div>
+      <Dataset it={it} value={starter} set={setStarter} setup/>
       {error && <p role="alert">{error}</p>}
       <div className="kr-actions">{!!orgs.length && <Link href="/">Cancel</Link>}
         <button className="solid" disabled={busy}>{busy?"Creating…":"Continue"} <ArrowRight size={16}/></button></div>
@@ -92,7 +113,22 @@ function Setup() {
   </div>;
 }
 
-function Connect({data, done}:{data:Workspace; done:(id:string)=>void}){
+function Connect({data, done}:{data:Workspace; done:(id:string,synthetic?:boolean)=>void}){
+  const {activeOrg,session,orgId}=useEnterprise();
+  const preview=session?.auth_provider==="public_demo";
+  const it=activeOrg?.industry==="it";
+  const [dataset,setDataset]=useState(it?"it":"food");
+  const [name,setName]=useState("");
+  const [sample,setSample]=useState(preview||!data.sources.length);
+  async function addSample(){
+    setBusy(true);setError("");
+    try{
+      const ids=await enterpriseFetch<string[]>(root+"/live/starter",{
+        method:"POST",orgId,body:JSON.stringify({dataset,line,name:name.trim()})});
+      done(ids[0],true);
+    }catch(e){setError(message(e))}
+    finally{setBusy(false)}
+  }
   const [source,setSource]=useState(data.sources[0]?.id||"");
   const [line,setLine]=useState(data.lines[0]?.id||"");
   const [found,setFound]=useState<Found[]>([]);
@@ -118,7 +154,24 @@ function Connect({data, done}:{data:Workspace; done:(id:string)=>void}){
   }
   return <section className="kr-connect">
     {data.assets.length ? <Link href="/"><ArrowLeft size={15}/> All twins</Link> : <small>02 / 02 &nbsp; Data source</small>}
-    <h1>Connect a source</h1><p>Preview the latest readings and choose which assets to monitor.</p>
+    <h1>{sample?"Add simulated assets":"Connect a source"}</h1>
+    <p>{preview?"Changes stay in this temporary sandbox.":sample?"Start with connected twins and a history of sample readings.":"Preview readings and choose assets to monitor."}</p>
+    {!preview&&!!data.sources.length&&<div className="kr-pair">
+      <button aria-pressed={sample} onClick={()=>{setSample(true);setError("")}}>Sample data</button>
+      <button aria-pressed={!sample} onClick={()=>{setSample(false);setError("")}}>Registered feed</button>
+    </div>}
+    {sample?<>
+      <label>Destination<select value={line} onChange={e=>setLine(e.target.value)}>
+        {data.lines.map(l=><option key={l.id} value={l.id}>{l.label}</option>)}
+      </select></label>
+      <Dataset it={it} value={dataset} set={setDataset}/>
+      {dataset==="single"&&<label>Asset name<input value={name} maxLength={80} onChange={e=>setName(e.target.value)}/></label>}
+      {!line&&<p>Add a line or cluster under Organization first.</p>}
+      {error&&<p role="alert">{error}</p>}
+      <button className="solid" disabled={busy||!line||(dataset==="single"&&!name.trim())} onClick={addSample}>
+        {busy?"Preparing readings…":dataset==="single"?"Add simulated asset":"Load sample dataset"} <ArrowRight size={16}/>
+      </button>
+    </>:<>
     <div className="kr-pair">
       <label>Source<select value={source} disabled={busy} onChange={e=>{setSource(e.target.value);setFound([]);setKeys([]);setError("");}}>
         {data.sources.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
@@ -140,6 +193,7 @@ function Connect({data, done}:{data:Workspace; done:(id:string)=>void}){
         {busy?"Checking…":found.length?"Connect selected":"Discover assets"} <ArrowRight size={16}/>
       </button>
     </div>
+    </>}
   </section>;
 }
 
@@ -236,8 +290,9 @@ function Operations({view}:{view:string}){
   function choose(id:string){
     setAsset(id);setMetric("");setData(d=>d&&({...d,chart:[]}));setError("");
   }
-  if(!asset||view==="connect")return can("connectors:manage")?
-    <Connect data={data} done={id=>{choose(id);update(v=>v+1);router.replace("/factory?workflow=review&asset="+encodeURIComponent(id));}}/>:
+  const canAdd=can("connectors:manage")||session?.auth_provider==="public_demo";
+  if(!asset||view==="connect")return canAdd?
+    <Connect data={data} done={(id,synthetic)=>{choose(id);update(v=>v+1);router.replace(synthetic?"/":"/factory?workflow=review&asset="+encodeURIComponent(id));}}/>:
     <p>No readings yet. <Link href="/machine-twin">Open Machine Twin and start the simulator</Link>.</p>;
   const signal=asset.signals.find(s=>s.name===metric)||asset.signals[0];
   const label=(id:string)=>assets.find(a=>a.id===id)?.label;
@@ -288,7 +343,7 @@ function Operations({view}:{view:string}){
       </article>)}
     </>:<>
       <div className="kr-title"><h1>{it?"Infrastructure":"Machine twins"}</h1>
-        {can("connectors:manage")&&<Link className="solid" href="/?view=connect"><Plug size={15}/>Connect source</Link>}</div>
+        {canAdd&&<Link className="solid" href="/?view=connect"><Plug size={15}/>Add assets</Link>}</div>
       <div className="kr-panel">
         <div className="kr-top">
           <div>{it?<Server size={21}/>:<Factory size={21}/>}
@@ -299,6 +354,9 @@ function Operations({view}:{view:string}){
           <p>{data.lines.find(l=>l.id===asset.line)?.label} / {asset.name} {asset.mode==="simulated"&&"· Simulated"}</p>
         </div>
         <div className="kr-model">
+          {asset.source==="twin_sim"&&can("twins:write")&&<button disabled={busy}
+            onClick={()=>action("/simulator/control",{asset_id:asset.id,action:signal?.fresh?"stop":"start"})}>
+            {signal?.fresh?"Pause simulation":"Start simulation"}</button>}
           <Walkthrough selected={asset.id} onSelect={id=>{if(assets.some(a=>a.id===id))choose(id)}} className="solid" />
           {can("twins:write")&&<>
           <button onClick={()=>setModelOpen(true)}>{asset.has_model?"Replace 3D model":"Create 3D model"}</button>

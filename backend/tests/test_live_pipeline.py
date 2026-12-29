@@ -284,3 +284,22 @@ def test_geometry_validation():
         scene({"parts": [part, part[:-1] + [float("nan")]]})
     with pytest.raises(ValueError):
         scene({"parts": [part, ["Label", "script", *part[2:]]]})
+
+
+@pytest.mark.parametrize("industry,dataset,count", [("manufacturing","food",5), ("it","it",3)])
+def test_starter(api, industry, dataset, count):
+    result = api.post("orgs/onboard", json={"organisation":{"name":"Test","industry":industry},
+        "factory":{"name":"B", "lines":["Z"]}, "starter":dataset})
+    assert result.status_code == 201, result.text
+    org = result.json()
+    api.headers["X-Org-Id"] = org["org_id"]
+    ws = api.get("live/workspace").json()
+    assert len(ws["assets"]) == count
+    assert all(a["mode"]=="simulated" and len(a["signals"])==2 for a in ws["assets"])
+    assert len(ws["chart"]) >= 10
+    line = org["lines"][0]
+    assert api.post("live/starter", json={"line":line,"dataset":dataset}).status_code == 409
+    assert api.post("live/starter", json={"line":"other","dataset":dataset}).status_code == 404
+    assert api.post("live/starter", json={"line":line,"dataset":"single","name":"Unit 42"}).status_code == 201
+    live.poll_once()
+    assert len(api.get("live/workspace").json()["assets"]) == count+1
